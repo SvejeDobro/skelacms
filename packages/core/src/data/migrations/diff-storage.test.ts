@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import { diffStorageModels, type StorageOperation } from './diff-storage.ts';
+import { renderMigrationSql } from './migration-sql.ts';
 import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL } from './storage-model.ts';
 
@@ -249,6 +250,71 @@ describe('dropping needs a retired id', () => {
     expect(summary(operations)).toEqual([
       'drop published.articles__locales',
       'drop content.articles__locales',
+    ]);
+  });
+});
+
+describe('a field that lost its id and got a new one, under the same name', () => {
+  // The id line was removed and "schema lock" gave a new one. For the
+  // database this is another field: the old column is not handed over.
+  const replaced = modelOf(
+    articlesWith({ ...ARTICLE_FIELDS, body: { ...body, id: 'fld_aaaaaaaa' } }),
+  );
+
+  test('is never an empty migration and never a rename', () => {
+    const { issues, operations } = diffStorageModels(before, replaced, NOTHING_RETIRED);
+    expect(operations).toEqual([]);
+    expect(issues.length).toBeGreaterThan(0);
+    expect(
+      diffStorageModels(before, replaced, retired(body.id)).operations.map(
+        (operation) => operation.kind,
+      ),
+    ).not.toContain('renameColumn');
+  });
+
+  test('without retiring the old id it is refused, and the message names the old id', () => {
+    const { issues } = diffStorageModels(before, replaced, NOTHING_RETIRED);
+    expect(issues.map((issue) => [issue.code, issue.subject])).toEqual([
+      [ERROR_CODES.DB_MIGRATION_NOT_RETIRED, 'content.articles__locales.body'],
+      [ERROR_CODES.DB_MIGRATION_NOT_RETIRED, 'published.articles__locales.body'],
+    ]);
+    expect(issues[0]?.message).toContain(`--retire ${body.id}`);
+  });
+
+  test('retiring the new id instead allows nothing', () => {
+    expect(diffStorageModels(before, replaced, retired('fld_aaaaaaaa')).operations).toEqual([]);
+  });
+
+  test('with the old id retired, the old column is dropped and a new one added', () => {
+    const { issues, operations } = diffStorageModels(before, replaced, retired(body.id));
+    expect(issues).toEqual([]);
+    expect(summary(operations)).toEqual([
+      'drop content.articles__locales.body',
+      'drop published.articles__locales.body',
+      'add content.articles__locales.body',
+      'add published.articles__locales.body',
+    ]);
+    expect(renderMigrationSql(operations)).toBe(
+      '-- Destructive: drops the column body of content.articles__locales. Retired: fld_njp57ye3.\n' +
+        'ALTER TABLE "content"."articles__locales" DROP COLUMN "body";\n\n' +
+        '-- Destructive: drops the column body of published.articles__locales. Retired: fld_njp57ye3.\n' +
+        'ALTER TABLE "published"."articles__locales" DROP COLUMN "body";\n\n' +
+        'ALTER TABLE "content"."articles__locales" ADD COLUMN "body" text;\n\n' +
+        'ALTER TABLE "published"."articles__locales" ADD COLUMN "body" text;\n',
+    );
+  });
+
+  test('the checks of the old field go with its column, and the new field gets its own', () => {
+    const newTitle = modelOf(
+      articlesWith({ ...ARTICLE_FIELDS, title: { ...title, id: 'fld_aaaaaaaa' } }),
+    );
+    expect(summary(diffStorageModels(before, newTitle, retired(title.id)).operations)).toEqual([
+      'drop content.articles__locales.title',
+      'drop published.articles__locales.title',
+      'add content.articles__locales.title',
+      'add published.articles__locales.title',
+      'constrain content.articles__locales col_7d5ycgx6_fld_aaaaaaaa_max_length_check',
+      'constrain published.articles__locales col_7d5ycgx6_fld_aaaaaaaa_max_length_check',
     ]);
   });
 });

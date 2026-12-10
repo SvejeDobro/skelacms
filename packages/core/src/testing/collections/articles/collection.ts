@@ -3,6 +3,9 @@ import { defineCollection } from '@skelacms/core';
 /**
  * The collection the vertical prototype is built around
  * (plan repository, docs/prototype.md). Tests in every layer use it.
+ *
+ * It has no "search" yet: the migration engine refuses what it cannot
+ * migrate, and search arrives with the pull request that builds it.
  */
 export const articles = defineCollection({
   schemaVersion: 1,
@@ -15,12 +18,6 @@ export const articles = defineCollection({
   drafts: true,
   titleField: 'title',
   defaultSort: [{ field: 'publishedOn', direction: 'desc' }],
-  search: {
-    fields: [
-      { field: 'title', weight: 'A' },
-      { field: 'body', weight: 'C' },
-    ],
-  },
   fields: {
     title: {
       id: 'fld_r5fm3mt5',

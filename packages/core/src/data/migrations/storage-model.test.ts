@@ -279,6 +279,24 @@ describe('what the migration engine cannot express yet is refused by name', () =
     ]);
   });
 
+  test.each([
+    ['search', { search: { fields: [{ field: 'title', weight: 'A' }] } }],
+    ['versions', { versions: { keep: { count: 50 } } }],
+    ['branchable', { branchable: true }],
+  ] as const)('the option "%s" is refused, not ignored', (option, value) => {
+    const { model, issues } = buildStorageModel([{ ...ARTICLES, ...value }]);
+    expect(model).toBeUndefined();
+    expect(issues.map((issue) => [issue.path, issue.code])).toEqual([
+      [option, ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED],
+    ]);
+    expect(issues[0]?.message).toContain('yet');
+  });
+
+  test('saying no to versions or branches asks for nothing, and is accepted', () => {
+    const { issues } = buildStorageModel([{ ...ARTICLES, versions: false, branchable: false }]);
+    expect(issues).toEqual([]);
+  });
+
   test('an option value PostgreSQL cannot store', () => {
     const { issues } = buildStorageModel([
       articlesWith({

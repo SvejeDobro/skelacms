@@ -303,6 +303,28 @@ function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): Stor
     return [];
   }
 
+  // An option that promises something the database does not hold yet is
+  // refused, not ignored: whoever sets "versions" expects versions. Each one
+  // arrives with the pull request that builds it, and changes the model then.
+  if (definition.search !== undefined) {
+    notSupported(
+      'search',
+      'Search cannot be migrated yet: the migration engine does not create what full-text search needs. Remove "search" until it is supported.',
+    );
+  }
+  if (definition.versions !== undefined && definition.versions !== false) {
+    notSupported(
+      'versions',
+      'Version history cannot be migrated yet: the migration engine does not create its table. Remove "versions" until it is supported.',
+    );
+  }
+  if (definition.branchable === true) {
+    notSupported(
+      'branchable',
+      'Branches cannot be migrated yet. Remove "branchable" until they are supported.',
+    );
+  }
+
   const fields: FieldStorage[] = [];
   for (const [name, field] of Object.entries(definition.fields)) {
     if (field.index === true) {
@@ -398,7 +420,8 @@ function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): Stor
  *
  * The definitions must have passed the value check. What the migration
  * engine cannot express yet is reported as an issue that names it, never
- * approximated: a collection without drafts, an index on a field.
+ * approximated or ignored: a collection without drafts, an index on a field,
+ * and the options search, versions and branchable.
  *
  * The function reads no file and no database.
  */
