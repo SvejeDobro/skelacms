@@ -104,9 +104,35 @@ function notALiteral(context: Context, node: ts.Node, path: string, found: strin
   );
 }
 
-function readNumber(context: Context, node: ts.Node, value: number, path: string): number {
+/** A number written as a whole number: no decimal point and no exponent, in any base. */
+const WHOLE_NUMBER = /^(?:\d+|0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+)$/;
+
+/**
+ * @param literal the number as it is written, without its sign
+ * @param value   the number it stands for, with its sign
+ */
+function readNumber(
+  context: Context,
+  node: ts.Node,
+  literal: ts.NumericLiteral,
+  value: number,
+  path: string,
+): number {
   if (!Number.isFinite(value)) {
     notALiteral(context, node, path, 'a number that is too large to store');
+  } else if (
+    WHOLE_NUMBER.test(literal.getText(context.sourceFile).replaceAll('_', '')) &&
+    !Number.isSafeInteger(value)
+  ) {
+    // JavaScript would silently store a neighbouring number. A whole number
+    // is meant exactly; with a decimal point or an exponent, rounding is
+    // what the writer expects.
+    notALiteral(
+      context,
+      node,
+      path,
+      `a whole number that cannot be stored exactly; the largest that can is ${Number.MAX_SAFE_INTEGER}`,
+    );
   }
   return value;
 }
@@ -131,7 +157,7 @@ function readValue(context: Context, node: ts.Expression, path: string): unknown
   // And the text of a number in its plain decimal form, whichever way it
   // was written: "0x10" and "1_000" arrive as "16" and "1000".
   if (ts.isNumericLiteral(node)) {
-    return readNumber(context, node, Number(node.text), path);
+    return readNumber(context, node, node, Number(node.text), path);
   }
 
   // A negative number is a minus sign in front of a number.
@@ -140,7 +166,7 @@ function readValue(context: Context, node: ts.Expression, path: string): unknown
     node.operator === ts.SyntaxKind.MinusToken &&
     ts.isNumericLiteral(node.operand)
   ) {
-    return readNumber(context, node, -Number(node.operand.text), path);
+    return readNumber(context, node, node.operand, -Number(node.operand.text), path);
   }
 
   if (ts.isArrayLiteralExpression(node)) {
@@ -243,7 +269,7 @@ function readName(argument: ts.Expression | undefined): string | undefined {
   for (const property of argument.properties) {
     if (
       ts.isPropertyAssignment(property) &&
-      ts.isIdentifier(property.name) &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
       property.name.text === 'name' &&
       ts.isStringLiteral(property.initializer)
     ) {
@@ -348,9 +374,23 @@ export function readDefinitionText(text: string, fileName: string): DefinitionRe
     issues,
   };
 
+  let imports = 0;
   for (const statement of sourceFile.statements) {
     if (ts.isImportDeclaration(statement)) {
-      checkImport(context, statement);
+      imports += 1;
+      if (imports === 1) {
+        checkImport(context, statement);
+      } else {
+        // Reading the text would not notice, but importing the file fails:
+        // the same name cannot be imported twice.
+        report(
+          context,
+          statement,
+          '',
+          ERROR_CODES.CONFIG_SOURCE_UNEXPECTED_STATEMENT,
+          `A definition file has exactly one import, "import { ${DEFINE} } from '${DEFINE_MODULE}'". This is a second one.`,
+        );
+      }
       continue;
     }
     if (
@@ -375,6 +415,18 @@ export function readDefinitionText(text: string, fileName: string): DefinitionRe
       '',
       ERROR_CODES.CONFIG_SOURCE_UNEXPECTED_STATEMENT,
       `A definition file contains the import of ${DEFINE} and one exported definition, nothing else. Found "${shorten(statement.getText(sourceFile))}". Hooks and access control belong in their own files.`,
+    );
+  }
+
+  if (imports === 0 && definition !== undefined) {
+    // Reading the text would not notice, but importing the file fails:
+    // nothing in it says what defineCollection is.
+    report(
+      context,
+      definition,
+      '',
+      ERROR_CODES.CONFIG_SOURCE_NOT_A_DEFINITION,
+      `The file does not import ${DEFINE}. It must start with "import { ${DEFINE} } from '${DEFINE_MODULE}'".`,
     );
   }
 
