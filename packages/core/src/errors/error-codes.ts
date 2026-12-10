@@ -76,6 +76,21 @@ export const ERROR_CODES = {
   CONFIG_SOURCE_DUPLICATE_KEY: 'CONFIG_SOURCE_DUPLICATE_KEY',
   /** A `__proto__` key, which would change the object and create no option. */
   CONFIG_SOURCE_PROTO_KEY: 'CONFIG_SOURCE_PROTO_KEY',
+
+  // --- The schema lockfile ---
+
+  /** The schema lockfile is not valid JSON or does not have the shape the tooling writes. */
+  CONFIG_LOCKFILE_INVALID: 'CONFIG_LOCKFILE_INVALID',
+  /** The schema lockfile has a `lockfileVersion` this code does not understand. */
+  CONFIG_LOCKFILE_UNSUPPORTED_VERSION: 'CONFIG_LOCKFILE_UNSUPPORTED_VERSION',
+  /** The schema lockfile is missing, or is not what the definitions produce now. */
+  CONFIG_LOCKFILE_OUT_OF_DATE: 'CONFIG_LOCKFILE_OUT_OF_DATE',
+  /** A definition uses an id that the lockfile records for something else, retired or not. */
+  CONFIG_ID_REUSED: 'CONFIG_ID_REUSED',
+  /** A field or collection in the lockfile is gone from the definitions, and retiring it was not confirmed. */
+  CONFIG_RETIREMENT_NOT_CONFIRMED: 'CONFIG_RETIREMENT_NOT_CONFIRMED',
+  /** An id was given for retiring that cannot be retired: it is still defined, unknown or already retired. */
+  CONFIG_INVALID_RETIREMENT: 'CONFIG_INVALID_RETIREMENT',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

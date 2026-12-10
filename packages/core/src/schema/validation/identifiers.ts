@@ -1,6 +1,6 @@
 /** The characters of a generated id: lowercase, without `l`, `1`, `o` and `0`. */
-const ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
-const ID_LENGTH = 8;
+export const ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
+export const ID_LENGTH = 8;
 
 export type IdPrefix = 'col' | 'fld';
 
