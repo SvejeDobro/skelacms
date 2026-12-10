@@ -1,7 +1,6 @@
 import { ERROR_CODES } from '../../errors/error-codes.ts';
-import type { CollectionDefinition } from '../collection-definition.ts';
-import type { FieldDefinition } from '../field-definition.ts';
 import { SCHEMA_VERSION } from '../schema-version.ts';
+import { checkShape } from './check-shape.ts';
 import type { ConfigIssue } from './config-issue.ts';
 import {
   describeIdShape,
@@ -18,6 +17,13 @@ import { checkLocalizedText, type Report, validateField } from './validate-field
 /** Field types that full-text search can index. */
 const SEARCHABLE_TYPES: readonly string[] = ['text', 'slug'];
 
+/** The name to report a collection under, when it may not even have one. */
+function nameOf(input: unknown, index: number): string {
+  const name: unknown =
+    typeof input === 'object' && input !== null && 'name' in input ? input.name : undefined;
+  return typeof name === 'string' && name !== '' ? name : `(collection ${index + 1})`;
+}
+
 export interface ValidationOptions {
   /** The locales the project is configured with, for example `['hr', 'en']`. */
   readonly locales: readonly string[];
@@ -32,11 +38,15 @@ export interface ValidationOptions {
  * database, so the CLI, the server at startup and the schema builder can all
  * call it.
  *
+ * The input is not trusted to have the shape the types describe: it may come
+ * from plain JavaScript. The shape is checked first, and the rules run only
+ * on the parts that are well formed.
+ *
  * What it cannot see is whether a definition was written with literals only.
  * That is the source check.
  */
 export function validateCollections(
-  collections: readonly CollectionDefinition[],
+  collections: readonly unknown[],
   options: ValidationOptions,
 ): ConfigIssue[] {
   const issues: ConfigIssue[] = [];
@@ -44,10 +54,14 @@ export function validateCollections(
   const idOwners = new Map<string, string>();
   const collectionNames = new Set<string>();
 
-  for (const collection of collections) {
+  collections.forEach((input, index) => {
     const report: Report = (path, code, message) => {
-      issues.push({ collection: collection.name, path, code, message });
+      issues.push({ collection: nameOf(input, index), path, code, message });
     };
+
+    const checked = checkShape(input, report);
+    if (checked === undefined) return;
+    const { collection, fields } = checked;
 
     const checkId = (id: string, prefix: IdPrefix, path: string, owner: string): void => {
       if (!isValidId(id, prefix)) {
@@ -116,14 +130,9 @@ export function validateCollections(
       }
     };
 
-    // Looked up with Object.hasOwn: a name such as "toString" is a property
-    // of every object, and must not be mistaken for a field.
-    const fieldNamed = (name: string): FieldDefinition | undefined =>
-      Object.hasOwn(collection.fields, name) ? collection.fields[name] : undefined;
-
     if (collection.titleField !== undefined) {
       checkFieldReference(collection.titleField, 'titleField');
-      const titleField = fieldNamed(collection.titleField);
+      const titleField = fields.get(collection.titleField);
       if (titleField !== undefined && titleField.required !== 'always') {
         report(
           'titleField',
@@ -138,10 +147,10 @@ export function validateCollections(
     });
     collection.search?.fields.forEach((entry, index) => {
       checkFieldReference(entry.field, `search.fields[${index}].field`);
-      const searched = fieldNamed(entry.field);
+      const searched = fields.get(entry.field);
       if (searched !== undefined && !SEARCHABLE_TYPES.includes(searched.type)) {
         const searchable = fieldNames.filter((name) =>
-          SEARCHABLE_TYPES.includes(fieldNamed(name)?.type ?? ''),
+          SEARCHABLE_TYPES.includes(fields.get(name)?.type ?? ''),
         );
         report(
           `search.fields[${index}].field`,
@@ -152,7 +161,7 @@ export function validateCollections(
       }
     });
 
-    for (const [name, field] of Object.entries(collection.fields)) {
+    for (const name of fieldNames) {
       const path = `fields.${name}`;
 
       if (RESERVED_FIELD_NAMES.includes(name)) {
@@ -169,15 +178,19 @@ export function validateCollections(
         );
       }
 
+      // A malformed field was reported by the shape check. Its rules are skipped.
+      const field = fields.get(name);
+      if (field === undefined) continue;
+
       checkId(
         field.id,
         'fld',
         `${path}.id`,
         `the field "${name}" of the collection "${collection.name}"`,
       );
-      validateField(name, field, collection.fields, options.locales, report);
+      validateField(name, field, fields, fieldNames, options.locales, report);
     }
-  }
+  });
 
   return issues;
 }

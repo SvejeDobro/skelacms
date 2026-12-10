@@ -9,6 +9,12 @@
 export const ERROR_CODES = {
   // --- Collection definitions (the config validator) ---
 
+  /** An option that does not exist, often a misspelled one. */
+  CONFIG_UNKNOWN_OPTION: 'CONFIG_UNKNOWN_OPTION',
+  /** An option that must be present is missing. */
+  CONFIG_MISSING_OPTION: 'CONFIG_MISSING_OPTION',
+  /** An option has a value of the wrong kind, for example a string where a number belongs. */
+  CONFIG_INVALID_OPTION_VALUE: 'CONFIG_INVALID_OPTION_VALUE',
   /** `schemaVersion` is not a version this code understands. */
   CONFIG_UNSUPPORTED_SCHEMA_VERSION: 'CONFIG_UNSUPPORTED_SCHEMA_VERSION',
   /** An `id` does not have the required prefix and shape. */
@@ -35,16 +41,14 @@ export const ERROR_CODES = {
   CONFIG_DEFAULT_CONFLICT: 'CONFIG_DEFAULT_CONFLICT',
   /** `default` is not a valid value of the field. */
   CONFIG_INVALID_DEFAULT: 'CONFIG_INVALID_DEFAULT',
-  /** `defaultFrom` names a generator the field type does not support. */
-  CONFIG_INVALID_DEFAULT_FROM: 'CONFIG_INVALID_DEFAULT_FROM',
   /** A limit is not a valid value: a negative or fractional length, or a date that does not exist. */
   CONFIG_INVALID_LIMIT: 'CONFIG_INVALID_LIMIT',
   /** A minimum is above its maximum. */
   CONFIG_MIN_ABOVE_MAX: 'CONFIG_MIN_ABOVE_MAX',
   /** `pattern` is not a valid regular expression. */
   CONFIG_INVALID_PATTERN: 'CONFIG_INVALID_PATTERN',
-  /** `unique.scope` has an entry that is unknown or repeated. */
-  CONFIG_INVALID_UNIQUE_SCOPE: 'CONFIG_INVALID_UNIQUE_SCOPE',
+  /** `unique.scope` lists the same scope twice. */
+  CONFIG_DUPLICATE_UNIQUE_SCOPE: 'CONFIG_DUPLICATE_UNIQUE_SCOPE',
   /** `unique` is scoped to the locale on a field that is not localized. */
   CONFIG_UNIQUE_SCOPE_NOT_LOCALIZED: 'CONFIG_UNIQUE_SCOPE_NOT_LOCALIZED',
   /** `live` is set on a field that cannot be live. */

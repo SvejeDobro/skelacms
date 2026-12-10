@@ -86,6 +86,17 @@ module.exports = {
       to: { path: 'node_modules/(pg|pg-pool|kysely|@electric-sql/pglite)/' },
     },
     {
+      name: 'validation-libraries-only-in-the-validation-layer',
+      // Do not widen this to the admin. Ajv generates code at run time with
+      // `new Function`, which a strict Content Security Policy forbids in a
+      // browser, and neither library belongs in the admin bundle.
+      comment:
+        'ADR 0039: TypeBox and Ajv are foundation libraries, confined to the validation layer of core and to the API packages.',
+      severity: 'error',
+      from: { pathNot: '^packages/(core/src/schema/validation|api-rest/src|api-graphql/src)/' },
+      to: { path: 'node_modules/(ajv|typebox)/' },
+    },
+    {
       name: 'no-import-of-test-files',
       comment: 'Test code never ends up in production code.',
       severity: 'error',

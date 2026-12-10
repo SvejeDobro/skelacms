@@ -178,6 +178,7 @@ Everything a plugin adds carries the plugin's namespace.
 
 - The core throws typed errors that extend one base class. Each has a stable `code`, a message for developers and optional structured `details`.
 - **Error codes are public API.** They live in one catalogue in the core. A code is never renamed and never reused, and the catalogue follows the same SemVer rules as the plugin API. A new failure gets a new code; a code that is no longer thrown stays in the catalogue, marked as retired.
+- **The catalogue is frozen from the first tagged release.** Before that, a code may still be renamed, split or removed, and every such change is listed in the description of its pull request. After it, a code is only ever retired, never renamed or removed.
 - The core knows nothing about HTTP. Each API package has exactly one place that maps error codes to its responses.
 - REST answers with `application/problem+json` (RFC 9457) and includes the `code`. GraphQL puts the same `code` in `extensions.code`. The same failure has the same code in both.
 - An error that is not a core error is a bug. The API answers with `INTERNAL` and never leaks its message or stack.
