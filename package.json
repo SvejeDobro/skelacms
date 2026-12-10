@@ -8,13 +8,14 @@
     "node": ">=24.7.0"
   },
   "scripts": {
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm boundaries && pnpm licenses:check && pnpm schema:check && pnpm test",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm boundaries && pnpm licenses:check && pnpm asvs:check && pnpm schema:check && pnpm test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "boundaries": "depcruise packages plugins",
     "licenses:check": "node scripts/check-licenses.ts",
+    "asvs:check": "node scripts/check-asvs.ts",
     "node:check": "node scripts/check-node-version.ts",
     "schema:check": "node packages/cli/src/bin.ts schema check --dir packages/core/src/testing/collections --locales hr,en",
     "schema:lock": "node packages/cli/src/bin.ts schema lock --dir packages/core/src/testing/collections --locales hr,en",
