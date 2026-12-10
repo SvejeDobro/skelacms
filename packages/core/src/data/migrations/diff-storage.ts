@@ -1,0 +1,442 @@
+import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
+import {
+  collectionIdOf,
+  compareText,
+  isFieldKey,
+  isLocaleTable,
+  type StorageColumn,
+  type StorageConstraint,
+  type StorageIndex,
+  type StorageModel,
+  type StorageSchema,
+  type StorageTable,
+} from './storage-model.ts';
+
+// The difference between two storage models, as a list of operations
+// (plan repository, ADR 0050). SQL is rendered from the operations and from
+// nothing else.
+//
+// What cannot be expressed yet is an issue that names it. With an issue
+// there are no operations: a migration is whole or it is not written.
+
+/** One step of a migration. Tables are named as they are when the step runs. */
+export type StorageOperation =
+  | {
+      readonly kind: 'renameTable';
+      readonly schema: StorageSchema;
+      readonly from: string;
+      readonly to: string;
+    }
+  | {
+      readonly kind: 'renameColumn';
+      readonly schema: StorageSchema;
+      readonly table: string;
+      readonly from: string;
+      readonly to: string;
+    }
+  | {
+      readonly kind: 'dropConstraint';
+      readonly schema: StorageSchema;
+      readonly table: string;
+      readonly name: string;
+    }
+  | { readonly kind: 'dropIndex'; readonly schema: StorageSchema; readonly name: string }
+  | {
+      readonly kind: 'dropColumn';
+      readonly schema: StorageSchema;
+      readonly table: string;
+      readonly column: string;
+      /** The retired id that allows the drop. */
+      readonly retiredId: string;
+    }
+  | {
+      readonly kind: 'dropTable';
+      readonly schema: StorageSchema;
+      readonly table: string;
+      /** The retired ids that allow the drop: the collection, or every field of a locale table. */
+      readonly retiredIds: readonly string[];
+    }
+  | { readonly kind: 'createTable'; readonly table: StorageTable }
+  | {
+      readonly kind: 'addColumn';
+      readonly schema: StorageSchema;
+      readonly table: string;
+      readonly column: StorageColumn;
+    }
+  | {
+      readonly kind: 'addConstraint';
+      readonly schema: StorageSchema;
+      readonly table: string;
+      readonly constraint: StorageConstraint;
+    }
+  | {
+      readonly kind: 'createIndex';
+      readonly schema: StorageSchema;
+      readonly table: string;
+      readonly index: StorageIndex;
+    };
+
+/** Something between two models that no migration is written for. */
+export interface MigrationIssue {
+  readonly code: ErrorCode;
+  /** The table or column it is about, as `schema.table` or `schema.table.column`. */
+  readonly subject: string;
+  readonly message: string;
+}
+
+export interface StorageDiff {
+  readonly issues: MigrationIssue[];
+  /** In the order in which they run. Empty when there are issues. */
+  readonly operations: StorageOperation[];
+}
+
+export interface DiffOptions {
+  /**
+   * The ids the schema lockfile holds as retired (ADR 0044). A column or a
+   * table is dropped only for an id in this set: retiring is the one
+   * confirmation of a destructive change.
+   */
+  readonly retired: ReadonlySet<string>;
+}
+
+const tableId = (table: StorageTable): string => `${table.schema}:${table.key}`;
+
+/** The columns a constraint is about. A constraint goes with its column when the column is dropped. */
+function columnsOf(constraint: StorageConstraint): readonly string[] {
+  return constraint.kind === 'check' ? [constraint.check.column] : constraint.columns;
+}
+
+/** Models are plain JSON, written by one function, so their text compares them. */
+const isSame = (left: unknown, right: unknown): boolean =>
+  JSON.stringify(left) === JSON.stringify(right);
+
+/** Where each field's column lives: `schema:fieldId` to the key of its table. */
+function fieldLocations(model: StorageModel): Map<string, string> {
+  const locations = new Map<string, string>();
+  for (const table of model.tables) {
+    for (const column of table.columns) {
+      if (isFieldKey(column.key)) locations.set(`${table.schema}:${column.key}`, table.key);
+    }
+  }
+  return locations;
+}
+
+/** The model before, with tables and columns called what they are called after. */
+function withNewNames(
+  before: StorageModel,
+  tableNames: ReadonlyMap<string, string>,
+  columnNames: ReadonlyMap<string, ReadonlyMap<string, string>>,
+): StorageTable[] {
+  return before.tables.map((table) => {
+    const renamed = columnNames.get(tableId(table)) ?? new Map<string, string>();
+    const column = (name: string): string => renamed.get(name) ?? name;
+    const columns = (names: readonly string[]): string[] => names.map(column);
+    const otherTable = (name: string): string => tableNames.get(`${table.schema}:${name}`) ?? name;
+
+    return {
+      ...table,
+      name: otherTable(table.name),
+      columns: table.columns.map((entry) => ({ ...entry, name: column(entry.name) })),
+      constraints: table.constraints.map((constraint): StorageConstraint => {
+        switch (constraint.kind) {
+          case 'check':
+            return {
+              ...constraint,
+              check: { ...constraint.check, column: column(constraint.check.column) },
+            };
+          case 'foreignKey':
+            return {
+              ...constraint,
+              columns: columns(constraint.columns),
+              referencedTable: otherTable(constraint.referencedTable),
+            };
+          case 'primaryKey':
+          case 'unique':
+            return { ...constraint, columns: columns(constraint.columns) };
+        }
+      }),
+      indexes: table.indexes.map((index) => ({ ...index, columns: columns(index.columns) })),
+    };
+  });
+}
+
+/** Tables that reference another come after it when created, and before it when dropped. */
+const hasForeignKey = (table: StorageTable): boolean =>
+  table.constraints.some((constraint) => constraint.kind === 'foreignKey');
+
+/**
+ * Computes the operations that turn one storage model into another
+ * (plan repository, ADR 0050).
+ *
+ * Tables and columns are matched by key, so a rename is a rename. A column
+ * or a table is dropped only when its id is retired. Refused for now, each
+ * with an issue: a change of a column's type, a field that moves between
+ * the main and the locale table ("localized"), a field that becomes private
+ * or stops being private, and a rename to a name that is in use.
+ */
+export function diffStorageModels(
+  before: StorageModel,
+  after: StorageModel,
+  options: DiffOptions,
+): StorageDiff {
+  const issues: MigrationIssue[] = [];
+  const notSupported = (subject: string, message: string): void => {
+    issues.push({ code: ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED, subject, message });
+  };
+
+  const beforeById = new Map(before.tables.map((table) => [tableId(table), table]));
+  const afterById = new Map(after.tables.map((table) => [tableId(table), table]));
+
+  // --- Fields that changed in a way no migration is written for ---
+
+  const locationsBefore = fieldLocations(before);
+  const locationsAfter = fieldLocations(after);
+  /** `schema:fieldId` of columns the loops below must leave alone: their issue is raised here. */
+  const refused = new Set<string>();
+
+  for (const [location, tableKey] of locationsBefore) {
+    const [schema = '', fieldId = ''] = location.split(':');
+    const keyAfter = locationsAfter.get(location);
+    if (keyAfter !== undefined && keyAfter !== tableKey) {
+      refused.add(location);
+      if (schema === 'content') {
+        notSupported(
+          fieldId,
+          `The field ${fieldId} changed "localized". Moving its values between the main table and the locale table is a data migration, which the migration engine does not write yet.`,
+        );
+      }
+    }
+  }
+  for (const location of locationsBefore.keys()) {
+    if (!location.startsWith('content:')) continue;
+    const fieldId = location.slice('content:'.length);
+    if (!locationsAfter.has(location)) continue;
+    const wasPublic = locationsBefore.has(`published:${fieldId}`);
+    const isPublic = locationsAfter.has(`published:${fieldId}`);
+    if (wasPublic === isPublic) continue;
+    refused.add(`published:${fieldId}`);
+    notSupported(
+      fieldId,
+      isPublic
+        ? `The field ${fieldId} is no longer private. Its column in "published" would be empty for every published document, and the migration engine does not fill it yet.`
+        : `The field ${fieldId} became private. That drops its published values, and the migration engine does not write that yet.`,
+    );
+  }
+
+  // --- Renames ---
+
+  const renames: StorageOperation[] = [];
+  /** `schema:oldName` to the new name. */
+  const tableNames = new Map<string, string>();
+  /** Table id to old column name to new column name. */
+  const columnNames = new Map<string, Map<string, string>>();
+
+  for (const table of after.tables) {
+    const previous = beforeById.get(tableId(table));
+    if (previous === undefined) continue;
+
+    if (previous.name !== table.name) {
+      const isTaken = before.tables.some(
+        (other) => other.schema === table.schema && other.name === table.name,
+      );
+      if (isTaken) {
+        notSupported(
+          `${table.schema}.${previous.name}`,
+          `The table "${previous.name}" would be renamed to "${table.name}", a name another table has before this migration. Do it in two migrations.`,
+        );
+      } else {
+        tableNames.set(`${table.schema}:${previous.name}`, table.name);
+        renames.push({
+          kind: 'renameTable',
+          schema: table.schema,
+          from: previous.name,
+          to: table.name,
+        });
+      }
+    }
+  }
+
+  const columnRenames: StorageOperation[] = [];
+  for (const table of after.tables) {
+    const previous = beforeById.get(tableId(table));
+    if (previous === undefined) continue;
+    const previousByKey = new Map(previous.columns.map((column) => [column.key, column]));
+    const renamed = new Map<string, string>();
+
+    for (const column of table.columns) {
+      const earlier = previousByKey.get(column.key);
+      if (earlier === undefined || earlier.name === column.name) continue;
+      if (previous.columns.some((other) => other.name === column.name)) {
+        notSupported(
+          `${table.schema}.${table.name}.${earlier.name}`,
+          `The column "${earlier.name}" would be renamed to "${column.name}", a name another column has before this migration. Do it in two migrations.`,
+        );
+        continue;
+      }
+      renamed.set(earlier.name, column.name);
+      columnRenames.push({
+        kind: 'renameColumn',
+        schema: table.schema,
+        table: table.name,
+        from: earlier.name,
+        to: column.name,
+      });
+    }
+    columnNames.set(tableId(table), renamed);
+  }
+
+  // From here on, "before" is called what it will be called after the renames.
+  const renamedBefore = withNewNames(before, tableNames, columnNames);
+
+  // --- Tables ---
+
+  const dropConstraints: StorageOperation[] = [];
+  const dropIndexes: StorageOperation[] = [];
+  const dropColumns: StorageOperation[] = [];
+  const dropTables: { readonly table: StorageTable; readonly operation: StorageOperation }[] = [];
+  const createTables: StorageTable[] = [];
+  const addColumns: StorageOperation[] = [];
+  const addConstraints: StorageOperation[] = [];
+  const createIndexes: StorageOperation[] = [];
+
+  for (const previous of renamedBefore) {
+    if (afterById.has(tableId(previous))) continue;
+
+    const collectionId = collectionIdOf(previous);
+    const fieldIds = previous.columns.map((column) => column.key).filter(isFieldKey);
+    const isCollectionRetired = options.retired.has(collectionId);
+    const areFieldsRetired =
+      isLocaleTable(previous) &&
+      fieldIds.length > 0 &&
+      fieldIds.every((fieldId) => options.retired.has(fieldId));
+
+    if (!isCollectionRetired && !areFieldsRetired) {
+      issues.push({
+        code: ERROR_CODES.DB_MIGRATION_NOT_RETIRED,
+        subject: `${previous.schema}.${previous.name}`,
+        message: `The table "${previous.name}" would be dropped, and nothing that allows it is retired. A table is dropped only when its collection is retired with "skelacms schema lock --retire ${collectionId}", or, for a locale table, when each of its fields is.`,
+      });
+      continue;
+    }
+    dropTables.push({
+      table: previous,
+      operation: {
+        kind: 'dropTable',
+        schema: previous.schema,
+        table: previous.name,
+        retiredIds: isCollectionRetired ? [collectionId] : fieldIds,
+      },
+    });
+  }
+
+  for (const table of after.tables) {
+    const previous = renamedBefore.find((candidate) => tableId(candidate) === tableId(table));
+    if (previous === undefined) {
+      createTables.push(table);
+      continue;
+    }
+    const subject = `${table.schema}.${table.name}`;
+    const at = { schema: table.schema, table: table.name } as const;
+    const isRefused = (column: StorageColumn): boolean =>
+      refused.has(`${table.schema}:${column.key}`);
+
+    // Columns.
+    const columnsAfter = new Map(table.columns.map((column) => [column.key, column]));
+    const columnsBefore = new Map(previous.columns.map((column) => [column.key, column]));
+    const dropped = new Set<string>();
+
+    for (const column of previous.columns) {
+      const next = columnsAfter.get(column.key);
+      if (next !== undefined) {
+        if (!isSame({ ...column, key: '' }, { ...next, key: '' })) {
+          notSupported(
+            `${subject}.${column.name}`,
+            column.type === next.type
+              ? `The column "${column.name}" changed in a way the migration engine does not write yet.`
+              : `The column "${column.name}" would change its type from ${column.type} to ${next.type}. Changing the type of a field is not supported yet.`,
+          );
+        }
+        continue;
+      }
+      if (isRefused(column)) continue;
+      if (!options.retired.has(column.key)) {
+        issues.push({
+          code: ERROR_CODES.DB_MIGRATION_NOT_RETIRED,
+          subject: `${subject}.${column.name}`,
+          message: `The column "${column.name}" would be dropped, and its field ${column.key} is not retired. A column is dropped only for a field retired with "skelacms schema lock --retire ${column.key}".`,
+        });
+        continue;
+      }
+      dropped.add(column.name);
+      dropColumns.push({ kind: 'dropColumn', ...at, column: column.name, retiredId: column.key });
+    }
+    for (const column of table.columns) {
+      if (columnsBefore.has(column.key) || isRefused(column)) continue;
+      addColumns.push({ kind: 'addColumn', ...at, column });
+    }
+
+    // Constraints. PostgreSQL drops a constraint with the column it is about.
+    const constraintsAfter = new Map(table.constraints.map((entry) => [entry.name, entry]));
+    for (const constraint of previous.constraints) {
+      const next = constraintsAfter.get(constraint.name);
+      if (next !== undefined && isSame(constraint, next)) {
+        constraintsAfter.delete(constraint.name);
+        continue;
+      }
+      if (columnsOf(constraint).some((column) => dropped.has(column))) continue;
+      dropConstraints.push({ kind: 'dropConstraint', ...at, name: constraint.name });
+    }
+    for (const constraint of constraintsAfter.values()) {
+      addConstraints.push({ kind: 'addConstraint', ...at, constraint });
+    }
+
+    // Indexes. PostgreSQL drops an index with a column it covers.
+    const indexesAfter = new Map(table.indexes.map((entry) => [entry.name, entry]));
+    for (const index of previous.indexes) {
+      const next = indexesAfter.get(index.name);
+      if (next !== undefined && isSame(index, next)) {
+        indexesAfter.delete(index.name);
+        continue;
+      }
+      if (index.columns.some((column) => dropped.has(column))) continue;
+      dropIndexes.push({ kind: 'dropIndex', schema: table.schema, name: index.name });
+    }
+    for (const index of indexesAfter.values()) {
+      createIndexes.push({ kind: 'createIndex', ...at, index });
+    }
+
+    if (!isSame(previous.grants, table.grants)) {
+      notSupported(
+        subject,
+        `The grants of the table "${table.name}" changed, which the migration engine does not write yet.`,
+      );
+    }
+  }
+
+  if (issues.length > 0) return { issues, operations: [] };
+
+  const byDependency = (left: StorageTable, right: StorageTable): number =>
+    Number(hasForeignKey(left)) - Number(hasForeignKey(right)) ||
+    compareText(left.schema, right.schema) ||
+    compareText(left.name, right.name);
+
+  return {
+    issues,
+    operations: [
+      ...renames,
+      ...columnRenames,
+      ...dropConstraints,
+      ...dropIndexes,
+      ...dropColumns,
+      ...dropTables
+        .sort((left, right) => byDependency(right.table, left.table))
+        .map((entry) => entry.operation),
+      ...createTables
+        .sort(byDependency)
+        .map((table): StorageOperation => ({ kind: 'createTable', table })),
+      ...addColumns,
+      ...addConstraints,
+      ...createIndexes,
+    ],
+  };
+}

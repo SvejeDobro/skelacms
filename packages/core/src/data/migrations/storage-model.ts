@@ -1,0 +1,416 @@
+import { ERROR_CODES } from '../../errors/error-codes.ts';
+import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import type { FieldDefinition } from '../../schema/field-definition.ts';
+import type { ConfigIssue } from '../../schema/validation/config-issue.ts';
+import {
+  columnName,
+  identifierBytes,
+  localeTableName,
+  mainTableName,
+  MAX_IDENTIFIER_BYTES,
+  OBJECT_NAMES,
+} from './database-names.ts';
+
+// The storage model (plan repository, ADR 0052): what a set of definitions
+// means for the database. Every table, column, constraint, index and grant,
+// in both schemas. It is a pure function of the definitions; SQL is a pure
+// function of the difference between two models; and the snapshot beside a
+// migration (ADR 0050) is a model written as JSON.
+//
+// So a model holds plain JSON values only: no undefined, no Map, no class.
+//
+// Nothing in a model depends on an order that has no meaning in the
+// database. Tables, columns, constraints, indexes and the values of an enum
+// are sorted, so reordering the fields of a definition is not a change.
+
+export type StorageSchema = 'content' | 'published';
+
+export type ColumnType = 'uuid' | 'text' | 'date' | 'integer' | 'timestamptz';
+
+/** The defaults a column may have. A name from this list, never SQL text. */
+export type ColumnDefault = 'uuidv7';
+
+export interface StorageColumn {
+  /**
+   * What the column is, whatever it is called: the id of its field, or its
+   * own name for a system column. The difference between two models matches
+   * columns by key, which is how a rename is told from a drop and an add.
+   */
+  readonly key: string;
+  readonly name: string;
+  readonly type: ColumnType;
+  readonly isNullable: boolean;
+  readonly default: ColumnDefault | null;
+}
+
+/** What a CHECK constraint enforces. A rule from this list, never SQL text. */
+export type CheckRule =
+  | { readonly rule: 'maxLength'; readonly column: string; readonly max: number }
+  | { readonly rule: 'slugFormat'; readonly column: string }
+  | { readonly rule: 'oneOf'; readonly column: string; readonly values: readonly string[] };
+
+export type StorageConstraint =
+  | { readonly kind: 'primaryKey'; readonly name: string; readonly columns: readonly string[] }
+  | { readonly kind: 'unique'; readonly name: string; readonly columns: readonly string[] }
+  | {
+      readonly kind: 'foreignKey';
+      readonly name: string;
+      readonly columns: readonly string[];
+      /** A table of the same schema: keys stay inside their schema (ADR 0026). */
+      readonly referencedTable: string;
+      readonly referencedColumns: readonly string[];
+      readonly onDelete: 'cascade';
+    }
+  | { readonly kind: 'check'; readonly name: string; readonly check: CheckRule };
+
+export interface StorageIndex {
+  readonly name: string;
+  readonly isUnique: boolean;
+  readonly columns: readonly string[];
+}
+
+export type GrantedRole = 'admin' | 'delivery';
+export type TablePrivilege = 'select' | 'insert' | 'update' | 'delete';
+
+export interface StorageGrant {
+  readonly role: GrantedRole;
+  readonly privileges: readonly TablePrivilege[];
+}
+
+export interface StorageTable {
+  /** The collection id, with `/locales` for its locale table. Matches tables across a rename. */
+  readonly key: string;
+  readonly schema: StorageSchema;
+  readonly name: string;
+  readonly columns: readonly StorageColumn[];
+  readonly constraints: readonly StorageConstraint[];
+  readonly indexes: readonly StorageIndex[];
+  readonly grants: readonly StorageGrant[];
+}
+
+export interface StorageModel {
+  readonly modelVersion: 1;
+  readonly tables: readonly StorageTable[];
+}
+
+/** The database before the first migration. */
+export const EMPTY_STORAGE_MODEL: StorageModel = { modelVersion: 1, tables: [] };
+
+export interface StorageModelResult {
+  readonly issues: ConfigIssue[];
+  /** `undefined` when there are issues. */
+  readonly model: StorageModel | undefined;
+}
+
+/** Whether a column key is that of a field. System columns are keyed by their name. */
+export function isFieldKey(key: string): boolean {
+  return key.startsWith('fld_');
+}
+
+/** The collection a table belongs to. */
+export function collectionIdOf(table: StorageTable): string {
+  return table.key.split('/')[0] ?? table.key;
+}
+
+export function isLocaleTable(table: StorageTable): boolean {
+  return table.key.endsWith('/locales');
+}
+
+/** Order by UTF-16 code unit: the same on every machine, whatever its locale. */
+export function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/** `id` first, then by name. System columns start with `_`, which sorts before every letter. */
+function compareColumns(left: StorageColumn, right: StorageColumn): number {
+  if (left.name === 'id') return right.name === 'id' ? 0 : -1;
+  if (right.name === 'id') return 1;
+  return compareText(left.name, right.name);
+}
+
+function system(name: string, type: ColumnType, isNullable = false): StorageColumn {
+  return { key: name, name, type, isNullable, default: null };
+}
+
+const ID: StorageColumn = {
+  key: 'id',
+  name: 'id',
+  type: 'uuid',
+  isNullable: false,
+  default: 'uuidv7',
+};
+
+/** ADR 0038. The `_by` columns are null for system writes. */
+const WORKING_COLUMNS: readonly StorageColumn[] = [
+  ID,
+  system('_version', 'integer'),
+  system('_created_at', 'timestamptz'),
+  system('_updated_at', 'timestamptz'),
+  system('_created_by', 'uuid', true),
+  system('_updated_by', 'uuid', true),
+];
+
+const PUBLISHED_COLUMNS: readonly StorageColumn[] = [
+  system('_published_at', 'timestamptz'),
+  system('_published_by', 'uuid', true),
+  system('_published_version', 'integer'),
+];
+
+const LOCALE_COLUMNS: readonly StorageColumn[] = [
+  ID,
+  system('_document_id', 'uuid'),
+  system('_locale', 'text'),
+];
+
+const ADMIN_GRANT: StorageGrant = {
+  role: 'admin',
+  privileges: ['select', 'insert', 'update', 'delete'],
+};
+const DELIVERY_GRANT: StorageGrant = { role: 'delivery', privileges: ['select'] };
+
+/** What one field contributes to the table it lives in. */
+interface FieldStorage {
+  readonly isLocalized: boolean;
+  readonly isPrivate: boolean;
+  readonly column: StorageColumn;
+  readonly constraints: readonly StorageConstraint[];
+  readonly indexes: readonly StorageIndex[];
+}
+
+function columnTypeOf(field: FieldDefinition): ColumnType {
+  switch (field.type) {
+    case 'text':
+    case 'slug':
+    case 'enum':
+      return 'text';
+    case 'date':
+      return 'date';
+  }
+}
+
+function checksOf(
+  collectionId: string,
+  field: FieldDefinition,
+  column: string,
+): StorageConstraint[] {
+  const checks: StorageConstraint[] = [];
+  const maxLength = (max: number): StorageConstraint => ({
+    kind: 'check',
+    name: OBJECT_NAMES.maxLength(collectionId, field.id),
+    check: { rule: 'maxLength', column, max },
+  });
+
+  switch (field.type) {
+    case 'text':
+      if (field.maxLength !== undefined) checks.push(maxLength(field.maxLength));
+      break;
+    case 'slug':
+      if (field.maxLength !== undefined) checks.push(maxLength(field.maxLength));
+      checks.push({
+        kind: 'check',
+        name: OBJECT_NAMES.slugFormat(collectionId, field.id),
+        check: { rule: 'slugFormat', column },
+      });
+      break;
+    case 'enum':
+      checks.push({
+        kind: 'check',
+        name: OBJECT_NAMES.enumOptions(collectionId, field.id),
+        check: {
+          rule: 'oneOf',
+          column,
+          // The order of options is for the form. In the database they are a set.
+          values: field.options.map((option) => option.value).sort(compareText),
+        },
+      });
+      break;
+    case 'date':
+      break;
+  }
+  return checks;
+}
+
+function storageOf(collectionId: string, name: string, field: FieldDefinition): FieldStorage {
+  const column = columnName(name);
+
+  const indexes: StorageIndex[] = [];
+  if (field.unique !== undefined) {
+    const isPerLocale = field.unique !== true && field.unique.scope.includes('locale');
+    indexes.push({
+      name: OBJECT_NAMES.unique(collectionId, field.id),
+      isUnique: true,
+      columns: isPerLocale ? ['_locale', column] : [column],
+    });
+  }
+
+  return {
+    isLocalized: field.localized === true,
+    isPrivate: field.private === true,
+    // What "required" means in the database is decided with the write path
+    // (prototype pull request 6). Until then every field column is nullable.
+    column: {
+      key: field.id,
+      name: column,
+      type: columnTypeOf(field),
+      isNullable: true,
+      default: null,
+    },
+    constraints: checksOf(collectionId, field, column),
+    indexes,
+  };
+}
+
+function table(
+  key: string,
+  schema: StorageSchema,
+  name: string,
+  systemColumns: readonly StorageColumn[],
+  systemConstraints: readonly StorageConstraint[],
+  fields: readonly FieldStorage[],
+): StorageTable {
+  // A private field has no column in "published" (ADR 0033, 0053).
+  const visible = schema === 'published' ? fields.filter((field) => !field.isPrivate) : fields;
+  return {
+    key,
+    schema,
+    name,
+    columns: [...systemColumns, ...visible.map((field) => field.column)].sort(compareColumns),
+    constraints: [...systemConstraints, ...visible.flatMap((field) => field.constraints)].sort(
+      (left, right) => compareText(left.name, right.name),
+    ),
+    indexes: visible
+      .flatMap((field) => field.indexes)
+      .sort((left, right) => compareText(left.name, right.name)),
+    grants: schema === 'published' ? [ADMIN_GRANT, DELIVERY_GRANT] : [ADMIN_GRANT],
+  };
+}
+
+function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): StorageTable[] {
+  const notSupported = (path: string, message: string): void => {
+    issues.push({
+      collection: definition.name,
+      path,
+      code: ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED,
+      message,
+    });
+  };
+
+  if (!definition.drafts) {
+    notSupported(
+      'drafts',
+      'A collection without drafts cannot be migrated yet: it needs a view in "published", which the migration engine does not create yet.',
+    );
+    return [];
+  }
+
+  const fields: FieldStorage[] = [];
+  for (const [name, field] of Object.entries(definition.fields)) {
+    if (field.index === true) {
+      notSupported(
+        `fields.${name}.index`,
+        'An index on a field cannot be migrated yet. Remove "index" until the migration engine supports it.',
+      );
+    }
+    if (field.type === 'enum' && field.options.some((option) => option.value.includes('\0'))) {
+      notSupported(
+        `fields.${name}.options`,
+        'An option value contains the NUL character, which PostgreSQL cannot store.',
+      );
+    }
+    fields.push(storageOf(definition.id, name, field));
+  }
+
+  const main = mainTableName(definition.name);
+  const locales = localeTableName(definition.name);
+  const shared = fields.filter((field) => !field.isLocalized);
+  const localized = fields.filter((field) => field.isLocalized);
+
+  const mainKey: StorageConstraint = {
+    kind: 'primaryKey',
+    name: OBJECT_NAMES.mainPrimaryKey(definition.id),
+    columns: ['id'],
+  };
+  const localeConstraints: StorageConstraint[] = [
+    { kind: 'primaryKey', name: OBJECT_NAMES.localesPrimaryKey(definition.id), columns: ['id'] },
+    {
+      kind: 'foreignKey',
+      name: OBJECT_NAMES.localesDocument(definition.id),
+      columns: ['_document_id'],
+      referencedTable: main,
+      referencedColumns: ['id'],
+      onDelete: 'cascade',
+    },
+    {
+      kind: 'unique',
+      name: OBJECT_NAMES.localesDocumentLocale(definition.id),
+      columns: ['_document_id', '_locale'],
+    },
+  ];
+
+  const tables: StorageTable[] = [];
+  for (const schema of ['content', 'published'] as const) {
+    const systemColumns =
+      schema === 'published' ? [...WORKING_COLUMNS, ...PUBLISHED_COLUMNS] : WORKING_COLUMNS;
+    tables.push(table(definition.id, schema, main, systemColumns, [mainKey], shared));
+    // The locale table exists when the collection has a localized field, in
+    // both schemas alike, also when every localized field is private.
+    if (localized.length > 0) {
+      tables.push(
+        table(
+          `${definition.id}/locales`,
+          schema,
+          locales,
+          LOCALE_COLUMNS,
+          localeConstraints,
+          localized,
+        ),
+      );
+    }
+  }
+
+  // PostgreSQL would cut a longer name without a word, and two long names
+  // could then meet in one (ADR 0053).
+  const tooLong = new Set<string>();
+  for (const built of tables) {
+    const names = [
+      built.name,
+      ...built.columns.map((column) => column.name),
+      ...built.constraints.map((constraint) => constraint.name),
+      ...built.indexes.map((index) => index.name),
+    ];
+    for (const name of names) {
+      if (identifierBytes(name) > MAX_IDENTIFIER_BYTES) tooLong.add(name);
+    }
+  }
+  for (const name of tooLong) {
+    issues.push({
+      collection: definition.name,
+      path: 'name',
+      code: ERROR_CODES.DB_MIGRATION_NAME_TOO_LONG,
+      message: `The name "${name}" is ${identifierBytes(name)} bytes long. PostgreSQL allows ${MAX_IDENTIFIER_BYTES} and would cut it silently. Use a shorter name for the collection or the field.`,
+    });
+  }
+  return tables;
+}
+
+/**
+ * Builds the storage model of a set of definitions (plan repository, ADR 0052, 0053).
+ *
+ * The definitions must have passed the value check. What the migration
+ * engine cannot express yet is reported as an issue that names it, never
+ * approximated: a collection without drafts, an index on a field.
+ *
+ * The function reads no file and no database.
+ */
+export function buildStorageModel(
+  collections: readonly CollectionDefinition[],
+): StorageModelResult {
+  const issues: ConfigIssue[] = [];
+  const tables = collections.flatMap((definition) => tablesOf(definition, issues));
+  if (issues.length > 0) return { issues, model: undefined };
+
+  tables.sort(
+    (left, right) => compareText(left.schema, right.schema) || compareText(left.name, right.name),
+  );
+  return { issues, model: { modelVersion: 1, tables } };
+}

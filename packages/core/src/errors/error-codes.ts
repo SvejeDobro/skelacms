@@ -23,6 +23,8 @@ export const ERROR_CODES = {
   CONFIG_DUPLICATE_ID: 'CONFIG_DUPLICATE_ID',
   /** A collection or field name has characters or a shape that is not allowed. */
   CONFIG_INVALID_NAME: 'CONFIG_INVALID_NAME',
+  /** A collection or field name gives a table or column name longer than PostgreSQL allows. */
+  CONFIG_NAME_TOO_LONG: 'CONFIG_NAME_TOO_LONG',
   /** A name the system keeps for itself, such as `id`. */
   CONFIG_RESERVED_NAME: 'CONFIG_RESERVED_NAME',
   /** Two collections have the same name. */
@@ -114,6 +116,15 @@ export const ERROR_CODES = {
   DB_INSTALLATION_UNREADABLE: 'DB_INSTALLATION_UNREADABLE',
   /** A connection of the server may do more than its role allows, or is not a member of its role. */
   DB_UNSAFE_CONNECTION: 'DB_UNSAFE_CONNECTION',
+
+  // --- The database: migrations ---
+
+  /** A definition, or a change of one, that the migration engine cannot express yet. */
+  DB_MIGRATION_NOT_SUPPORTED: 'DB_MIGRATION_NOT_SUPPORTED',
+  /** A table, column, constraint or index would get a name longer than PostgreSQL allows. */
+  DB_MIGRATION_NAME_TOO_LONG: 'DB_MIGRATION_NAME_TOO_LONG',
+  /** A column or a table would be dropped, and the id that would allow it is not retired. */
+  DB_MIGRATION_NOT_RETIRED: 'DB_MIGRATION_NOT_RETIRED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

@@ -125,6 +125,16 @@ describe('collections', () => {
     expect(found(collection({ name }))).toEqual(['name: CONFIG_INVALID_NAME']);
   });
 
+  test('a name whose locale table would have a name over 63 bytes is refused', () => {
+    // PostgreSQL cuts a longer name without a word (ADR 0053). "__locales" takes 9.
+    expect(found(collection({ name: 'a'.repeat(54) }))).toEqual([]);
+    expect(found(collection({ name: 'a'.repeat(55) }))).toEqual(['name: CONFIG_NAME_TOO_LONG']);
+    // An uppercase letter becomes an underscore and a letter.
+    expect(found(collection({ name: `a${'Bc'.repeat(18)}` }))).toEqual([
+      'name: CONFIG_NAME_TOO_LONG',
+    ]);
+  });
+
   test.each(RESERVED_COLLECTION_NAMES)('the name "%s" is reserved', (name) => {
     expect(found(collection({ name }))).toEqual(['name: CONFIG_RESERVED_NAME']);
   });
@@ -284,6 +294,20 @@ describe('field names', () => {
       ]);
     },
   );
+});
+
+describe('the length of a field name', () => {
+  test('a name whose column would have a name over 63 bytes is refused', () => {
+    const field = { id: 'fld_aaaaaaab', type: 'text' } as const;
+    expect(found(withFields({ ['a'.repeat(63)]: field }))).toEqual([]);
+    expect(found(withFields({ ['a'.repeat(64)]: field }))).toEqual([
+      `fields.${'a'.repeat(64)}: CONFIG_NAME_TOO_LONG`,
+    ]);
+    const camel = `a${'Bc'.repeat(21)}`;
+    expect(found(withFields({ [camel]: field }))).toEqual([
+      `fields.${camel}: CONFIG_NAME_TOO_LONG`,
+    ]);
+  });
 });
 
 describe('options every field type shares', () => {

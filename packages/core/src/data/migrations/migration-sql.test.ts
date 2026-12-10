@@ -1,0 +1,395 @@
+import { describe, expect, test } from 'vitest';
+
+import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import { diffStorageModels } from './diff-storage.ts';
+import { renderMigrationSql } from './migration-sql.ts';
+import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './storage-fixtures.ts';
+import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
+
+const { title, slug, body, status, publishedOn } = ARTICLE_FIELDS;
+
+function sqlBetween(before: StorageModel, after: StorageModel, ...retired: string[]): string {
+  const { issues, operations } = diffStorageModels(before, after, { retired: new Set(retired) });
+  expect(issues).toEqual([]);
+  return renderMigrationSql(operations);
+}
+
+/**
+ * What is left of SQL when every quoted identifier, every string and every
+ * comment is taken out: the part that PostgreSQL reads as commands. A name or
+ * a value that got out of its quotes would show up here.
+ */
+function commands(sql: string): string {
+  let rest = '';
+  let index = 0;
+  while (index < sql.length) {
+    const character = sql[index] ?? '';
+    if (character === '"' || character === "'") {
+      index += 1;
+      // A doubled quote is a quote inside; a single one ends it.
+      while (index < sql.length) {
+        if (sql[index] === character) {
+          if (sql[index + 1] !== character) break;
+          index += 1;
+        }
+        index += 1;
+      }
+      index += 1;
+      // The driver writes a string with a backslash as E'...'. It is a string all the same.
+      if (character === "'" && rest.endsWith(' E')) rest = rest.slice(0, -2);
+      rest += character === '"' ? 'NAME' : 'VALUE';
+    } else if (sql.startsWith('--', index)) {
+      while (index < sql.length && sql[index] !== '\n') index += 1;
+    } else {
+      rest += character;
+      index += 1;
+    }
+  }
+  return rest;
+}
+
+// The SQL below was run on PostgreSQL 18 by hand when it was written. The
+// runner and its integration tests arrive with the next pull request.
+const ARTICLES_SQL = `CREATE TABLE "content"."articles" (
+  "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
+  "_created_at" timestamp with time zone NOT NULL,
+  "_created_by" uuid,
+  "_updated_at" timestamp with time zone NOT NULL,
+  "_updated_by" uuid,
+  "_version" integer NOT NULL,
+  "published_on" date,
+  "status" text,
+  CONSTRAINT "col_7d5ycgx6_fld_5jgkfims_options_check" CHECK ("status" IN ('idea', 'ready', 'writing')),
+  CONSTRAINT "col_7d5ycgx6_pk" PRIMARY KEY ("id")
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "content"."articles" TO {{skelacms:admin}};
+
+CREATE TABLE "published"."articles" (
+  "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
+  "_created_at" timestamp with time zone NOT NULL,
+  "_created_by" uuid,
+  "_published_at" timestamp with time zone NOT NULL,
+  "_published_by" uuid,
+  "_published_version" integer NOT NULL,
+  "_updated_at" timestamp with time zone NOT NULL,
+  "_updated_by" uuid,
+  "_version" integer NOT NULL,
+  "published_on" date,
+  "status" text,
+  CONSTRAINT "col_7d5ycgx6_fld_5jgkfims_options_check" CHECK ("status" IN ('idea', 'ready', 'writing')),
+  CONSTRAINT "col_7d5ycgx6_pk" PRIMARY KEY ("id")
+);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "published"."articles" TO {{skelacms:admin}};
+
+GRANT SELECT ON TABLE "published"."articles" TO {{skelacms:delivery}};
+
+CREATE TABLE "content"."articles__locales" (
+  "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
+  "_document_id" uuid NOT NULL,
+  "_locale" text NOT NULL,
+  "body" text,
+  "slug" text,
+  "title" text,
+  CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check" CHECK (pg_catalog.char_length("title") <= 200),
+  CONSTRAINT "col_7d5ycgx6_fld_tifuuzpi_format_check" CHECK (("slug" COLLATE pg_catalog."C") ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  CONSTRAINT "col_7d5ycgx6_locales_document_fk" FOREIGN KEY ("_document_id") REFERENCES "content"."articles" ("id") ON DELETE CASCADE,
+  CONSTRAINT "col_7d5ycgx6_locales_document_locale_key" UNIQUE ("_document_id", "_locale"),
+  CONSTRAINT "col_7d5ycgx6_locales_pk" PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX "col_7d5ycgx6_fld_tifuuzpi_key" ON "content"."articles__locales" ("_locale", "slug");
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "content"."articles__locales" TO {{skelacms:admin}};
+
+CREATE TABLE "published"."articles__locales" (
+  "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
+  "_document_id" uuid NOT NULL,
+  "_locale" text NOT NULL,
+  "body" text,
+  "slug" text,
+  "title" text,
+  CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check" CHECK (pg_catalog.char_length("title") <= 200),
+  CONSTRAINT "col_7d5ycgx6_fld_tifuuzpi_format_check" CHECK (("slug" COLLATE pg_catalog."C") ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  CONSTRAINT "col_7d5ycgx6_locales_document_fk" FOREIGN KEY ("_document_id") REFERENCES "published"."articles" ("id") ON DELETE CASCADE,
+  CONSTRAINT "col_7d5ycgx6_locales_document_locale_key" UNIQUE ("_document_id", "_locale"),
+  CONSTRAINT "col_7d5ycgx6_locales_pk" PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX "col_7d5ycgx6_fld_tifuuzpi_key" ON "published"."articles__locales" ("_locale", "slug");
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "published"."articles__locales" TO {{skelacms:admin}};
+
+GRANT SELECT ON TABLE "published"."articles__locales" TO {{skelacms:delivery}};
+`;
+
+describe('the first migration of articles', () => {
+  test('is this SQL, word for word', () => {
+    expect(sqlBetween(EMPTY_STORAGE_MODEL, modelOf(ARTICLES))).toBe(ARTICLES_SQL);
+  });
+
+  test('names every schema, also for functions and collations', () => {
+    const sql = sqlBetween(EMPTY_STORAGE_MODEL, modelOf(ARTICLES));
+    expect(sql).toContain('pg_catalog.char_length(');
+    expect(sql).toContain('pg_catalog.uuidv7()');
+    expect(sql).toContain('COLLATE pg_catalog."C"');
+    expect(commands(sql)).not.toMatch(/TABLE NAME[^.]/);
+  });
+
+  test('grants every table it creates, to the placeholders of the roles and to nothing else', () => {
+    const sql = sqlBetween(EMPTY_STORAGE_MODEL, modelOf(ARTICLES));
+    const grants = sql.split('\n').filter((line) => line.startsWith('GRANT'));
+    expect(grants).toEqual([
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "content"."articles" TO {{skelacms:admin}};',
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "published"."articles" TO {{skelacms:admin}};',
+      'GRANT SELECT ON TABLE "published"."articles" TO {{skelacms:delivery}};',
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "content"."articles__locales" TO {{skelacms:admin}};',
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "published"."articles__locales" TO {{skelacms:admin}};',
+      'GRANT SELECT ON TABLE "published"."articles__locales" TO {{skelacms:delivery}};',
+    ]);
+    expect(
+      sql
+        .match(/\{\{[^}]*\}\}/g)
+        ?.every((found) => /^\{\{skelacms:(admin|delivery)\}\}$/.test(found)),
+    ).toBe(true);
+  });
+
+  test('the delivery role is granted nothing in "content"', () => {
+    const sql = sqlBetween(EMPTY_STORAGE_MODEL, modelOf(ARTICLES));
+    expect(
+      sql.split('\n').filter((line) => line.includes('delivery') && line.includes('"content"')),
+    ).toEqual([]);
+  });
+
+  test('a private field is in the SQL of "content" and nowhere in that of "published"', () => {
+    const model = modelOf(
+      articlesWith({
+        ...ARTICLE_FIELDS,
+        internalNote: { id: 'fld_aaaaaaaa', type: 'text', private: true, maxLength: 10 },
+      }),
+    );
+    const statements = sqlBetween(EMPTY_STORAGE_MODEL, model).split('\n\n');
+    const mentioning = statements.filter((statement) =>
+      /internal_note|fld_aaaaaaaa/.test(statement),
+    );
+    expect(mentioning).toHaveLength(1);
+    expect(mentioning[0]?.startsWith('CREATE TABLE "content"."articles" (')).toBe(true);
+  });
+
+  test('no operations give no SQL', () => {
+    expect(renderMigrationSql([])).toBe('');
+  });
+});
+
+describe('later migrations', () => {
+  const before = modelOf(ARTICLES);
+
+  test('a renamed field', () => {
+    const after = modelOf(articlesWith({ headline: title, slug, body, status, publishedOn }));
+    expect(sqlBetween(before, after)).toBe(
+      'ALTER TABLE "content"."articles__locales" RENAME COLUMN "title" TO "headline";\n\n' +
+        'ALTER TABLE "published"."articles__locales" RENAME COLUMN "title" TO "headline";\n',
+    );
+  });
+
+  test('a renamed collection', () => {
+    const after = modelOf(articlesWith({ status }, { name: 'blogPosts' }));
+    expect(sqlBetween(modelOf(articlesWith({ status })), after)).toBe(
+      'ALTER TABLE "content"."articles" RENAME TO "blog_posts";\n\n' +
+        'ALTER TABLE "published"."articles" RENAME TO "blog_posts";\n',
+    );
+  });
+
+  test('a retired field: each drop is announced by a comment that names the id', () => {
+    const after = modelOf(articlesWith({ title, slug, status, publishedOn }));
+    expect(sqlBetween(before, after, body.id)).toBe(
+      '-- Destructive: drops the column body of content.articles__locales. Retired: fld_njp57ye3.\n' +
+        'ALTER TABLE "content"."articles__locales" DROP COLUMN "body";\n\n' +
+        '-- Destructive: drops the column body of published.articles__locales. Retired: fld_njp57ye3.\n' +
+        'ALTER TABLE "published"."articles__locales" DROP COLUMN "body";\n',
+    );
+  });
+
+  test('a retired collection', () => {
+    const sql = sqlBetween(modelOf(articlesWith({ status })), EMPTY_STORAGE_MODEL, ARTICLES.id);
+    expect(sql).toBe(
+      '-- Destructive: drops the table published.articles. Retired: col_7d5ycgx6.\n' +
+        'DROP TABLE "published"."articles";\n\n' +
+        '-- Destructive: drops the table content.articles. Retired: col_7d5ycgx6.\n' +
+        'DROP TABLE "content"."articles";\n',
+    );
+  });
+
+  test('a new field with a check, and a changed check', () => {
+    const after = modelOf(
+      articlesWith({
+        ...ARTICLE_FIELDS,
+        title: { ...title, maxLength: 120 },
+        code: { id: 'fld_aaaaaaaa', type: 'text', unique: true, private: true },
+      }),
+    );
+    expect(sqlBetween(before, after).split('\n\n')).toEqual([
+      'ALTER TABLE "content"."articles__locales" DROP CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check";',
+      'ALTER TABLE "published"."articles__locales" DROP CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check";',
+      'ALTER TABLE "content"."articles" ADD COLUMN "code" text;',
+      'ALTER TABLE "content"."articles__locales" ADD CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check" CHECK (pg_catalog.char_length("title") <= 120);',
+      'ALTER TABLE "published"."articles__locales" ADD CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check" CHECK (pg_catalog.char_length("title") <= 120);',
+      'CREATE UNIQUE INDEX "col_7d5ycgx6_fld_aaaaaaaa_key" ON "content"."articles" ("code");\n',
+    ]);
+  });
+
+  test('an index is dropped in its schema', () => {
+    const after = modelOf(
+      articlesWith({
+        ...ARTICLE_FIELDS,
+        slug: { id: slug.id, type: 'slug', from: 'title', localized: true },
+      }),
+    );
+    expect(sqlBetween(before, after)).toBe(
+      'DROP INDEX "content"."col_7d5ycgx6_fld_tifuuzpi_key";\n\n' +
+        'DROP INDEX "published"."col_7d5ycgx6_fld_tifuuzpi_key";\n',
+    );
+  });
+});
+
+describe('a hostile name or value stays a name or a value', () => {
+  // None of these passes the config validator (ADR 0042). The SQL must be
+  // safe all the same: quoting is not allowed to lean on validation.
+  const HOSTILE_NAMES = [
+    'x"; drop schema cms cascade; --',
+    "x'; drop schema cms cascade; --",
+    'x\ndrop schema cms cascade;',
+    'x\r\ndrop schema cms cascade;',
+    'x\\"; drop schema cms cascade; --',
+    'x*/ drop schema cms cascade; /*',
+    '{{skelacms:owner}}',
+    'x -- y',
+  ];
+  const HOSTILE_VALUES = [
+    "'); drop schema cms cascade; --",
+    "\\'); drop schema cms cascade; --",
+    "it's",
+    'a\\',
+    '\\',
+    "''",
+    '"); drop schema cms cascade; --',
+    '$$; drop schema cms cascade; $$',
+  ];
+
+  const hostile = (name: string): CollectionDefinition =>
+    ({
+      ...ARTICLES,
+      id: name,
+      name,
+      fields: {
+        [name]: { id: 'fld_h1', type: 'text', maxLength: 5, unique: true },
+        [`${name}2`]: {
+          id: 'fld_h2',
+          type: 'slug',
+          from: name,
+          localized: true,
+          unique: { scope: ['locale'] },
+        },
+        choice: {
+          id: 'fld_aaaaaaaa',
+          type: 'enum',
+          options: HOSTILE_VALUES.map((value) => ({ value })),
+        },
+      },
+    }) as unknown as CollectionDefinition;
+
+  const EXPECTED_COMMANDS = commands(
+    sqlBetween(
+      EMPTY_STORAGE_MODEL,
+      modelOf({
+        ...ARTICLES,
+        fields: {
+          safe: { id: 'fld_h1', type: 'text', maxLength: 5, unique: true },
+          safe2: {
+            id: 'fld_h2',
+            type: 'slug',
+            from: 'safe',
+            localized: true,
+            unique: { scope: ['locale'] },
+          },
+          choice: {
+            id: 'fld_aaaaaaaa',
+            type: 'enum',
+            options: HOSTILE_VALUES.map((_value, index) => ({ value: `v${index}` })),
+          },
+        },
+      } as unknown as CollectionDefinition),
+    ),
+  );
+
+  test.each(HOSTILE_NAMES)(
+    'creating with the name %j gives the same commands as a harmless name',
+    (name) => {
+      const sql = sqlBetween(EMPTY_STORAGE_MODEL, modelOf(hostile(name)));
+      expect(commands(sql)).toBe(EXPECTED_COMMANDS);
+      expect(commands(sql)).not.toMatch(/schema/i);
+    },
+  );
+
+  test.each(HOSTILE_NAMES)('renaming and dropping with the name %j runs nothing else', (name) => {
+    const before = modelOf(hostile(name));
+    const renamed = hostile(name);
+    const after = modelOf({
+      ...renamed,
+      name: `${name}3`,
+      fields: { [`${name}4`]: Object.values(renamed.fields)[0] },
+    } as unknown as CollectionDefinition);
+    const sql = sqlBetween(before, after, 'fld_h2', 'fld_aaaaaaaa');
+
+    // Every statement that drops is one this migration means to run:
+    // a column, a table or an index, by a quoted name.
+    const drops = commands(sql).match(/drop[^;]*;/gi) ?? [];
+    expect(drops.length).toBeGreaterThan(0);
+    for (const drop of drops) {
+      expect(drop).toMatch(/^DROP (COLUMN NAME|TABLE NAME\.NAME|INDEX NAME\.NAME);$/);
+    }
+    expect(commands(sql)).not.toMatch(/schema/i);
+  });
+
+  test.each(['x\ndrop schema cms cascade;', 'x\r\ndrop schema cms cascade;'])(
+    'a line break in the name %j does not end the comment that announces a drop',
+    (name) => {
+      const sql = sqlBetween(modelOf(hostile(name)), EMPTY_STORAGE_MODEL, name);
+      // Were the comment cut short, the rest of the name would be a command.
+      expect(
+        commands(sql)
+          .trim()
+          .split(/\s*\n\s*/)
+          .filter((line) => line !== ''),
+      ).toEqual([
+        'DROP TABLE NAME.NAME;',
+        'DROP TABLE NAME.NAME;',
+        'DROP TABLE NAME.NAME;',
+        'DROP TABLE NAME.NAME;',
+      ]);
+      expect(sql).toContain(name.replace(/[\r\n]/g, '?'));
+    },
+  );
+
+  test('a placeholder for a role cannot be written through a name', () => {
+    const sql = sqlBetween(EMPTY_STORAGE_MODEL, modelOf(hostile('{{skelacms:owner}}')));
+    // It is inside a quoted identifier wherever it appears. What the runner
+    // does with braces inside quotes is the runner's rule (ADR 0051).
+    expect(commands(sql)).not.toContain('owner');
+  });
+
+  test('a length that is not a whole number never reaches SQL', () => {
+    const model = modelOf(
+      articlesWith({
+        code: {
+          id: 'fld_aaaaaaaa',
+          type: 'text',
+          maxLength: '1); DROP SCHEMA content; --' as unknown as number,
+        },
+      }),
+    );
+    const { operations } = diffStorageModels(EMPTY_STORAGE_MODEL, model, { retired: new Set() });
+    expect(() => renderMigrationSql(operations)).toThrow(TypeError);
+  });
+});

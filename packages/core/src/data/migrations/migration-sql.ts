@@ -1,0 +1,183 @@
+import { escapeIdentifier, escapeLiteral } from 'pg';
+
+import type { StorageOperation } from './diff-storage.ts';
+import type {
+  ColumnDefault,
+  ColumnType,
+  GrantedRole,
+  StorageColumn,
+  StorageConstraint,
+  StorageIndex,
+  StorageSchema,
+  StorageTable,
+  TablePrivilege,
+} from './storage-model.ts';
+
+// SQL from the operations of a migration (plan repository, ADR 0050, 0053).
+//
+// Three rules hold for every line this file writes:
+//
+// 1. A name is written only through identifier(), which is the driver's
+//    escapeIdentifier. Names of collections and fields are restricted long
+//    before they get here (ADR 0042); they are quoted all the same.
+// 2. A value is written only through escapeLiteral, or is a whole number.
+// 3. Everything else is text from this file: keywords, types, defaults and
+//    privileges come from fixed lists, never from a model.
+//
+// Schemas are always written out (ADR 0026), also for functions and
+// collations: the runner has an empty search_path.
+
+const identifier = escapeIdentifier;
+
+/** The slug format of ADR 0053: lowercase ASCII letters, digits and single hyphens. */
+export const SLUG_PATTERN = '^[a-z0-9]+(-[a-z0-9]+)*$';
+
+const TYPES: Readonly<Record<ColumnType, string>> = {
+  uuid: 'uuid',
+  text: 'text',
+  date: 'date',
+  integer: 'integer',
+  timestamptz: 'timestamp with time zone',
+};
+
+const DEFAULTS: Readonly<Record<ColumnDefault, string>> = {
+  uuidv7: 'pg_catalog.uuidv7()',
+};
+
+const PRIVILEGES: Readonly<Record<TablePrivilege, string>> = {
+  select: 'SELECT',
+  insert: 'INSERT',
+  update: 'UPDATE',
+  delete: 'DELETE',
+};
+
+/**
+ * The placeholders for the roles of the installation (ADR 0051). The runner
+ * replaces them with the recorded names, quoted as identifiers.
+ */
+const ROLE_PLACEHOLDERS: Readonly<Record<GrantedRole, string>> = {
+  admin: '{{skelacms:admin}}',
+  delivery: '{{skelacms:delivery}}',
+};
+
+const qualified = (schema: StorageSchema, name: string): string =>
+  `${identifier(schema)}.${identifier(name)}`;
+
+const list = (names: readonly string[]): string => names.map(identifier).join(', ');
+
+function columnSql(column: StorageColumn): string {
+  const parts = [identifier(column.name), TYPES[column.type]];
+  if (column.default !== null) parts.push(`DEFAULT ${DEFAULTS[column.default]}`);
+  if (!column.isNullable) parts.push('NOT NULL');
+  return parts.join(' ');
+}
+
+function constraintSql(schema: StorageSchema, constraint: StorageConstraint): string {
+  const name = `CONSTRAINT ${identifier(constraint.name)}`;
+  switch (constraint.kind) {
+    case 'primaryKey':
+      return `${name} PRIMARY KEY (${list(constraint.columns)})`;
+    case 'unique':
+      return `${name} UNIQUE (${list(constraint.columns)})`;
+    case 'foreignKey':
+      return `${name} FOREIGN KEY (${list(constraint.columns)}) REFERENCES ${qualified(schema, constraint.referencedTable)} (${list(constraint.referencedColumns)}) ON DELETE CASCADE`;
+    case 'check':
+      break;
+  }
+
+  const check = constraint.check;
+  const column = identifier(check.column);
+  switch (check.rule) {
+    case 'maxLength':
+      if (!Number.isSafeInteger(check.max) || check.max < 0) {
+        throw new TypeError(`A length in SQL is a whole number, 0 or more. Got ${check.max}.`);
+      }
+      // char_length counts code points, as the validator does (ADR 0042).
+      return `${name} CHECK (pg_catalog.char_length(${column}) <= ${check.max})`;
+    case 'slugFormat':
+      // The "C" collation: a to z means the 26 ASCII letters in every database.
+      return `${name} CHECK ((${column} COLLATE pg_catalog."C") ~ ${escapeLiteral(SLUG_PATTERN)})`;
+    case 'oneOf':
+      return `${name} CHECK (${column} IN (${check.values.map((value) => escapeLiteral(value)).join(', ')}))`;
+  }
+}
+
+function indexSql(schema: StorageSchema, table: string, index: StorageIndex): string {
+  return `CREATE ${index.isUnique ? 'UNIQUE ' : ''}INDEX ${identifier(index.name)} ON ${qualified(schema, table)} (${list(index.columns)});`;
+}
+
+function createTableSql(table: StorageTable): string[] {
+  const lines = [
+    ...table.columns.map(columnSql),
+    ...table.constraints.map((constraint) => constraintSql(table.schema, constraint)),
+  ];
+  const name = qualified(table.schema, table.name);
+  return [
+    `CREATE TABLE ${name} (\n${lines.map((line) => `  ${line}`).join(',\n')}\n);`,
+    ...table.indexes.map((index) => indexSql(table.schema, table.name, index)),
+    // Nothing is granted by default: every table is granted here (ADR 0046).
+    ...table.grants.map(
+      (grant) =>
+        `GRANT ${grant.privileges.map((privilege) => PRIVILEGES[privilege]).join(', ')} ON TABLE ${name} TO ${ROLE_PLACEHOLDERS[grant.role]};`,
+    ),
+  ];
+}
+
+/**
+ * A comment line. A name inside it is data too: a line break in a name
+ * would end the comment and start a statement. Only printable ASCII gets through.
+ */
+function comment(text: string): string {
+  return `-- ${text.replace(/[^\x20-\x7e]/g, '?')}`;
+}
+
+function operationSql(operation: StorageOperation): string[] {
+  switch (operation.kind) {
+    case 'renameTable':
+      return [
+        `ALTER TABLE ${qualified(operation.schema, operation.from)} RENAME TO ${identifier(operation.to)};`,
+      ];
+    case 'renameColumn':
+      return [
+        `ALTER TABLE ${qualified(operation.schema, operation.table)} RENAME COLUMN ${identifier(operation.from)} TO ${identifier(operation.to)};`,
+      ];
+    case 'dropConstraint':
+      return [
+        `ALTER TABLE ${qualified(operation.schema, operation.table)} DROP CONSTRAINT ${identifier(operation.name)};`,
+      ];
+    case 'dropIndex':
+      return [`DROP INDEX ${qualified(operation.schema, operation.name)};`];
+    case 'dropColumn':
+      return [
+        `${comment(`Destructive: drops the column ${operation.column} of ${operation.schema}.${operation.table}. Retired: ${operation.retiredId}.`)}\nALTER TABLE ${qualified(operation.schema, operation.table)} DROP COLUMN ${identifier(operation.column)};`,
+      ];
+    case 'dropTable':
+      return [
+        `${comment(`Destructive: drops the table ${operation.schema}.${operation.table}. Retired: ${operation.retiredIds.join(', ')}.`)}\nDROP TABLE ${qualified(operation.schema, operation.table)};`,
+      ];
+    case 'createTable':
+      return createTableSql(operation.table);
+    case 'addColumn':
+      return [
+        `ALTER TABLE ${qualified(operation.schema, operation.table)} ADD COLUMN ${columnSql(operation.column)};`,
+      ];
+    case 'addConstraint':
+      return [
+        `ALTER TABLE ${qualified(operation.schema, operation.table)} ADD ${constraintSql(operation.schema, operation.constraint)};`,
+      ];
+    case 'createIndex':
+      return [indexSql(operation.schema, operation.table, operation.index)];
+  }
+}
+
+/**
+ * The SQL of a migration, without its header: one statement per paragraph,
+ * in the order of the operations. Empty for no operations.
+ *
+ * Roles appear as the placeholders of ADR 0051, so the text is the same for
+ * every installation and cannot be run before the runner fills them in.
+ */
+export function renderMigrationSql(operations: readonly StorageOperation[]): string {
+  const statements = operations.flatMap(operationSql);
+  return statements.length === 0 ? '' : `${statements.join('\n\n')}\n`;
+}
