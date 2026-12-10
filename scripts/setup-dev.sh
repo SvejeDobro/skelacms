@@ -26,7 +26,7 @@ readonly ENV_FILE='.env.local'
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly REPO_ROOT
-readonly FNM_DIR="${FNM_DIR:-$HOME/.local/share/fnm}"
+readonly FNM_INSTALL_DIR="$HOME/.local/share/fnm"
 
 step() { printf '\n==> %s\n' "$1"; }
 info() { printf '    %s\n' "$1"; }
@@ -97,11 +97,11 @@ install_system_packages() {
 install_node() {
   step 'Node'
 
-  if [[ ! -x "$FNM_DIR/fnm" ]]; then
-    info "Installing fnm into $FNM_DIR"
-    curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir "$FNM_DIR" --skip-shell
+  if [[ ! -x "$FNM_INSTALL_DIR/fnm" ]]; then
+    info "Installing fnm into $FNM_INSTALL_DIR"
+    curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir "$FNM_INSTALL_DIR" --skip-shell
   fi
-  export PATH="$FNM_DIR:$PATH"
+  export PATH="$FNM_INSTALL_DIR:$PATH"
   eval "$(fnm env --shell bash)"
 
   # New shells need fnm too. The line is added once.
@@ -111,7 +111,7 @@ install_node() {
     {
       printf '\n%s\n' "$marker"
       # shellcheck disable=SC2016
-      printf 'export PATH="%s:$PATH"\n' "$FNM_DIR"
+      printf 'export PATH="%s:$PATH"\n' "$FNM_INSTALL_DIR"
       # shellcheck disable=SC2016
       printf 'eval "$(fnm env --use-on-cd --shell bash)"\n'
     } >>"$bashrc"
