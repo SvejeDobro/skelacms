@@ -19,9 +19,17 @@ import {
 // DIFFERENCE. A CHECK whose definition is not exactly one of the three forms
 // we generate is reported, never taken for the same.
 //
-// Compared: tables, columns, types, nullability, defaults, constraints and
-// indexes. Not compared: grants, owners, triggers, policies, functions and
-// types (ADR 0050), comments, and the collation of a column.
+// Compared: tables, columns, types, nullability, defaults, constraints,
+// indexes, and the grants to the admin role, the delivery role and PUBLIC.
+//
+// Of three things a model has none, so there must be none: a table that
+// belongs to another role than the owner role, a trigger, and row security
+// or a policy. When the model gets row security (ADR 0034), "none" becomes
+// "exactly these".
+//
+// Not compared: grants to other roles, which checkServerConnections asks
+// the database about; functions and types; comments; the collation of a
+// column.
 
 /** How format_type writes each type of a model. */
 const TYPES: Readonly<Record<ColumnType, string>> = {
@@ -282,9 +290,109 @@ function matchByName<Expected extends { name: string }, Found extends { name: st
   return { missing, extra: found.filter((item) => !names.has(item.name)), both };
 }
 
-function compareTable(table: StorageTable, relation: CatalogRelation): string[] {
+/** What a model never has, on a table that it has. */
+function compareNothingExpected(where: string, relation: CatalogRelation): string[] {
+  const differences: string[] = [];
+  if (!relation.isOwnedByOwnerRole) {
+    differences.push(
+      where +
+        ' belongs to the role ' +
+        relation.owner +
+        ', not to the owner role of the installation',
+    );
+  }
+  for (const trigger of relation.triggers) {
+    differences.push(
+      'the trigger ' +
+        trigger +
+        ' on ' +
+        where +
+        ' is in the database, and a snapshot has no triggers',
+    );
+  }
+  if (relation.hasRowSecurity) {
+    differences.push(where + ' has row security switched on or forced, and a snapshot has none');
+  }
+  for (const policy of relation.policies) {
+    differences.push(
+      'the policy ' +
+        policy +
+        ' on ' +
+        where +
+        ' is in the database, and a snapshot has no policies',
+    );
+  }
+  return differences;
+}
+
+function compareGrants(table: StorageTable, relation: CatalogRelation): string[] {
   const where = table.schema + '.' + table.name;
   const differences: string[] = [];
+  const names = new Map<string, string>();
+
+  for (const grant of relation.grants) {
+    names.set(grant.grantee, grant.role);
+    const on = grant.column === null ? where : 'the column ' + where + '.' + grant.column;
+    const granted =
+      grant.column === null &&
+      table.grants.some(
+        (expected) =>
+          expected.role === grant.grantee &&
+          expected.privileges.some((privilege) => privilege.toUpperCase() === grant.privilege),
+      );
+    if (grant.grantee === 'public') {
+      differences.push('PUBLIC has ' + grant.privilege + ' on ' + on + ', and PUBLIC has nothing');
+    } else if (!granted) {
+      differences.push(
+        'the role ' +
+          grant.role +
+          ' has ' +
+          grant.privilege +
+          ' on ' +
+          on +
+          ', which the snapshot does not grant',
+      );
+    } else if (grant.isGrantable) {
+      differences.push(
+        'the role ' +
+          grant.role +
+          ' may grant ' +
+          grant.privilege +
+          ' on ' +
+          on +
+          ' to others (WITH GRANT OPTION)',
+      );
+    }
+  }
+  for (const expected of table.grants) {
+    for (const privilege of expected.privileges) {
+      const held = relation.grants.some(
+        (grant) =>
+          grant.grantee === expected.role &&
+          grant.column === null &&
+          grant.privilege === privilege.toUpperCase(),
+      );
+      if (!held) {
+        differences.push(
+          'the ' +
+            expected.role +
+            ' role' +
+            (names.has(expected.role) ? ' ' + (names.get(expected.role) ?? '') : '') +
+            ' lacks ' +
+            privilege.toUpperCase() +
+            ' on ' +
+            where +
+            ', which the snapshot grants',
+        );
+      }
+    }
+  }
+  return differences;
+}
+
+function compareTable(table: StorageTable, relation: CatalogRelation): string[] {
+  const where = table.schema + '.' + table.name;
+  const differences: string[] = compareNothingExpected(where, relation);
 
   const columns = matchByName(table.columns, relation.columns);
   for (const column of columns.missing) {
@@ -404,6 +512,7 @@ function compareTable(table: StorageTable, relation: CatalogRelation): string[] 
       );
     }
   }
+  differences.push(...compareGrants(table, relation));
   return differences;
 }
 
@@ -411,8 +520,9 @@ function compareTable(table: StorageTable, relation: CatalogRelation): string[] 
  * Everything in which a database differs from a storage model: what is
  * missing, what is different and what is there and should not be. An empty
  * list means that the tables, columns, types, nullability, defaults,
- * constraints and indexes of \`content\` and \`published\` are exactly those of
- * the model.
+ * constraints, indexes and grants of `content` and `published` are exactly
+ * those of the model, that every table belongs to the owner role, and that
+ * none has a trigger, a policy or row security.
  *
  * Each difference is a sentence for the operator, in a fixed order. The
  * definitions in them are PostgreSQL's own text, to be read, not run.

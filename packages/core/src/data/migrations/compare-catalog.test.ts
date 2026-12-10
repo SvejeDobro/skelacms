@@ -142,6 +142,34 @@ const PUBLISHED = [
   column('_published_version', 'integer', false),
 ];
 
+const grant = (
+  grantee: 'admin' | 'delivery' | 'public',
+  privilege: string,
+): CatalogRelation['grants'][number] => ({
+  grantee,
+  role: grantee === 'public' ? 'PUBLIC' : 'acme_' + grantee,
+  privilege,
+  column: null,
+  isGrantable: false,
+});
+/** What a table of ours is beyond its structure: the owner role's, with the grants of a migration and nothing else. */
+const ours = (
+  schema: string,
+): Pick<
+  CatalogRelation,
+  'owner' | 'isOwnedByOwnerRole' | 'hasRowSecurity' | 'policies' | 'triggers' | 'grants'
+> => ({
+  owner: 'acme_owner',
+  isOwnedByOwnerRole: true,
+  hasRowSecurity: false,
+  policies: [],
+  triggers: [],
+  grants: [
+    ...['DELETE', 'INSERT', 'SELECT', 'UPDATE'].map((privilege) => grant('admin', privilege)),
+    ...(schema === 'published' ? [grant('delivery', 'SELECT')] : []),
+  ],
+});
+
 function articlesIn(schema: string): CatalogRelation[] {
   return [
     {
@@ -149,6 +177,7 @@ function articlesIn(schema: string): CatalogRelation[] {
       name: 'articles',
       kind: 'r',
       isPlain: true,
+      ...ours(schema),
       columns: [
         ...system(),
         ...(schema === 'published' ? PUBLISHED : []),
@@ -174,6 +203,7 @@ function articlesIn(schema: string): CatalogRelation[] {
       name: 'articles__locales',
       kind: 'r',
       isPlain: true,
+      ...ours(schema),
       columns: [
         column('id', 'uuid', false, 'uuidv7()'),
         column('_document_id', 'uuid', false),
@@ -349,6 +379,8 @@ describe('what is there and should not be', () => {
             name,
             kind,
             isPlain: kind === 'r',
+            ...ours('published'),
+
             columns: [],
             constraints: [],
             indexes: [],
@@ -616,6 +648,125 @@ describe('what is different', () => {
       ]),
     ).toEqual([
       'the index col_7d5ycgx6_fld_tifuuzpi_key on published.articles__locales is missing (a unique index on (_locale, slug))',
+    ]);
+  });
+});
+
+describe('grants: exactly those of the snapshot, for the two roles and PUBLIC', () => {
+  test('a grant to the delivery role on a table in content', () => {
+    expect(
+      differencesAfter((relations) => {
+        main(relations).grants.push(grant('delivery', 'SELECT'));
+      }),
+    ).toEqual([
+      'the role acme_delivery has SELECT on content.articles, which the snapshot does not grant',
+    ]);
+  });
+
+  test.each(['TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'])(
+    'a privilege that no snapshot grants: %s for the admin role',
+    (privilege) => {
+      expect(
+        differencesAfter((relations) => {
+          main(relations).grants.push(grant('admin', privilege));
+        }),
+      ).toEqual([
+        'the role acme_admin has ' +
+          privilege +
+          ' on content.articles, which the snapshot does not grant',
+      ]);
+    },
+  );
+
+  test('the delivery role writing in published', () => {
+    expect(
+      differencesAfter((relations) => {
+        (relations[2] as Writable<CatalogRelation>).grants.push(grant('delivery', 'UPDATE'));
+      }),
+    ).toEqual([
+      'the role acme_delivery has UPDATE on published.articles, which the snapshot does not grant',
+    ]);
+  });
+
+  test('a grant that was taken away, from a role that still has others and from one that has none', () => {
+    expect(
+      differencesAfter((relations) => {
+        main(relations).grants = main(relations).grants.filter((g) => g.privilege !== 'INSERT');
+        (relations[2] as Writable<CatalogRelation>).grants = (
+          relations[2] as Writable<CatalogRelation>
+        ).grants.filter((g) => g.grantee !== 'delivery');
+      }),
+    ).toEqual([
+      'the admin role acme_admin lacks INSERT on content.articles, which the snapshot grants',
+      'the delivery role lacks SELECT on published.articles, which the snapshot grants',
+    ]);
+  });
+
+  test('anything for PUBLIC, also what a role of ours is granted', () => {
+    expect(
+      differencesAfter((relations) => {
+        (relations[2] as Writable<CatalogRelation>).grants.push(grant('public', 'SELECT'));
+      }),
+    ).toEqual(['PUBLIC has SELECT on published.articles, and PUBLIC has nothing']);
+  });
+
+  test('a privilege on one column, also one the role holds on the table', () => {
+    expect(
+      differencesAfter((relations) => {
+        main(relations).grants.push({ ...grant('delivery', 'SELECT'), column: 'status' });
+        main(relations).grants.push({ ...grant('admin', 'SELECT'), column: 'status' });
+      }),
+    ).toEqual([
+      'the role acme_delivery has SELECT on the column content.articles.status, which the snapshot does not grant',
+      'the role acme_admin has SELECT on the column content.articles.status, which the snapshot does not grant',
+    ]);
+  });
+
+  test('a granted privilege that may be passed on', () => {
+    expect(
+      differencesAfter((relations) => {
+        named(
+          main(relations).grants.map((g) => ({ name: g.privilege, g })),
+          'SELECT',
+        ).g.isGrantable = true;
+      }),
+    ).toEqual([
+      'the role acme_admin may grant SELECT on content.articles to others (WITH GRANT OPTION)',
+    ]);
+  });
+});
+
+describe('what a snapshot has none of, so there must be none', () => {
+  test('a table that belongs to another role', () => {
+    expect(
+      differencesAfter((relations) => {
+        main(relations).owner = 'acme_admin';
+        main(relations).isOwnedByOwnerRole = false;
+      }),
+    ).toEqual([
+      'content.articles belongs to the role acme_admin, not to the owner role of the installation',
+    ]);
+  });
+
+  test('a trigger', () => {
+    expect(
+      differencesAfter((relations) => {
+        main(relations).triggers = ['audit'];
+      }),
+    ).toEqual([
+      'the trigger audit on content.articles is in the database, and a snapshot has no triggers',
+    ]);
+  });
+
+  test('row security, and a policy with or without it', () => {
+    expect(
+      differencesAfter((relations) => {
+        main(relations).hasRowSecurity = true;
+        locales(relations).policies = ['own_rows'];
+      }),
+    ).toEqual([
+      'content.articles has row security switched on or forced, and a snapshot has none',
+      'the policy own_rows on content.articles__locales is in the database, and a snapshot has no policies',
     ]);
   });
 });

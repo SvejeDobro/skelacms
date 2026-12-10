@@ -52,7 +52,7 @@ function afterChange(sql: string, searchPath = ''): Promise<string[]> {
   return rolledBack(async () => {
     await create(ARTICLES_MODEL);
     if (sql !== '') await deploy.query(sql);
-    return compareCatalog(ARTICLES_MODEL, await readCatalog(deploy));
+    return compareCatalog(ARTICLES_MODEL, await readCatalog(deploy, roles));
   }, searchPath);
 }
 
@@ -68,9 +68,9 @@ afterAll(async () => {
 
 describe('a database that is what the model says', () => {
   test('after the bootstrap the database is the empty model', async () => {
-    expect(await readCatalog(deploy)).toEqual([]);
-    expect(compareCatalog(EMPTY_STORAGE_MODEL, await readCatalog(deploy))).toEqual([]);
-    expect(compareCatalog(ARTICLES_MODEL, await readCatalog(deploy))).toEqual([
+    expect(await readCatalog(deploy, roles)).toEqual([]);
+    expect(compareCatalog(EMPTY_STORAGE_MODEL, await readCatalog(deploy, roles))).toEqual([]);
+    expect(compareCatalog(ARTICLES_MODEL, await readCatalog(deploy, roles))).toEqual([
       'the table content.articles is missing',
       'the table content.articles__locales is missing',
       'the table published.articles is missing',
@@ -85,7 +85,7 @@ describe('a database that is what the model says', () => {
   test('what PostgreSQL gives back for the SQL we generate, word for word', async () => {
     const relations = await rolledBack(async () => {
       await create(ARTICLES_MODEL);
-      return readCatalog(deploy);
+      return readCatalog(deploy, roles);
     });
     const locales = relations.find(
       (relation) => relation.schema === 'content' && relation.name === 'articles__locales',
@@ -153,7 +153,7 @@ describe('a database that is what the model says', () => {
         await installation.createLoginUser('server', [roles.admin]),
       );
 
-      expect(compareCatalog(ARTICLES_MODEL, await readCatalog(server))).toEqual([]);
+      expect(compareCatalog(ARTICLES_MODEL, await readCatalog(server, roles))).toEqual([]);
     } finally {
       await deploy.query('begin');
       await deploy.query('set local role ' + JSON.stringify(roles.owner));
@@ -179,7 +179,7 @@ describe('a database that is what the model says', () => {
         'create function content.char_length(text) returns integer language sql return 0',
       );
       await deploy.query("select set_config('search_path', 'content, pg_catalog', true)");
-      const relations = await readCatalog(deploy);
+      const relations = await readCatalog(deploy, roles);
       const definitions = relations.flatMap((relation) =>
         relation.constraints.map((constraint) => constraint.definition),
       );
@@ -192,7 +192,7 @@ describe('a database that is what the model says', () => {
   });
 });
 
-/** Everything of a model that the comparison covers: no keys, which the database does not hold, and no grants. */
+/** Everything of a model that the comparison covers: all but the keys, which the database does not hold. */
 const compared = (model: StorageModel): string =>
   JSON.stringify(
     model.tables.map((table) => ({
@@ -208,6 +208,7 @@ const compared = (model: StorageModel): string =>
           : constraint,
       ),
       indexes: table.indexes,
+      grants: table.grants,
     })),
   );
 
@@ -251,7 +252,7 @@ describe('generated models, made in a real database and read back', () => {
         const model = modelOfSpecs(specs, how);
         const differences = await rolledBack(async () => {
           await create(model);
-          return compareCatalog(model, await readCatalog(deploy));
+          return compareCatalog(model, await readCatalog(deploy, roles));
         });
         expect(differences).toEqual([]);
       }),
@@ -266,7 +267,7 @@ describe('generated models, made in a real database and read back', () => {
         const expected = modelOfSpecs(inSnapshot, QUIET);
         const differences = await rolledBack(async () => {
           await create(made);
-          return compareCatalog(expected, await readCatalog(deploy));
+          return compareCatalog(expected, await readCatalog(deploy, roles));
         });
         expect(differences.length === 0).toBe(compared(made) === compared(expected));
       }),
@@ -640,30 +641,183 @@ describe('a database changed by hand: one difference for one change', () => {
   });
 });
 
+describe('grants changed by hand', () => {
+  const admin = (): string => JSON.stringify(roles.admin);
+  const delivery = (): string => JSON.stringify(roles.delivery);
+
+  test('the delivery role granted a table in content: drafts and private fields', async () => {
+    expect(await afterChange('grant select on content.articles to ' + delivery())).toEqual([
+      'the role ' +
+        roles.delivery +
+        ' has SELECT on content.articles, which the snapshot does not grant',
+    ]);
+  });
+
+  test('the delivery role granted one column of a table in content', async () => {
+    expect(await afterChange('grant select (status) on content.articles to ' + delivery())).toEqual(
+      [
+        'the role ' +
+          roles.delivery +
+          ' has SELECT on the column content.articles.status, which the snapshot does not grant',
+      ],
+    );
+  });
+
+  test('the delivery role granted writing in published', async () => {
+    const differences = await afterChange(
+      'grant insert, delete on published.articles to ' + delivery(),
+    );
+
+    expect([...differences].sort()).toEqual([
+      'the role ' +
+        roles.delivery +
+        ' has DELETE on published.articles, which the snapshot does not grant',
+      'the role ' +
+        roles.delivery +
+        ' has INSERT on published.articles, which the snapshot does not grant',
+    ]);
+  });
+
+  test.each(['truncate', 'references', 'trigger', 'maintain'])(
+    'the admin role granted %s',
+    async (privilege) => {
+      expect(
+        await afterChange('grant ' + privilege + ' on content.articles to ' + admin()),
+      ).toEqual([
+        'the role ' +
+          roles.admin +
+          ' has ' +
+          privilege.toUpperCase() +
+          ' on content.articles, which the snapshot does not grant',
+      ]);
+    },
+  );
+
+  test('a grant taken from the admin role', async () => {
+    expect(await afterChange('revoke update on content.articles__locales from ' + admin())).toEqual(
+      [
+        'the admin role ' +
+          roles.admin +
+          ' lacks UPDATE on content.articles__locales, which the snapshot grants',
+      ],
+    );
+  });
+
+  test('everything taken from the delivery role', async () => {
+    expect(await afterChange('revoke all on published.articles from ' + delivery())).toEqual([
+      'the delivery role lacks SELECT on published.articles, which the snapshot grants',
+    ]);
+  });
+
+  test('a grant to PUBLIC, on a table and on a column', async () => {
+    const differences = await afterChange(
+      'grant select on published.articles to public; grant select (status) on content.articles to public',
+    );
+
+    expect([...differences].sort()).toEqual([
+      'PUBLIC has SELECT on published.articles, and PUBLIC has nothing',
+      'PUBLIC has SELECT on the column content.articles.status, and PUBLIC has nothing',
+    ]);
+  });
+
+  test('a privilege the admin role may pass on', async () => {
+    expect(
+      await afterChange('grant select on content.articles to ' + admin() + ' with grant option'),
+    ).toEqual([
+      'the role ' +
+        roles.admin +
+        ' may grant SELECT on content.articles to others (WITH GRANT OPTION)',
+    ]);
+  });
+
+  test('a grant to a role that is none of ours is not read here: the connection check asks about it', async () => {
+    expect(await afterChange('grant select on content.articles to pg_monitor')).toEqual([]);
+  });
+});
+
+describe('what a snapshot has none of', () => {
+  test('a trigger on a table of ours', async () => {
+    expect(
+      await afterChange(
+        'create function content.f() returns trigger language plpgsql as $$ begin return new; end $$; create trigger audit before insert on content.articles for each row execute function content.f()',
+      ),
+    ).toEqual([
+      'the trigger audit on content.articles is in the database, and a snapshot has no triggers',
+    ]);
+  });
+
+  test('the triggers PostgreSQL keeps for a foreign key are there, and are not reported', async () => {
+    const internal = await rolledBack(async () => {
+      await create(ARTICLES_MODEL);
+      return deploy.query('select 1 from pg_trigger where tgisinternal');
+    });
+
+    expect(internal.rowCount).toBeGreaterThan(0);
+  });
+
+  test.each([
+    ['switched on', 'alter table content.articles enable row level security'],
+    ['forced', 'alter table content.articles force row level security'],
+  ])('row security %s', async (_what, sql) => {
+    expect(await afterChange(sql)).toEqual([
+      'content.articles has row security switched on or forced, and a snapshot has none',
+    ]);
+  });
+
+  test('a policy, also while row security is off', async () => {
+    expect(await afterChange('create policy own_rows on published.articles using (true)')).toEqual([
+      'the policy own_rows on published.articles is in the database, and a snapshot has no policies',
+    ]);
+  });
+
+  test('a table that belongs to another role than the owner role', async () => {
+    // Only a superuser can give a table to a role the owner is no member of.
+    const superuser = await installation.connect(installation.superuserUrl);
+    await superuser.query('begin');
+    let differences: string[];
+    try {
+      await superuser.query(fillRolePlaceholders('test.sql', createSql(ARTICLES_MODEL), roles));
+      await superuser.query(
+        'alter table content.articles__locales owner to ' +
+          JSON.stringify(roles.owner) +
+          '; alter table published.articles owner to ' +
+          JSON.stringify(roles.owner) +
+          '; alter table published.articles__locales owner to ' +
+          JSON.stringify(roles.owner) +
+          '; alter table content.articles owner to ' +
+          JSON.stringify(roles.admin),
+      );
+      differences = compareCatalog(ARTICLES_MODEL, await readCatalog(superuser, roles));
+    } finally {
+      await superuser.query('rollback');
+    }
+
+    expect(differences).toContain(
+      'content.articles belongs to the role ' +
+        roles.admin +
+        ', not to the owner role of the installation',
+    );
+    expect(differences.filter((difference) => difference.includes(' belongs to '))).toHaveLength(1);
+  });
+});
+
 describe('what the comparison does not see, and is known not to', () => {
   test('the name of a NOT NULL constraint: PostgreSQL 18 names them, and a rename keeps the old name', async () => {
     expect(
       await afterChange(
-        'alter table ' +
-          'content.articles rename constraint articles__version_not_null to something_else',
+        'alter table content.articles rename constraint articles__version_not_null to something_else',
       ),
     ).toEqual([]);
   });
 
   test.each([
-    ['a grant', 'grant select on content.articles to public'],
     ['a comment', "comment on table content.articles is 'x'"],
-    [
-      'a trigger',
-      'create function content.f() returns trigger language plpgsql as $$ begin return new; end $$; create trigger t before insert on content.articles for each row execute function content.f()',
-    ],
     ['a function', 'create function published.g() returns int language sql return 1'],
-    ['row security', 'alter table content.articles enable row level security'],
     [
       'the collation of a column',
       'alter table content.articles alter status type text collate "C"',
     ],
-  ])('%s (ADR 0050 lists what is not compared yet)', async (_what, sql) => {
+  ])('%s', async (_what, sql) => {
     expect(await afterChange(sql)).toEqual([]);
   });
 });

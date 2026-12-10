@@ -1,12 +1,14 @@
 import type { Client } from 'pg';
 
+import type { InstallationRoles } from '../role-names.ts';
+
 // What the database really holds in `content` and `published`, read from
 // the catalog (plan repository, ADR 0050). The comparison with a storage
 // model is in compare-catalog.ts and needs no database.
 //
 // Everything is asked for by name and by number, never as text that depends
 // on the session: no regclass output, whose form follows the search path.
-// The two texts that PostgreSQL writes itself, the definition of a
+// Role names are passed as values. The two texts that PostgreSQL writes itself, the definition of a
 // constraint and of an index, are shown to the reader, and only the
 // definition of a CHECK is ever read back.
 
@@ -62,6 +64,19 @@ export interface CatalogIndex {
   readonly definition: string;
 }
 
+/** A privilege held by one of the roles a storage model grants to, or by PUBLIC. */
+export interface CatalogGrant {
+  readonly grantee: 'admin' | 'delivery' | 'public';
+  /** The name of the role, or `PUBLIC`. */
+  readonly role: string;
+  /** As PostgreSQL names it: `SELECT`, `INSERT`, `TRUNCATE`, `MAINTAIN`. */
+  readonly privilege: string;
+  /** Set when the privilege is on one column only. */
+  readonly column: string | null;
+  /** WITH GRANT OPTION. */
+  readonly isGrantable: boolean;
+}
+
 export interface CatalogRelation {
   readonly schema: string;
   readonly name: string;
@@ -69,6 +84,22 @@ export interface CatalogRelation {
   readonly kind: string;
   /** A permanent table that is no partition and inherits from nothing. */
   readonly isPlain: boolean;
+  /** The role it belongs to. */
+  readonly owner: string;
+  /** Whether that is the owner role of the installation. */
+  readonly isOwnedByOwnerRole: boolean;
+  /** Row security switched on, or forced. */
+  readonly hasRowSecurity: boolean;
+  /** Policies, whether or not row security is on. */
+  readonly policies: readonly string[];
+  /** Triggers that someone created. Those PostgreSQL keeps for foreign keys are not read. */
+  readonly triggers: readonly string[];
+  /**
+   * What the admin role, the delivery role and PUBLIC hold, on the relation
+   * and on single columns. Grants to other roles are not read here: what a
+   * login user may reach is asked of the database by `checkServerConnections`.
+   */
+  readonly grants: readonly CatalogGrant[];
   readonly columns: readonly CatalogColumn[];
   readonly constraints: readonly CatalogConstraint[];
   readonly indexes: readonly CatalogIndex[];
@@ -88,20 +119,36 @@ interface Owned {
  * transaction it is given, so the runner sees what its own migration did
  * before that is committed.
  *
- * Not read: grants, triggers, policies, functions and types (ADR 0050).
+ * Not read: functions, types, comments, and the collation of a column.
+ *
+ * @param roles the role names of the installation, from `cms.installation`.
+ *   They are passed as values, never put into SQL.
  */
-export async function readCatalog(client: Client): Promise<CatalogRelation[]> {
+export async function readCatalog(
+  client: Client,
+  roles: InstallationRoles,
+): Promise<CatalogRelation[]> {
   const schemas = [...STORAGE_SCHEMAS];
   const relations = await client.query<{
     schema: string;
     name: string;
     kind: string;
     isPlain: boolean;
+    owner: string;
+    hasRowSecurity: boolean;
+    policies: string[];
+    triggers: string[];
   }>(
     `select n.nspname::text as schema, c.relname::text as name, c.relkind::text as kind,
             (c.relkind = 'r' and c.relpersistence = 'p' and not c.relispartition
-             and not exists (select 1 from pg_inherits h where h.inhrelid = c.oid or h.inhparent = c.oid)) as "isPlain"
+             and not exists (select 1 from pg_inherits h where h.inhrelid = c.oid or h.inhparent = c.oid)) as "isPlain",
+            o.rolname::text as owner,
+            (c.relrowsecurity or c.relforcerowsecurity) as "hasRowSecurity",
+            array(select p.polname::text from pg_policy p where p.polrelid = c.oid order by 1) as policies,
+            array(select t.tgname::text from pg_trigger t
+                  where t.tgrelid = c.oid and not t.tgisinternal order by 1) as triggers
      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       join pg_roles o on o.oid = c.relowner
      where n.nspname = any($1) and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
      order by 1, 2`,
     [schemas],
@@ -185,6 +232,35 @@ export async function readCatalog(client: Client): Promise<CatalogRelation[]> {
     [schemas],
   );
 
+  // An ACL that was never touched is NULL and means the default: everything
+  // for the owner and nothing for anyone else. Grantee 0 is PUBLIC.
+  const grants = await client.query<CatalogGrant & Owned>(
+    `select g.schema, g."table",
+            case when g.grantee = 0 then 'public' when r.rolname = $2 then 'admin' else 'delivery' end as grantee,
+            coalesce(r.rolname::text, 'PUBLIC') as role,
+            g.privilege, g."column", g."isGrantable"
+     from (
+       select n.nspname::text as schema, c.relname::text as "table", null::text as "column",
+              a.grantee, a.privilege_type::text as privilege, a.is_grantable as "isGrantable"
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace,
+            aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) as a
+       where n.nspname = any($1) and c.relkind in ('r', 'p', 'v', 'm', 'f')
+       union all
+       select n.nspname::text, c.relname::text, t.attname::text,
+              a.grantee, a.privilege_type::text, a.is_grantable
+       from pg_attribute t
+         join pg_class c on c.oid = t.attrelid
+         join pg_namespace n on n.oid = c.relnamespace,
+            aclexplode(t.attacl) as a
+       where n.nspname = any($1) and c.relkind in ('r', 'p', 'v', 'm', 'f')
+         and t.attnum > 0 and not t.attisdropped and t.attacl is not null
+     ) as g
+       left join pg_roles r on r.oid = g.grantee
+     where g.grantee = 0 or r.rolname = $2 or r.rolname = $3
+     order by 1, 2, 3, 4, 5, 6 nulls first`,
+    [schemas, roles.admin, roles.delivery],
+  );
+
   const of = <Row extends Owned>(rows: readonly Row[], schema: string, table: string): Row[] =>
     rows.filter((row) => row.schema === schema && row.table === table);
 
@@ -193,6 +269,18 @@ export async function readCatalog(client: Client): Promise<CatalogRelation[]> {
     name: relation.name,
     kind: relation.kind,
     isPlain: relation.isPlain,
+    owner: relation.owner,
+    isOwnedByOwnerRole: relation.owner === roles.owner,
+    hasRowSecurity: relation.hasRowSecurity,
+    policies: relation.policies,
+    triggers: relation.triggers,
+    grants: of(grants.rows, relation.schema, relation.name).map((grant) => ({
+      grantee: grant.grantee,
+      role: grant.role,
+      privilege: grant.privilege,
+      column: grant.column,
+      isGrantable: grant.isGrantable,
+    })),
     columns: of(columns.rows, relation.schema, relation.name).map((column) => ({
       name: column.name,
       type: column.type,
