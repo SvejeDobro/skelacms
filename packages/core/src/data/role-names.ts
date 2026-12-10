@@ -12,9 +12,10 @@ export interface InstallationRoles {
 }
 
 const PREFIX = /^[a-z][a-z0-9_]*$/;
-const LONGEST_SUFFIX = '_delivery';
 /** PostgreSQL cuts an identifier at 63 bytes, silently. */
-const MAX_PREFIX_LENGTH = 63 - LONGEST_SUFFIX.length;
+const MAX_NAME_LENGTH = 63;
+const LONGEST_SUFFIX = '_delivery';
+const MAX_PREFIX_LENGTH = MAX_NAME_LENGTH - LONGEST_SUFFIX.length;
 
 /**
  * The names of the roles for a prefix.
@@ -45,4 +46,29 @@ export function roleNamesFor(prefix: string): InstallationRoles {
     throw invalid('PostgreSQL keeps names that start with "pg_" for itself');
   }
   return { owner: `${prefix}_owner`, admin: `${prefix}_admin`, delivery: `${prefix}_delivery` };
+}
+
+/**
+ * Whether three names read from `cms.installation` are what the bootstrap
+ * writes: the names of one prefix, each in its own place. The names in that
+ * table are data, and are checked before they come near SQL (ADR 0051).
+ *
+ * Together, not one by one: a row with the admin and the delivery name
+ * swapped has three well-formed names, and would hand the delivery role the
+ * grants of the admin.
+ */
+export function areInstallationRoles(roles: InstallationRoles): boolean {
+  const suffix = '_owner';
+  if (!roles.owner.endsWith(suffix)) return false;
+  let expected: InstallationRoles;
+  try {
+    expected = roleNamesFor(roles.owner.slice(0, -suffix.length));
+  } catch {
+    return false;
+  }
+  return (
+    roles.owner === expected.owner &&
+    roles.admin === expected.admin &&
+    roles.delivery === expected.delivery
+  );
 }

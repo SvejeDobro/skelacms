@@ -80,3 +80,19 @@ export function hashCanonical(value: unknown): string {
   const digest = createHash('sha256').update(serializeCanonical(value), 'utf8').digest('hex');
   return `${HASH_PREFIX}${digest}`;
 }
+
+/**
+ * The checksum of a file, in the same stored format: the SHA-256 of its
+ * bytes as they are, with no serialization in between.
+ */
+export function hashBytes(content: string | Uint8Array): string {
+  const hash = createHash('sha256');
+  if (typeof content === 'string') hash.update(content, 'utf8');
+  else hash.update(content);
+  return `${HASH_PREFIX}${hash.digest('hex')}`;
+}
+
+/** Whether a text has the stored format of a hash. */
+export function isStoredHash(text: string): boolean {
+  return /^v1:sha256:[0-9a-f]{64}$/.test(text);
+}
