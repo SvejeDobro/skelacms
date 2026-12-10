@@ -181,6 +181,13 @@ add_pgdg_repository() {
 }
 
 start_cluster_and_find_port() {
+  # Installing the package normally creates the cluster. Some machines are
+  # configured not to, so it is created here when it is missing.
+  if ! pg_lsclusters --no-header | awk -v major="$PG_MAJOR" '$1 == major && $2 == "main"' | grep -q .; then
+    info 'Creating the database cluster'
+    sudo pg_createcluster "$PG_MAJOR" main >/dev/null
+  fi
+
   # WSL may run without systemd, so the cluster is started directly.
   if ! pg_lsclusters --no-header | awk -v major="$PG_MAJOR" '$1 == major && $2 == "main" { print $4 }' | grep -q '^online'; then
     info 'Starting the database server'
