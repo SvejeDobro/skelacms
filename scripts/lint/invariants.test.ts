@@ -188,6 +188,17 @@ describe('search_path', () => {
     expect(await problems(text, HELPER)).toHaveLength(2);
   });
 
+  test('the file that refuses it in migrations may name it, and is held to every other rule', async () => {
+    const refuser = 'packages/core/src/data/migrations/sql-statements.ts';
+    expect(await problems(text, refuser)).toEqual([]);
+    expect(await problems("export const a = process.env['DATABASE_URL'];\n", refuser)).toHaveLength(
+      1,
+    );
+    expect(await problems(text, 'packages/core/src/data/migrations/migration-sql.ts')).toHaveLength(
+      2,
+    );
+  });
+
   test('a test may write it, to show what is refused', async () => {
     expect(await problems(text, TEST)).toEqual([]);
   });

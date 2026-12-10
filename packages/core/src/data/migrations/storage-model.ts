@@ -437,3 +437,63 @@ export function buildStorageModel(
   );
   return { issues, model: { modelVersion: 1, tables } };
 }
+
+function normalizeConstraint(constraint: StorageConstraint): StorageConstraint {
+  switch (constraint.kind) {
+    case 'primaryKey':
+    case 'unique':
+      return { kind: constraint.kind, name: constraint.name, columns: [...constraint.columns] };
+    case 'foreignKey':
+      return {
+        kind: constraint.kind,
+        name: constraint.name,
+        columns: [...constraint.columns],
+        referencedTable: constraint.referencedTable,
+        referencedColumns: [...constraint.referencedColumns],
+        onDelete: constraint.onDelete,
+      };
+    case 'check': {
+      const check = constraint.check;
+      const rule: CheckRule =
+        check.rule === 'maxLength'
+          ? { rule: check.rule, column: check.column, max: check.max }
+          : check.rule === 'oneOf'
+            ? { rule: check.rule, column: check.column, values: [...check.values] }
+            : { rule: check.rule, column: check.column };
+      return { kind: constraint.kind, name: constraint.name, check: rule };
+    }
+  }
+}
+
+/**
+ * A model with its keys in one fixed order, and nothing in it but what a
+ * model has. A model read from a snapshot file has the key order of that
+ * file; the storage hash and the text of a snapshot must not depend on it.
+ */
+export function normalizeStorageModel(model: StorageModel): StorageModel {
+  return {
+    modelVersion: model.modelVersion,
+    tables: model.tables.map((entry) => ({
+      key: entry.key,
+      schema: entry.schema,
+      name: entry.name,
+      columns: entry.columns.map((column) => ({
+        key: column.key,
+        name: column.name,
+        type: column.type,
+        isNullable: column.isNullable,
+        default: column.default,
+      })),
+      constraints: entry.constraints.map(normalizeConstraint),
+      indexes: entry.indexes.map((index) => ({
+        name: index.name,
+        isUnique: index.isUnique,
+        columns: [...index.columns],
+      })),
+      grants: entry.grants.map((grant) => ({
+        role: grant.role,
+        privileges: [...grant.privileges],
+      })),
+    })),
+  };
+}

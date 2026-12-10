@@ -12,9 +12,10 @@ export interface InstallationRoles {
 }
 
 const PREFIX = /^[a-z][a-z0-9_]*$/;
-const LONGEST_SUFFIX = '_delivery';
 /** PostgreSQL cuts an identifier at 63 bytes, silently. */
-const MAX_PREFIX_LENGTH = 63 - LONGEST_SUFFIX.length;
+const MAX_NAME_LENGTH = 63;
+const LONGEST_SUFFIX = '_delivery';
+const MAX_PREFIX_LENGTH = MAX_NAME_LENGTH - LONGEST_SUFFIX.length;
 
 /**
  * The names of the roles for a prefix.
@@ -45,4 +46,13 @@ export function roleNamesFor(prefix: string): InstallationRoles {
     throw invalid('PostgreSQL keeps names that start with "pg_" for itself');
   }
   return { owner: `${prefix}_owner`, admin: `${prefix}_admin`, delivery: `${prefix}_delivery` };
+}
+
+/**
+ * Whether a name read from `cms.installation` could have been written by
+ * the bootstrap: the shape of a prefix with a suffix. The names in that table
+ * are data, and are checked before they come near SQL (ADR 0051).
+ */
+export function isRoleName(name: string): boolean {
+  return PREFIX.test(name) && name.length <= MAX_NAME_LENGTH && !name.startsWith('pg_');
 }

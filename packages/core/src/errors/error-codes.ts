@@ -125,6 +125,16 @@ export const ERROR_CODES = {
   DB_MIGRATION_NAME_TOO_LONG: 'DB_MIGRATION_NAME_TOO_LONG',
   /** A column or a table would be dropped, and the id that would allow it is not retired. */
   DB_MIGRATION_NOT_RETIRED: 'DB_MIGRATION_NOT_RETIRED',
+  /** A file in the migrations directory is not what the tooling writes: its name, its header, a placeholder, or a file without its pair. */
+  DB_MIGRATION_INVALID_FILE: 'DB_MIGRATION_INVALID_FILE',
+  /** A migration contains a statement that controls the transaction, the role or the session. */
+  DB_MIGRATION_REFUSED_STATEMENT: 'DB_MIGRATION_REFUSED_STATEMENT',
+  /** The snapshot beside a migration is not valid JSON or not a storage model. */
+  DB_MIGRATION_INVALID_SNAPSHOT: 'DB_MIGRATION_INVALID_SNAPSHOT',
+  /** The migrations do not form one chain: a number is missing or used twice, or a hash does not continue the one before. */
+  DB_MIGRATION_BROKEN_CHAIN: 'DB_MIGRATION_BROKEN_CHAIN',
+  /** `cms.installation` records a role name that the bootstrap could not have written. */
+  DB_INSTALLATION_ROLES_INVALID: 'DB_INSTALLATION_ROLES_INVALID',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

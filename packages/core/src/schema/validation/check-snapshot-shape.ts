@@ -1,0 +1,110 @@
+import { Ajv } from 'ajv';
+import Type from 'typebox';
+
+// The shape of a migration's snapshot on disk (plan repository, ADR 0050):
+// a storage model as JSON. Only this check lives in the validation layer,
+// because TypeBox and Ajv are confined to it; everything else about
+// snapshots is in the data layer.
+//
+// It is deliberately written out here and not derived from the types of the
+// storage model: a snapshot is a file that anyone can edit, and what is read
+// from it is checked against a list, value by value.
+
+const strict = { additionalProperties: false } as const;
+const names = Type.Array(Type.String());
+
+const Column = Type.Object(
+  {
+    key: Type.String(),
+    name: Type.String(),
+    type: Type.Union([
+      Type.Literal('uuid'),
+      Type.Literal('text'),
+      Type.Literal('date'),
+      Type.Literal('integer'),
+      Type.Literal('timestamptz'),
+    ]),
+    isNullable: Type.Boolean(),
+    default: Type.Union([Type.Literal('uuidv7'), Type.Null()]),
+  },
+  strict,
+);
+
+const Check = Type.Union([
+  Type.Object(
+    {
+      rule: Type.Literal('maxLength'),
+      column: Type.String(),
+      max: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+    },
+    strict,
+  ),
+  Type.Object({ rule: Type.Literal('slugFormat'), column: Type.String() }, strict),
+  Type.Object({ rule: Type.Literal('oneOf'), column: Type.String(), values: names }, strict),
+]);
+
+const Constraint = Type.Union([
+  Type.Object({ kind: Type.Literal('primaryKey'), name: Type.String(), columns: names }, strict),
+  Type.Object({ kind: Type.Literal('unique'), name: Type.String(), columns: names }, strict),
+  Type.Object(
+    {
+      kind: Type.Literal('foreignKey'),
+      name: Type.String(),
+      columns: names,
+      referencedTable: Type.String(),
+      referencedColumns: names,
+      onDelete: Type.Literal('cascade'),
+    },
+    strict,
+  ),
+  Type.Object({ kind: Type.Literal('check'), name: Type.String(), check: Check }, strict),
+]);
+
+const Table = Type.Object(
+  {
+    key: Type.String(),
+    schema: Type.Union([Type.Literal('content'), Type.Literal('published')]),
+    name: Type.String(),
+    columns: Type.Array(Column),
+    constraints: Type.Array(Constraint),
+    indexes: Type.Array(
+      Type.Object({ name: Type.String(), isUnique: Type.Boolean(), columns: names }, strict),
+    ),
+    grants: Type.Array(
+      Type.Object(
+        {
+          role: Type.Union([Type.Literal('admin'), Type.Literal('delivery')]),
+          privileges: Type.Array(
+            Type.Union([
+              Type.Literal('select'),
+              Type.Literal('insert'),
+              Type.Literal('update'),
+              Type.Literal('delete'),
+            ]),
+          ),
+        },
+        strict,
+      ),
+    ),
+  },
+  strict,
+);
+
+const SnapshotSchema = Type.Object(
+  { modelVersion: Type.Literal(1), tables: Type.Array(Table) },
+  strict,
+);
+
+const ajv = new Ajv({ allErrors: false, strict: true });
+const hasSnapshotShape = ajv.compile(SnapshotSchema);
+
+export type SnapshotShape =
+  | { readonly isValid: true; readonly snapshot: Type.Static<typeof SnapshotSchema> }
+  /** `at` is a JSON pointer to the first place that is wrong; empty for the file as a whole. */
+  | { readonly isValid: false; readonly at: string };
+
+/** Checks that a parsed JSON value has the shape of a storage model. */
+export function checkSnapshotShape(value: unknown): SnapshotShape {
+  if (hasSnapshotShape(value)) return { isValid: true, snapshot: value };
+  return { isValid: false, at: hasSnapshotShape.errors?.[0]?.instancePath ?? '' };
+}

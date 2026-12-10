@@ -176,6 +176,11 @@ export default defineConfig(
     rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL),
   },
   {
+    // Refuses search_path in migration files, and has to name it to do so.
+    files: ['packages/core/src/data/migrations/sql-statements.ts'],
+    rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL),
+  },
+  {
     // The one place that opens a connection.
     files: ['packages/core/src/data/parse-connection-string.ts'],
     rules: restricted(BARREL, HASH, SEARCH_PATH, DATABASE_URL),
