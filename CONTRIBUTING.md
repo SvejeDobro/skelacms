@@ -45,6 +45,7 @@ A workspace package exports its public API from `src/index.ts`. Anything not exp
 | Lint                       | ESLint with typescript-eslint, strict and type-checked | `pnpm lint`                        |
 | Types                      | TypeScript, strict                                     | `pnpm typecheck`                   |
 | Module boundaries          | dependency-cruiser                                     | `pnpm boundaries`                  |
+| Licences                   | our own check on top of `pnpm licenses`                | `pnpm licenses:check`              |
 | Unit tests                 | Vitest                                                 | `pnpm test`                        |
 | Integration tests          | Vitest on real PostgreSQL                              | `pnpm test:integration`            |
 
@@ -63,6 +64,33 @@ The Node ecosystem is a regular target of attacks through packages. These rules 
 - **A new runtime dependency needs a reason in the pull request.** Prefer the platform and what is already installed. Look at what the package pulls in, not only at the package.
 - **Install scripts of dependencies do not run** unless the package is explicitly allowed. Allowing one is a reviewed change.
 - An upgrade is its own pull request, separate from feature work.
+
+### Licences
+
+The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it on every installed dependency, transitive ones included.
+
+- **Distributed code** is every production dependency of a workspace package. The admin bundle ships to browsers, so its dependencies count as distributed. Allowed: MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Apache-2.0, 0BSD, BlueOak-1.0.0, CC0-1.0, Unlicense, Python-2.0.
+- **Development tools** are devDependencies. They may also be MPL, LGPL, GPL or EUPL. AGPL and source-available licences (SSPL, BUSL, Commons Clause) are never allowed.
+- A choice such as `(MIT OR GPL-3.0)` passes if one option is allowed. A combination with `AND` passes only if every part is.
+- A package with no licence, `UNLICENSED`, or a licence the check does not know fails.
+- An exception is an entry in `licenses.exceptions.json` with the package, the exact version, the licence, the scope, the reason and the pull request that approved it. It is reviewed like code. An exception that matches nothing installed fails the check, so upgrading the package forces a new review.
+- In distributed code an exception can cover MPL-2.0 or an unrecognised licence. It can never cover LGPL, GPL, AGPL, EUPL or a source-available licence.
+
+### Libraries and adapters
+
+- A library with a narrow job (mail, image processing, a job queue) sits behind our own interface. Only its adapter imports it, and a rule in `.dependency-cruiser.cjs` says so. The rule is added in the pull request that adds the library.
+- Foundation libraries are confined to the layer that owns them:
+
+  | Library                  | May be imported in                                   |
+  | ------------------------ | ---------------------------------------------------- |
+  | `pg`, Kysely             | `packages/core/src/data`                             |
+  | Fastify                  | the API packages and the server                      |
+  | graphql-js, GraphQL Yoga | `packages/api-graphql`                               |
+  | React                    | `packages/admin`                                     |
+  | TypeBox, Ajv             | the validation layer of `core`, and the API packages |
+
+- Types of foundation libraries never appear in a package's public API. A plugin sees our types only. The one exception is React in the admin plugin API.
+- Adding a foundation library, or widening where one may be imported, needs an ADR.
 
 ## Tests
 

@@ -23,6 +23,13 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["packages/*/src", "plugins/*/src", "*.ts", "*.js", ".dependency-cruiser.cjs"],
+  "include": [
+    "packages/*/src",
+    "plugins/*/src",
+    "scripts",
+    "*.ts",
+    "*.js",
+    ".dependency-cruiser.cjs"
+  ],
   "exclude": ["**/node_modules", "**/dist"]
 }

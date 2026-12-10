@@ -1,0 +1,143 @@
+// The licence policy from ADR 0039 of the plan repository, as code.
+// Pure functions only, so the policy can be tested without installing anything.
+
+/** Where a dependency ends up. Distributed code falls under the strict list. */
+export type Scope = 'distributed' | 'development';
+
+export type Family =
+  'permissive' | 'mpl' | 'lgpl' | 'gpl' | 'agpl' | 'eupl' | 'source-available' | 'none' | 'unknown';
+
+const PERMISSIVE: ReadonlySet<string> = new Set([
+  'MIT',
+  'MIT-0',
+  'BSD-2-Clause',
+  'BSD-3-Clause',
+  'ISC',
+  'Apache-2.0',
+  '0BSD',
+  'BlueOak-1.0.0',
+  'CC0-1.0',
+  'Unlicense',
+  'Python-2.0',
+]);
+
+const ALLOWED: Record<Scope, ReadonlySet<Family>> = {
+  distributed: new Set<Family>(['permissive']),
+  // Tools that are never distributed may be copyleft, but never AGPL or source-available.
+  development: new Set<Family>(['permissive', 'mpl', 'lgpl', 'gpl', 'eupl']),
+};
+
+/** Families an entry in the exceptions file can never make acceptable. */
+const NEVER_EXCEPTED: Record<Scope, ReadonlySet<Family>> = {
+  distributed: new Set<Family>(['lgpl', 'gpl', 'agpl', 'eupl', 'source-available']),
+  development: new Set<Family>(['agpl', 'source-available']),
+};
+
+export function familyOf(licenseId: string): Family {
+  if (PERMISSIVE.has(licenseId)) return 'permissive';
+  if (licenseId === 'MPL-2.0') return 'mpl';
+  if (licenseId.startsWith('AGPL-')) return 'agpl';
+  if (licenseId.startsWith('LGPL-')) return 'lgpl';
+  if (licenseId.startsWith('GPL-')) return 'gpl';
+  if (licenseId.startsWith('EUPL-')) return 'eupl';
+  if (/^(SSPL|BUSL)-/.test(licenseId) || /commons-clause/i.test(licenseId)) {
+    return 'source-available';
+  }
+  if (licenseId === 'UNLICENSED') return 'none';
+  return 'unknown';
+}
+
+type Expression =
+  | { kind: 'license'; id: string; exception?: string }
+  | { kind: 'and' | 'or'; left: Expression; right: Expression };
+
+/** Parses an SPDX licence expression. Returns undefined when it is not one. */
+export function parseExpression(text: string): Expression | undefined {
+  const tokens = text.match(/\(|\)|[A-Za-z0-9.+-]+/g) ?? [];
+  if (tokens.join('') !== text.replace(/\s+/g, '')) return undefined;
+
+  let position = 0;
+  const peek = (): string | undefined => tokens[position];
+  const next = (): string | undefined => tokens[position++];
+
+  const parseAtom = (): Expression | undefined => {
+    const token = next();
+    if (token === undefined || token === ')' || isOperator(token)) return undefined;
+    if (token === '(') {
+      const inner = parseOr();
+      return next() === ')' ? inner : undefined;
+    }
+    if (peek() !== 'WITH') return { kind: 'license', id: token };
+    next();
+    const exception = next();
+    if (exception === undefined || exception === '(' || exception === ')') return undefined;
+    return { kind: 'license', id: token, exception };
+  };
+
+  const parseBinary = (
+    operator: 'AND' | 'OR',
+    operand: () => Expression | undefined,
+  ): Expression | undefined => {
+    let left = operand();
+    while (left !== undefined && peek() === operator) {
+      next();
+      const right = operand();
+      if (right === undefined) return undefined;
+      left = { kind: operator === 'AND' ? 'and' : 'or', left, right };
+    }
+    return left;
+  };
+
+  const parseAnd = (): Expression | undefined => parseBinary('AND', parseAtom);
+  function parseOr(): Expression | undefined {
+    return parseBinary('OR', parseAnd);
+  }
+
+  const expression = parseOr();
+  return position === tokens.length ? expression : undefined;
+}
+
+function isOperator(token: string): boolean {
+  return token === 'AND' || token === 'OR' || token === 'WITH';
+}
+
+function familiesOf(expression: Expression): Family[] {
+  if (expression.kind !== 'license') {
+    return [...familiesOf(expression.left), ...familiesOf(expression.right)];
+  }
+  const families = [familyOf(expression.id)];
+  // "MIT WITH Commons-Clause" is not MIT any more.
+  if (expression.exception !== undefined && familyOf(expression.exception) !== 'unknown') {
+    families.push(familyOf(expression.exception));
+  }
+  return families;
+}
+
+function satisfies(expression: Expression, scope: Scope): boolean {
+  if (expression.kind === 'or') {
+    // With a choice of licences, one acceptable option is enough.
+    return satisfies(expression.left, scope) || satisfies(expression.right, scope);
+  }
+  if (expression.kind === 'and') {
+    return satisfies(expression.left, scope) && satisfies(expression.right, scope);
+  }
+  return familiesOf(expression).every((family) => ALLOWED[scope].has(family));
+}
+
+/** Whether a licence, as declared by a package, is acceptable in a scope. */
+export function isAllowed(license: string | undefined, scope: Scope): boolean {
+  if (license === undefined || license.trim() === '') return false;
+  const expression = parseExpression(license.trim());
+  return expression !== undefined && satisfies(expression, scope);
+}
+
+/**
+ * Whether an entry in the exceptions file may cover this licence at all.
+ * LGPL, for example, stays out of distributed code whatever the reason.
+ */
+export function canBeExcepted(license: string | undefined, scope: Scope): boolean {
+  if (license === undefined || license.trim() === '') return true;
+  const expression = parseExpression(license.trim());
+  if (expression === undefined) return true;
+  return !familiesOf(expression).some((family) => NEVER_EXCEPTED[scope].has(family));
+}
