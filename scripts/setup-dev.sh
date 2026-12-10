@@ -78,11 +78,15 @@ check_environment() {
 
 # --- System packages ---------------------------------------------------------
 
+is_installed() {
+  dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'
+}
+
 apt_install_missing() {
   local missing=()
   local package
   for package in "$@"; do
-    if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed'; then
+    if ! is_installed "$package"; then
       missing+=("$package")
     fi
   done
@@ -197,6 +201,19 @@ install_postgresql() {
 
   apt_install_missing "postgresql-$PG_MAJOR"
   start_cluster_and_find_port
+  warn_about_meta_package
+}
+
+# The "postgresql" package has no version in its name. It depends on whatever
+# the newest major version is, so "apt upgrade" installs PostgreSQL 19, 20, ...
+# next to this one and offers to upgrade the cluster. This script never
+# installs it, but an earlier setup of the machine may have.
+warn_about_meta_package() {
+  META_PACKAGE_WARNING=''
+  if is_installed postgresql; then
+    META_PACKAGE_WARNING="The package \"postgresql\" is installed. It pulls in every new major version on \"apt upgrade\". Remove it and keep postgresql-$PG_MAJOR: sudo apt remove postgresql"
+    info "Warning: $META_PACKAGE_WARNING"
+  fi
 }
 
 add_pgdg_repository() {
@@ -312,6 +329,11 @@ print_summary() {
   info "Database    $DATABASE_URL_FOR_SUMMARY"
   info 'Checks, unit tests and integration tests passed.'
   printf '\n'
+  info "This script installs PostgreSQL once and never upgrades it. Keep the $PG_MAJOR.x"
+  info 'minor release current with: sudo apt update && sudo apt upgrade'
+  if [[ -n "$META_PACKAGE_WARNING" ]]; then
+    info "Warning: $META_PACKAGE_WARNING"
+  fi
   info 'Open a new terminal, or run "source ~/.bashrc", so that node and pnpm are on your PATH.'
   if grep -qi 'microsoft' /proc/version 2>/dev/null && ! pidof systemd >/dev/null; then
     info "WSL is running without systemd, so PostgreSQL does not start by itself."
@@ -321,6 +343,7 @@ print_summary() {
 
 PG_PORT=''
 DATABASE_URL_FOR_SUMMARY=''
+META_PACKAGE_WARNING=''
 
 check_environment
 install_system_packages
