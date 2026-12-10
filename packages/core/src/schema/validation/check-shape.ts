@@ -3,6 +3,7 @@ import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../collection-definition.ts';
 import type { FieldDefinition, FieldType } from '../field-definition.ts';
+import { closestMatch } from './closest-match.ts';
 import { CollectionShellSchema, FIELD_SCHEMAS } from './definition-schema.ts';
 import { quoteList } from './quote-list.ts';
 import type { Report } from './validate-field.ts';
@@ -10,6 +11,12 @@ import type { Report } from './validate-field.ts';
 // The shape check: is the definition built the way the types say? It runs
 // before the rules, which can then rely on the shape and never throw on a
 // definition that came from plain JavaScript.
+//
+// Ajv compiles each schema into a function at run time (with `new Function`).
+// That is fine on the server and the development server. It would fail in a
+// browser under a strict Content Security Policy, which is one reason why
+// the boundary rules keep this folder out of the admin. If startup time ever
+// matters, Ajv's standalone mode can compile the validators at build time.
 
 const ajv = new Ajv({ allErrors: true, verbose: true, strict: true });
 
@@ -81,10 +88,13 @@ function reportErrors(
         isRecord(error.parentSchema) && isRecord(error.parentSchema['properties'])
           ? Object.keys(error.parentSchema['properties'])
           : [];
+      const suggestion = closestMatch(option, known);
       report(
         toPath(prefix, `${error.instancePath}/${option}`),
         ERROR_CODES.CONFIG_UNKNOWN_OPTION,
-        `"${option}" is not an option of ${owner}. Options: ${quoteList(known)}.`,
+        `"${option}" is not an option of ${owner}.` +
+          (suggestion === undefined ? '' : ` Did you mean "${suggestion}"?`) +
+          ` Options: ${quoteList(known)}.`,
       );
       continue;
     }
