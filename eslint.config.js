@@ -18,32 +18,71 @@ const BARREL = [
   },
 ];
 
-const ALLOWED_HASH = "[arguments.0.type='Literal'][arguments.0.value=/^(sha256|sha384|sha512)$/]";
+const ALGORITHMS = 'sha256|sha384|sha512';
+/** @param {number} index */
+const allowedAt = (index) =>
+  `[arguments.${index}.type='Literal'][arguments.${index}.value=/^(${ALGORITHMS})$/]`;
 const HASH_MESSAGE =
-  'A hash or an HMAC names its algorithm as a literal from the allowlist: sha256, sha384 or sha512 (ASVS 11.4.1).';
+  'A hash, an HMAC, a signature or a key derivation names its digest as a literal from the allowlist: sha256, sha384 or sha512 (ASVS 11.4.1).';
 
-/** createHash and createHmac only with a literal algorithm from the allowlist. */
+// Functions of node:crypto that take the digest as their first argument, and as their fifth.
+const DIGEST_FIRST = 'createHash|createHmac|createSign|createVerify|hkdf|hkdfSync';
+const DIGEST_FIFTH = 'pbkdf2|pbkdf2Sync';
+const CRYPTO_MODULE = 'ImportDeclaration[source.value=/^(node:)?crypto$/]';
+
+/**
+ * Hashes, HMACs, signatures and key derivation only with a literal digest
+ * from the allowlist, and only through node:crypto, where these rules see them.
+ */
 const HASH = [
   {
-    selector: `CallExpression[callee.name=/^(createHash|createHmac)$/]:not(${ALLOWED_HASH})`,
+    selector: `CallExpression[callee.name=/^(${DIGEST_FIRST})$/]:not(${allowedAt(0)})`,
     message: HASH_MESSAGE,
   },
   {
-    selector: `CallExpression[callee.property.name=/^(createHash|createHmac)$/]:not(${ALLOWED_HASH})`,
+    selector: `CallExpression[callee.property.name=/^(${DIGEST_FIRST})$/]:not(${allowedAt(0)})`,
     message: HASH_MESSAGE,
   },
   {
-    // Under another name the two rules above would not see the call.
-    selector:
-      'ImportDeclaration[source.value=/^(node:)?crypto$/] > ImportSpecifier[imported.name=/^(createHash|createHmac)$/]:not([local.name=/^(createHash|createHmac)$/])',
+    selector: `CallExpression[callee.name=/^(${DIGEST_FIFTH})$/]:not(${allowedAt(4)})`,
+    message: HASH_MESSAGE,
+  },
+  {
+    selector: `CallExpression[callee.property.name=/^(${DIGEST_FIFTH})$/]:not(${allowedAt(4)})`,
+    message: HASH_MESSAGE,
+  },
+  {
+    // The one-shot sign() and verify(), which are told from other functions
+    // of that name by the namespace they are called on.
+    selector: `CallExpression[callee.object.name='crypto'][callee.property.name=/^(sign|verify)$/]:not(${allowedAt(0)})`,
+    message: HASH_MESSAGE,
+  },
+  {
+    selector: `${CRYPTO_MODULE} > ImportSpecifier[imported.name=/^(sign|verify)$/]`,
     message:
-      'Import createHash and createHmac under their own names, so the rule on algorithms sees them.',
+      "Call the one-shot sign() and verify() as crypto.sign() and crypto.verify(), with import * as crypto from 'node:crypto': a bare call cannot be told from another function of that name.",
   },
   {
-    selector:
-      "ImportDeclaration[source.value=/^(node:)?crypto$/] > ImportSpecifier[imported.name='hash'], CallExpression[callee.object.name='crypto'][callee.property.name='hash']",
+    // Under another name the rules above would not see the call.
+    selector: `${CRYPTO_MODULE} > ImportSpecifier[imported.name=/^(${DIGEST_FIRST}|${DIGEST_FIFTH})$/]:not([local.name=/^(${DIGEST_FIRST}|${DIGEST_FIFTH})$/])`,
+    message:
+      'Import the functions of node:crypto under their own names, so the rule on digests sees them.',
+  },
+  {
+    selector: `${CRYPTO_MODULE} > ImportNamespaceSpecifier:not([local.name='crypto']), ${CRYPTO_MODULE} > ImportDefaultSpecifier:not([local.name='crypto'])`,
+    message:
+      'Import the whole of node:crypto as "crypto", so the rule on digests sees calls on it.',
+  },
+  {
+    selector: `${CRYPTO_MODULE} > ImportSpecifier[imported.name='hash'], CallExpression[callee.object.name='crypto'][callee.property.name='hash']`,
     message:
       'Use createHash with a literal algorithm; the one-shot hash() is not covered by the allowlist rule.',
+  },
+  {
+    // WebCrypto names its algorithms in objects that no rule here reads.
+    selector: `MemberExpression[property.name='subtle'], MemberExpression[property.value='subtle'], ObjectPattern > Property[key.name='subtle'], ${CRYPTO_MODULE} > ImportSpecifier[imported.name=/^(subtle|webcrypto)$/]`,
+    message:
+      'WebCrypto (crypto.subtle) is not used: its algorithms are named in objects that the allowlist rule cannot read (ASVS 11.4.1). Use node:crypto. An exception is a file listed in eslint.config.js, with its reason.',
   },
 ];
 

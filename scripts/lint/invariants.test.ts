@@ -47,7 +47,7 @@ describe('hash algorithms', () => {
       PRODUCT,
     );
     expect(found).toHaveLength(2);
-    expect(found[0]).toContain('names its algorithm as a literal from the allowlist');
+    expect(found[0]).toContain('names its digest as a literal from the allowlist');
   });
 
   test('an algorithm that is not a literal is refused, whatever it holds', async () => {
@@ -84,6 +84,89 @@ describe('hash algorithms', () => {
         PRODUCT,
       ),
     ).toHaveLength(1);
+  });
+
+  test('key derivation names its digest from the allowlist', async () => {
+    const kdf = "import { hkdfSync, pbkdf2, pbkdf2Sync } from 'node:crypto';\n";
+    expect(
+      await problems(
+        `${kdf}export const a = pbkdf2Sync('p', 's', 600000, 32, 'sha256');\nexport const b = hkdfSync('sha512', 'k', 's', 'i', 32);\npbkdf2('p', 's', 600000, 32, 'sha384', () => undefined);\n`,
+        PRODUCT,
+      ),
+    ).toEqual([]);
+    expect(
+      await problems(
+        `${kdf}export const a = pbkdf2Sync('p', 's', 600000, 32, 'sha1');\nexport const b = hkdfSync('md5', 'k', 's', 'i', 32);\npbkdf2('p', 's', 1, 32, 'sha1', () => undefined);\nconst digest = 'sha256';\nexport const c = pbkdf2Sync('p', 's', 600000, 32, digest);\n`,
+        PRODUCT,
+      ),
+    ).toHaveLength(4);
+  });
+
+  test('signatures name their digest from the allowlist', async () => {
+    const sign = "import { createSign, createVerify } from 'node:crypto';\n";
+    expect(
+      await problems(
+        `${sign}export const a = createSign('sha256');\nexport const b = createVerify('sha512');\n`,
+        PRODUCT,
+      ),
+    ).toEqual([]);
+    expect(
+      await problems(
+        `${sign}export const a = createSign('RSA-SHA1');\nexport const b = createVerify('md5');\n`,
+        PRODUCT,
+      ),
+    ).toHaveLength(2);
+  });
+
+  test('the one-shot sign and verify are called on the namespace, with an allowed digest', async () => {
+    const namespace =
+      "import * as crypto from 'node:crypto';\ndeclare const key: crypto.KeyObject;\ndeclare const data: Buffer;\n";
+    expect(
+      await problems(
+        `${namespace}export const a = crypto.sign('sha256', data, key);\nexport const b = crypto.verify('sha256', data, key, data);\n`,
+        PRODUCT,
+      ),
+    ).toEqual([]);
+    expect(
+      await problems(
+        `${namespace}export const a = crypto.sign('sha1', data, key);\nexport const b = crypto.verify(null, data, key, data);\n`,
+        PRODUCT,
+      ),
+    ).toHaveLength(2);
+    const bare = await problems(
+      "import { sign, verify } from 'node:crypto';\nexport const a = [sign, verify];\n",
+      PRODUCT,
+    );
+    expect(bare).toHaveLength(2);
+    expect(bare[0]).toContain('crypto.sign()');
+  });
+
+  test('a function named verify that is not from node:crypto is left alone', async () => {
+    expect(
+      await problems(
+        'declare const token: { verify(a: string): boolean };\nexport const a = token.verify("x");\n',
+        PRODUCT,
+      ),
+    ).toEqual([]);
+  });
+
+  test('the namespace of node:crypto has one name', async () => {
+    const found = await problems(
+      "import * as c from 'node:crypto';\nexport const a = c.sign('sha1', Buffer.from(''), '');\n",
+      PRODUCT,
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('as "crypto"');
+  });
+
+  test('WebCrypto is refused in every form', async () => {
+    const found = await problems(
+      "import { subtle, webcrypto } from 'node:crypto';\nexport const a = crypto.subtle;\nexport const b = globalThis.crypto['subtle'];\nexport const { subtle: c } = globalThis.crypto;\nexport const d = [subtle, webcrypto];\n",
+      PRODUCT,
+    );
+    expect(found).toHaveLength(5);
+    expect(found[0]).toContain('WebCrypto');
+    expect(await problems('export const a = globalThis.crypto.subtle;\n', TEST)).toHaveLength(1);
   });
 
   test('tests and scripts are held to the same rule', async () => {
