@@ -306,6 +306,18 @@ write_env_file() {
   DATABASE_URL_FOR_SUMMARY="$url"
 }
 
+# --- Git hooks ---------------------------------------------------------------
+
+enable_git_hooks() {
+  step 'Git hooks'
+  if [[ "$(git -C "$REPO_ROOT" config --local --get core.hooksPath || true)" == '.githooks' ]]; then
+    info 'Already switched on'
+  else
+    git -C "$REPO_ROOT" config --local core.hooksPath .githooks
+    info 'Switched on: "pnpm check" now runs before every push'
+  fi
+}
+
 # --- The same checks as CI ---------------------------------------------------
 
 install_and_check() {
@@ -352,5 +364,6 @@ install_pnpm
 install_postgresql
 create_database
 write_env_file
+enable_git_hooks
 install_and_check
 print_summary

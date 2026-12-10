@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#
+# Runs the same checks as CI before anything is pushed, so that a commit
+# with a failing check cannot reach the remote by accident.
+#
+# scripts/setup-dev.sh switches this on with:
+#   git config core.hooksPath .githooks
+
+set -euo pipefail
+
+echo 'pre-push: running "pnpm check"'
+pnpm check
