@@ -1,0 +1,495 @@
+import { describe, expect, test } from 'vitest';
+
+import { articles } from '../../testing/articles-collection.ts';
+import type { CollectionDefinition } from '../collection-definition.ts';
+import type { FieldDefinition, FieldDefinitions } from '../field-definition.ts';
+import { validateCollections } from './validate-collections.ts';
+
+const options = { locales: ['hr', 'en'] };
+
+/** A valid collection, with the given parts replaced. */
+function collection(overrides: Partial<CollectionDefinition> = {}): CollectionDefinition {
+  return {
+    schemaVersion: 1,
+    id: 'col_aaaaaaaa',
+    name: 'notes',
+    labels: { singular: { en: 'Note' }, plural: { en: 'Notes' } },
+    drafts: true,
+    fields: { title: { id: 'fld_aaaaaaab', type: 'text' } },
+    ...overrides,
+  };
+}
+
+/** A valid collection with the given fields. */
+function withFields(fields: FieldDefinitions): CollectionDefinition {
+  return collection({ fields });
+}
+
+/** A field as it could arrive from code that did not pass the compiler. */
+function untyped(field: Record<string, unknown>): FieldDefinition {
+  return field as unknown as FieldDefinition;
+}
+
+/** The issues as "path: CODE", which is what a test should match on. */
+function found(...collections: CollectionDefinition[]): string[] {
+  return validateCollections(collections, options).map((issue) => `${issue.path}: ${issue.code}`);
+}
+
+describe('valid definitions', () => {
+  test('the articles collection of the prototype has no issues', () => {
+    expect(validateCollections([articles], options)).toEqual([]);
+  });
+
+  test('no collections at all is valid', () => {
+    expect(validateCollections([], options)).toEqual([]);
+  });
+});
+
+describe('what an issue contains', () => {
+  test('the collection, the path, a code and a message that names the valid values', () => {
+    const issues = validateCollections(
+      [collection({ name: 'notes', titleField: 'heading' })],
+      options,
+    );
+
+    expect(issues).toEqual([
+      {
+        collection: 'notes',
+        path: 'titleField',
+        code: 'CONFIG_UNKNOWN_FIELD',
+        message: 'There is no field named "heading". Fields of this collection: "title".',
+      },
+    ]);
+  });
+
+  test('every issue is reported, not only the first', () => {
+    const issues = found(
+      collection({
+        id: 'col_short',
+        titleField: 'heading',
+        labels: { singular: { de: 'Notiz' }, plural: { en: 'Notes' } },
+        fields: {
+          title: { id: 'fld_aaaaaaab', type: 'text', minLength: 10, maxLength: 5 },
+          slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'titel' },
+        },
+      }),
+    );
+
+    expect(issues).toEqual([
+      'id: CONFIG_INVALID_ID',
+      'labels.singular.de: CONFIG_UNKNOWN_LOCALE',
+      'titleField: CONFIG_UNKNOWN_FIELD',
+      'fields.title.minLength: CONFIG_INVALID_RANGE',
+      'fields.slug.from: CONFIG_UNKNOWN_FIELD',
+    ]);
+  });
+});
+
+describe('collections', () => {
+  test('a schemaVersion this code does not understand', () => {
+    expect(found(collection({ schemaVersion: 2 as 1 }))).toEqual([
+      'schemaVersion: CONFIG_UNSUPPORTED_SCHEMA_VERSION',
+    ]);
+  });
+
+  test.each([
+    'col_aaaaaaa',
+    'col_aaaaaaaaa',
+    'col_aaaaaaa1',
+    'col_aaaaaaal',
+    'col_AAAAAAAA',
+    'col_',
+  ])('the id "%s" does not have the exact shape', (id) => {
+    expect(found(collection({ id: id as CollectionDefinition['id'] }))).toEqual([
+      'id: CONFIG_INVALID_ID',
+    ]);
+  });
+
+  test.each(['Notes', 'my_notes', '_notes', 'my-notes', '2notes', 'notes__archive', ''])(
+    'the name "%s" is not allowed',
+    (name) => {
+      expect(found(collection({ name }))).toEqual(['name: CONFIG_INVALID_NAME']);
+    },
+  );
+
+  test('two collections with the same name', () => {
+    const second = collection({
+      id: 'col_bbbbbbbb',
+      fields: { title: { id: 'fld_bbbbbbbb', type: 'text' } },
+    });
+
+    expect(found(collection(), second)).toEqual(['name: CONFIG_DUPLICATE_NAME']);
+  });
+
+  test('a default sort or a search field that does not exist', () => {
+    const issues = found(
+      collection({
+        defaultSort: [
+          { field: 'title', direction: 'asc' },
+          { field: 'createdOn', direction: 'desc' },
+        ],
+        search: { fields: [{ field: 'body', weight: 'A' }] },
+      }),
+    );
+
+    expect(issues).toEqual([
+      'defaultSort[1].field: CONFIG_UNKNOWN_FIELD',
+      'search.fields[0].field: CONFIG_UNKNOWN_FIELD',
+    ]);
+  });
+});
+
+describe('ids', () => {
+  test('the same id on two fields of one collection', () => {
+    const issues = validateCollections(
+      [
+        withFields({
+          title: { id: 'fld_aaaaaaab', type: 'text' },
+          body: { id: 'fld_aaaaaaab', type: 'text' },
+        }),
+      ],
+      options,
+    );
+
+    expect(issues.map((issue) => `${issue.path}: ${issue.code}`)).toEqual([
+      'fields.body.id: CONFIG_DUPLICATE_ID',
+    ]);
+    expect(issues[0]?.message).toContain('the field "title" of the collection "notes"');
+  });
+
+  test('the same id in two collections', () => {
+    const second = collection({ id: 'col_bbbbbbbb', name: 'tasks' });
+
+    expect(found(collection(), second)).toEqual(['fields.title.id: CONFIG_DUPLICATE_ID']);
+  });
+
+  test('a field id with the wrong shape', () => {
+    expect(found(withFields({ title: { id: 'fld_title', type: 'text' } }))).toEqual([
+      'fields.title.id: CONFIG_INVALID_ID',
+    ]);
+  });
+});
+
+describe('field names', () => {
+  test('"id" is reserved', () => {
+    expect(found(withFields({ id: { id: 'fld_aaaaaaab', type: 'text' } }))).toEqual([
+      'fields.id: CONFIG_RESERVED_NAME',
+    ]);
+  });
+
+  test.each(['_internal', 'first__name', 'first_name', 'Title', '1st'])(
+    'the name "%s" is not allowed',
+    (name) => {
+      expect(found(withFields({ [name]: { id: 'fld_aaaaaaab', type: 'text' } }))).toEqual([
+        `fields.${name}: CONFIG_INVALID_NAME`,
+      ]);
+    },
+  );
+});
+
+describe('options every field type shares', () => {
+  test('a field type that does not exist', () => {
+    const issues = validateCollections(
+      [withFields({ variants: untyped({ id: 'fld_aaaaaaab', type: 'combinations' }) })],
+      options,
+    );
+
+    expect(issues).toMatchObject([
+      {
+        path: 'fields.variants.type',
+        code: 'CONFIG_UNKNOWN_FIELD_TYPE',
+        message: '"combinations" is not a field type. Field types: "text", "slug", "enum", "date".',
+      },
+    ]);
+  });
+
+  test('a label or description in a locale that is not configured', () => {
+    const issues = found(
+      withFields({
+        title: {
+          id: 'fld_aaaaaaab',
+          type: 'text',
+          label: { en: 'Title', de: 'Titel' },
+          description: { fr: 'Le titre' },
+        },
+      }),
+    );
+
+    expect(issues).toEqual([
+      'fields.title.label.de: CONFIG_UNKNOWN_LOCALE',
+      'fields.title.description.fr: CONFIG_UNKNOWN_LOCALE',
+    ]);
+  });
+
+  test('unique per locale on a field that is not localized', () => {
+    const field: FieldDefinition = {
+      id: 'fld_aaaaaaab',
+      type: 'text',
+      unique: { scope: ['locale'] },
+    };
+
+    expect(found(withFields({ title: field }))).toEqual([
+      'fields.title.unique.scope: CONFIG_UNIQUE_SCOPE_NOT_LOCALIZED',
+    ]);
+    expect(found(withFields({ title: { ...field, localized: true } }))).toEqual([]);
+    expect(found(withFields({ title: { ...field, unique: true } }))).toEqual([]);
+  });
+
+  test('a unique scope that is unknown or repeated', () => {
+    const issues = found(
+      withFields({
+        title: untyped({
+          id: 'fld_aaaaaaab',
+          type: 'text',
+          localized: true,
+          unique: { scope: ['locale', 'site', 'locale'] },
+        }),
+      }),
+    );
+
+    expect(issues).toEqual([
+      'fields.title.unique.scope[1]: CONFIG_INVALID_UNIQUE_SCOPE',
+      'fields.title.unique.scope[2]: CONFIG_INVALID_UNIQUE_SCOPE',
+    ]);
+  });
+
+  test('a live field that is localized', () => {
+    expect(
+      found(
+        withFields({ views: { id: 'fld_aaaaaaab', type: 'text', live: true, localized: true } }),
+      ),
+    ).toEqual(['fields.views.live: CONFIG_LIVE_FIELD_NOT_ALLOWED']);
+    expect(found(withFields({ views: { id: 'fld_aaaaaaab', type: 'text', live: true } }))).toEqual(
+      [],
+    );
+  });
+
+  test('both a literal default and a generated one', () => {
+    expect(
+      found(
+        withFields({
+          token: { id: 'fld_aaaaaaab', type: 'text', default: 'x', defaultFrom: 'uuid' },
+        }),
+      ),
+    ).toEqual(['fields.token.defaultFrom: CONFIG_DEFAULT_CONFLICT']);
+  });
+
+  test('a generator the field type does not have', () => {
+    const issues = validateCollections(
+      [
+        withFields({
+          title: untyped({ id: 'fld_aaaaaaab', type: 'text', defaultFrom: 'now' }),
+          status: untyped({
+            id: 'fld_aaaaaaac',
+            type: 'enum',
+            options: [{ value: 'idea' }],
+            defaultFrom: 'uuid',
+          }),
+        }),
+      ],
+      options,
+    );
+
+    expect(issues).toMatchObject([
+      {
+        path: 'fields.title.defaultFrom',
+        code: 'CONFIG_INVALID_DEFAULT_FROM',
+        message: 'A field of type "text" can be generated from: "uuid".',
+      },
+      {
+        path: 'fields.status.defaultFrom',
+        code: 'CONFIG_INVALID_DEFAULT_FROM',
+        message: 'A field of type "enum" has no generated defaults.',
+      },
+    ]);
+  });
+});
+
+describe('text fields', () => {
+  test.each([
+    [{ minLength: -1 }, 'fields.title.minLength: CONFIG_INVALID_RANGE'],
+    [{ maxLength: 1.5 }, 'fields.title.maxLength: CONFIG_INVALID_RANGE'],
+    [{ minLength: 10, maxLength: 5 }, 'fields.title.minLength: CONFIG_INVALID_RANGE'],
+    [{ pattern: '[a-z' }, 'fields.title.pattern: CONFIG_INVALID_PATTERN'],
+    [{ default: 'abc', minLength: 5 }, 'fields.title.default: CONFIG_INVALID_DEFAULT'],
+    [{ default: 'abcdef', maxLength: 5 }, 'fields.title.default: CONFIG_INVALID_DEFAULT'],
+    [{ default: 'abc', pattern: '^[0-9]+$' }, 'fields.title.default: CONFIG_INVALID_DEFAULT'],
+  ])('%j', (fieldOptions, expected) => {
+    expect(
+      found(withFields({ title: { id: 'fld_aaaaaaab', type: 'text', ...fieldOptions } })),
+    ).toEqual([expected]);
+  });
+
+  test('a default that fits its limits', () => {
+    expect(
+      found(
+        withFields({
+          code: {
+            id: 'fld_aaaaaaab',
+            type: 'text',
+            default: 'AB-12',
+            minLength: 5,
+            maxLength: 5,
+            pattern: '^[A-Z0-9-]+$',
+          },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test('length is counted in characters, not in UTF-16 units', () => {
+    expect(
+      found(
+        withFields({ mood: { id: 'fld_aaaaaaab', type: 'text', default: '🙂', maxLength: 1 } }),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('slug fields', () => {
+  const title: FieldDefinition = { id: 'fld_aaaaaaab', type: 'text' };
+
+  test('generated from a field that does not exist', () => {
+    const issues = validateCollections(
+      [withFields({ title, slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'titel' } })],
+      options,
+    );
+
+    expect(issues).toMatchObject([
+      {
+        path: 'fields.slug.from',
+        code: 'CONFIG_UNKNOWN_FIELD',
+        message: 'There is no field named "titel". Text fields of this collection: "title".',
+      },
+    ]);
+  });
+
+  test('generated from a field that is not text', () => {
+    expect(
+      found(
+        withFields({
+          publishedOn: { id: 'fld_aaaaaaab', type: 'date' },
+          slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'publishedOn' },
+        }),
+      ),
+    ).toEqual(['fields.slug.from: CONFIG_SLUG_SOURCE_NOT_TEXT']);
+  });
+
+  test('generated from itself', () => {
+    expect(found(withFields({ slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'slug' } }))).toEqual(
+      ['fields.slug.from: CONFIG_SLUG_SOURCE_NOT_TEXT'],
+    );
+  });
+
+  test('a localized slug generated from a field that is not localized', () => {
+    const slug: FieldDefinition = {
+      id: 'fld_aaaaaaac',
+      type: 'slug',
+      from: 'title',
+      localized: true,
+    };
+
+    expect(found(withFields({ title, slug }))).toEqual([
+      'fields.slug.from: CONFIG_SLUG_SOURCE_NOT_LOCALIZED',
+    ]);
+    expect(found(withFields({ title: { ...title, localized: true }, slug }))).toEqual([]);
+  });
+
+  test('a slug that is not localized may come from a localized field', () => {
+    expect(
+      found(
+        withFields({
+          title: { ...title, localized: true },
+          slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'title' },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test('a field name that is also a property of every object is still unknown', () => {
+    expect(
+      found(withFields({ title, slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'toString' } })),
+    ).toEqual(['fields.slug.from: CONFIG_UNKNOWN_FIELD']);
+  });
+});
+
+describe('enum fields', () => {
+  test('without options', () => {
+    expect(
+      found(withFields({ status: { id: 'fld_aaaaaaab', type: 'enum', options: [] } })),
+    ).toEqual(['fields.status.options: CONFIG_ENUM_WITHOUT_OPTIONS']);
+  });
+
+  test('the same value twice', () => {
+    expect(
+      found(
+        withFields({
+          status: {
+            id: 'fld_aaaaaaab',
+            type: 'enum',
+            options: [{ value: 'idea' }, { value: 'ready' }, { value: 'idea' }],
+          },
+        }),
+      ),
+    ).toEqual(['fields.status.options[2].value: CONFIG_DUPLICATE_ENUM_VALUE']);
+  });
+
+  test('a default that is not one of the options', () => {
+    const issues = validateCollections(
+      [
+        withFields({
+          status: {
+            id: 'fld_aaaaaaab',
+            type: 'enum',
+            options: [{ value: 'idea' }, { value: 'ready' }],
+            default: 'idae',
+          },
+        }),
+      ],
+      options,
+    );
+
+    expect(issues).toMatchObject([
+      {
+        path: 'fields.status.default',
+        code: 'CONFIG_INVALID_DEFAULT',
+        message: '"idae" is not one of the options: "idea", "ready".',
+      },
+    ]);
+  });
+
+  test('an option label in a locale that is not configured', () => {
+    expect(
+      found(
+        withFields({
+          status: {
+            id: 'fld_aaaaaaab',
+            type: 'enum',
+            options: [{ value: 'idea', label: { en: 'Idea', it: 'Idea' } }],
+          },
+        }),
+      ),
+    ).toEqual(['fields.status.options[0].label.it: CONFIG_UNKNOWN_LOCALE']);
+  });
+});
+
+describe('date fields', () => {
+  test.each([
+    [{ min: '2026-02-30' }, 'fields.day.min: CONFIG_INVALID_RANGE'],
+    [{ max: '12/10/2026' }, 'fields.day.max: CONFIG_INVALID_RANGE'],
+    [{ min: '2026-12-31', max: '2026-01-01' }, 'fields.day.min: CONFIG_INVALID_RANGE'],
+    [{ default: 'today' }, 'fields.day.default: CONFIG_INVALID_DEFAULT'],
+    [{ default: '2025-12-31', min: '2026-01-01' }, 'fields.day.default: CONFIG_INVALID_DEFAULT'],
+    [{ default: '2027-01-01', max: '2026-12-31' }, 'fields.day.default: CONFIG_INVALID_DEFAULT'],
+  ])('%j', (fieldOptions, expected) => {
+    expect(
+      found(withFields({ day: { id: 'fld_aaaaaaab', type: 'date', ...fieldOptions } })),
+    ).toEqual([expected]);
+  });
+
+  test('a leap day is a date', () => {
+    expect(
+      found(withFields({ day: { id: 'fld_aaaaaaab', type: 'date', default: '2028-02-29' } })),
+    ).toEqual([]);
+  });
+});
