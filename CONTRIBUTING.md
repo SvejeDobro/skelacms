@@ -34,6 +34,8 @@ Rules, enforced by `pnpm boundaries` (dependency-cruiser):
 
 A workspace package exports its public API from `src/index.ts`. Anything not exported there is internal.
 
+**No barrel files inside a package.** Only the package's entry point, `src/index.ts`, re-exports. Every other file exports what it defines, and importers name the file they need. Internal barrels hide cycles from dependency-cruiser and blur the public API. ESLint enforces this.
+
 ## Tools
 
 | Purpose                    | Tool                                                   | Command                            |
@@ -46,17 +48,21 @@ A workspace package exports its public API from `src/index.ts`. Anything not exp
 | Unit tests                 | Vitest                                                 | `pnpm test`                        |
 | Integration tests          | Vitest on real PostgreSQL                              | `pnpm test:integration`            |
 
-- Node 24 or newer. pnpm is pinned in `package.json`.
+- Node 24 or newer. PostgreSQL 18 or newer (ADR 0036). pnpm is pinned in `package.json`.
 - TypeScript runs with `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`.
 - Only erasable TypeScript syntax: no enums, namespaces or parameter properties. Use union types and `as const` objects.
 - Relative imports are written with the `.ts` extension.
 - A rule is switched off only on the line it concerns, with a comment that says why.
 
-### Dependencies
+### Dependencies and the supply chain
 
-- A new runtime dependency needs a reason in the pull request. Prefer the platform and what is already installed.
-- Versions are pinned exactly. The lockfile is committed.
-- pnpm refuses a version published less than three days ago (`minimumReleaseAge`). Do not add an exception without review.
+The Node ecosystem is a regular target of attacks through packages. These rules are part of how we defend against that, not just configuration.
+
+- **No version younger than three days is installed.** pnpm enforces it through `minimumReleaseAge` in `pnpm-workspace.yaml`. A compromised release is usually found and pulled within that time. An exception for one package is a reviewed change with a stated reason, never a way to get an install to pass.
+- **Versions are pinned exactly** and the lockfile is committed. CI installs with `--frozen-lockfile`.
+- **A new runtime dependency needs a reason in the pull request.** Prefer the platform and what is already installed. Look at what the package pulls in, not only at the package.
+- **Install scripts of dependencies do not run** unless the package is explicitly allowed. Allowing one is a reviewed change.
+- An upgrade is its own pull request, separate from feature work.
 
 ## Tests
 
@@ -86,9 +92,9 @@ A workspace package exports its public API from `src/index.ts`. Anything not exp
 **Database** (ADR 0026)
 
 - Everything is snake_case.
-- Schemas: `content` for the working state, `published` for the published snapshot, `skela` for system tables.
+- Schemas: `content` for the working state, `published` for the published snapshot, `cms` for system tables.
 - Tables are named after collections and fields, with `__` between parts: `products`, `products__locales`, `products__rel__category`, `products__arr__specifications`, `products__blk__hero`.
-- System columns start with `_`. User-defined names cannot start with `_` or contain `__`.
+- System columns start with `_`. The one exception is `id`. User-defined names cannot start with `_`, contain `__` or be `id` (ADR 0038).
 - Schemas are always written explicitly in SQL. Never rely on `search_path`.
 
 **Events, hooks and permissions**
@@ -105,6 +111,7 @@ Everything a plugin adds carries the plugin's namespace.
 ## Errors
 
 - The core throws typed errors that extend one base class. Each has a stable `code`, a message for developers and optional structured `details`.
+- **Error codes are public API.** They live in one catalogue in the core. A code is never renamed and never reused, and the catalogue follows the same SemVer rules as the plugin API. A new failure gets a new code; a code that is no longer thrown stays in the catalogue, marked as retired.
 - The core knows nothing about HTTP. Each API package has exactly one place that maps error codes to its responses.
 - REST answers with `application/problem+json` (RFC 9457) and includes the `code`. GraphQL puts the same `code` in `extensions.code`. The same failure has the same code in both.
 - An error that is not a core error is a bug. The API answers with `INTERNAL` and never leaks its message or stack.
@@ -141,4 +148,4 @@ Input is validated where it enters the system, once. Inside the core, types are 
 
 ## The product name
 
-The name appears in the package scope (`@skelacms`) and in documentation. It does not appear in stored data, in ids or in the config format. The one exception is the `skela` database schema (ADR 0026, 0030).
+The name appears in the package scope (`@skelacms`) and in documentation. It does not appear in the database, in stored data, in ids or in the config format. The system schema is named `cms` for that reason (ADR 0032).

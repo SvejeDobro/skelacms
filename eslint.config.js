@@ -34,6 +34,21 @@ export default defineConfig(
   },
 
   {
+    // No barrel files inside a package: only the entry point re-exports.
+    files: ['packages/*/src/**', 'plugins/*/src/**'],
+    ignores: ['packages/*/src/index.ts', 'plugins/*/src/index.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'ExportAllDeclaration, ExportNamedDeclaration[source]',
+          message: 'Only src/index.ts may re-export. Import from the file that defines the thing.',
+        },
+      ],
+    },
+  },
+
+  {
     // Tool configuration files must use a default export.
     files: ['*.config.js', '*.config.ts'],
     rules: { 'no-restricted-exports': 'off' },

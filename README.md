@@ -7,7 +7,7 @@ An open-source headless CMS for small teams, agencies and smaller shops. Early d
 
 ## Development
 
-Requirements: Node 24 or newer, pnpm, and PostgreSQL for the integration tests.
+Requirements: Node 24 or newer, pnpm, and PostgreSQL 18 or newer for the integration tests.
 
 ```sh
 pnpm install
