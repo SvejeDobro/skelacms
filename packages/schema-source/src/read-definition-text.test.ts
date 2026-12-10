@@ -151,6 +151,28 @@ describe('a file that fails the source check has no value', () => {
   });
 });
 
+describe('the check and the reading are one traversal', () => {
+  test('one bad value anywhere leaves no value at all, not a value with a hole', () => {
+    const { issues, definition } = readDefinitionText(
+      `${IMPORT}\nexport const notes = defineCollection({ name: 'notes', fields: { title: { maxLength: limit() } }, list: [1, ...more] });\n`,
+      'notes/collection.ts',
+    );
+
+    expect(issues.map((issue) => issue.path)).toEqual(['fields.title.maxLength', 'list[1]']);
+    expect(definition).toBeUndefined();
+  });
+
+  test('a key written twice is reported and gives no value', () => {
+    const { issues, definition } = readDefinitionText(
+      `${IMPORT}\nexport const notes = defineCollection({ name: 'a', name: 'b' });\n`,
+      'notes/collection.ts',
+    );
+
+    expect(issues.map((issue) => issue.code)).toEqual(['CONFIG_SOURCE_DUPLICATE_KEY']);
+    expect(definition).toBeUndefined();
+  });
+});
+
 describe('nothing is resolved or run', () => {
   test('the value is read although nothing here can resolve the import', () => {
     // No module is loaded: the reading knows what defineCollection from
