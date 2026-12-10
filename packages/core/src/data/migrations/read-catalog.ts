@@ -1,0 +1,229 @@
+import type { Client } from 'pg';
+
+// What the database really holds in `content` and `published`, read from
+// the catalog (plan repository, ADR 0050). The comparison with a storage
+// model is in compare-catalog.ts and needs no database.
+//
+// Everything is asked for by name and by number, never as text that depends
+// on the session: no regclass output, whose form follows the search path.
+// The two texts that PostgreSQL writes itself, the definition of a
+// constraint and of an index, are shown to the reader, and only the
+// definition of a CHECK is ever read back.
+
+/** The schemas a storage model describes. */
+export const STORAGE_SCHEMAS = ['content', 'published'] as const;
+
+export interface CatalogColumn {
+  readonly name: string;
+  /** As `format_type` writes it: `text`, `timestamp with time zone`, `character varying(20)`. */
+  readonly type: string;
+  readonly isNullable: boolean;
+  /** The default as PostgreSQL writes it back, or null. */
+  readonly default: string | null;
+  /** An identity or a generated column, neither of which a storage model has. */
+  readonly isComputed: boolean;
+}
+
+export interface CatalogConstraint {
+  readonly name: string;
+  /** `p` primary key, `u` unique, `f` foreign key, `c` check, and whatever else there is. NOT NULL is not read: it is `isNullable` of the column. */
+  readonly kind: string;
+  /** As `pg_get_constraintdef` writes it. */
+  readonly definition: string;
+  /** Validated, enforced and not deferrable: what a constraint is unless someone asked otherwise. */
+  readonly isPlain: boolean;
+  readonly columns: readonly string[];
+  /** For a foreign key. */
+  readonly references: {
+    readonly schema: string;
+    readonly table: string;
+    readonly columns: readonly string[];
+    /** `a` no action, `r` restrict, `c` cascade, `n` set null, `d` set default. */
+    readonly onDelete: string;
+    readonly onUpdate: string;
+    /** `s` simple, `f` full, `p` partial. */
+    readonly match: string;
+  } | null;
+}
+
+/** An index that no constraint owns. */
+export interface CatalogIndex {
+  readonly name: string;
+  readonly isUnique: boolean;
+  /**
+   * A B-tree over plain columns in the default order, with the default
+   * operator classes and collation, valid, without a predicate, an
+   * expression or included columns, and with NULLs distinct: what
+   * `CREATE INDEX name ON table (columns)` gives.
+   */
+  readonly isPlain: boolean;
+  readonly columns: readonly string[];
+  /** As `pg_get_indexdef` writes it. */
+  readonly definition: string;
+}
+
+export interface CatalogRelation {
+  readonly schema: string;
+  readonly name: string;
+  /** `r` table, `p` partitioned table, `v` view, `m` materialized view, `f` foreign table, `S` sequence. */
+  readonly kind: string;
+  /** A permanent table that is no partition and inherits from nothing. */
+  readonly isPlain: boolean;
+  readonly columns: readonly CatalogColumn[];
+  readonly constraints: readonly CatalogConstraint[];
+  readonly indexes: readonly CatalogIndex[];
+}
+
+interface Owned {
+  readonly schema: string;
+  readonly table: string;
+}
+
+/**
+ * Reads every relation of `content` and `published`, with the columns,
+ * constraints and indexes of the tables.
+ *
+ * It changes nothing and needs no privilege beyond the connection: the
+ * catalog is readable by every role. It runs on the connection and in the
+ * transaction it is given, so the runner sees what its own migration did
+ * before that is committed.
+ *
+ * Not read: grants, triggers, policies, functions and types (ADR 0050).
+ */
+export async function readCatalog(client: Client): Promise<CatalogRelation[]> {
+  const schemas = [...STORAGE_SCHEMAS];
+  const relations = await client.query<{
+    schema: string;
+    name: string;
+    kind: string;
+    isPlain: boolean;
+  }>(
+    `select n.nspname::text as schema, c.relname::text as name, c.relkind::text as kind,
+            (c.relkind = 'r' and c.relpersistence = 'p' and not c.relispartition
+             and not exists (select 1 from pg_inherits h where h.inhrelid = c.oid or h.inhparent = c.oid)) as "isPlain"
+     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = any($1) and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
+     order by 1, 2`,
+    [schemas],
+  );
+  const columns = await client.query<CatalogColumn & Owned>(
+    `select n.nspname::text as schema, c.relname::text as "table", a.attname::text as name,
+            format_type(a.atttypid, a.atttypmod) as type, not a.attnotnull as "isNullable",
+            pg_get_expr(d.adbin, d.adrelid) as "default",
+            (a.attidentity <> '' or a.attgenerated <> '') as "isComputed"
+     from pg_attribute a
+       join pg_class c on c.oid = a.attrelid
+       join pg_namespace n on n.oid = c.relnamespace
+       left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+     where n.nspname = any($1) and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
+     order by 1, 2, a.attnum`,
+    [schemas],
+  );
+  const constraints = await client.query<
+    Omit<CatalogConstraint, 'references'> &
+      Owned & {
+        referencedSchema: string | null;
+        referencedTable: string | null;
+        referencedColumns: string[];
+        onDelete: string;
+        onUpdate: string;
+        match: string;
+      }
+  >(
+    `select n.nspname::text as schema, c.relname::text as "table", k.conname::text as name,
+            k.contype::text as kind, pg_get_constraintdef(k.oid) as definition,
+            (k.convalidated and k.conenforced and not k.condeferrable) as "isPlain",
+            array(select a.attname::text
+                  from unnest(k.conkey) with ordinality as u(attnum, position)
+                    join pg_attribute a on a.attrelid = k.conrelid and a.attnum = u.attnum
+                  order by u.position) as columns,
+            fn.nspname::text as "referencedSchema", fc.relname::text as "referencedTable",
+            array(select a.attname::text
+                  from unnest(k.confkey) with ordinality as u(attnum, position)
+                    join pg_attribute a on a.attrelid = k.confrelid and a.attnum = u.attnum
+                  order by u.position) as "referencedColumns",
+            k.confdeltype::text as "onDelete", k.confupdtype::text as "onUpdate",
+            k.confmatchtype::text as match
+     from pg_constraint k
+       join pg_class c on c.oid = k.conrelid
+       join pg_namespace n on n.oid = c.relnamespace
+       left join pg_class fc on fc.oid = k.confrelid
+       left join pg_namespace fn on fn.oid = fc.relnamespace
+     -- NOT NULL is a constraint with a name of its own since PostgreSQL 18,
+     -- and the name does not follow a rename. It is read as the column's
+     -- nullability instead.
+     where n.nspname = any($1) and k.contype <> 'n'
+     order by 1, 2, 3`,
+    [schemas],
+  );
+  const indexes = await client.query<CatalogIndex & Owned>(
+    `select n.nspname::text as schema, c.relname::text as "table", ic.relname::text as name,
+            i.indisunique as "isUnique",
+            (i.indisvalid and i.indisready and i.indislive
+             and i.indpred is null and i.indexprs is null
+             and am.amname = 'btree' and not i.indnullsnotdistinct and i.indnkeyatts = i.indnatts
+             and not exists (select 1 from unnest(i.indoption::int2[]) as o(flags) where o.flags <> 0)
+             and not exists (select 1 from unnest(i.indclass::oid[]) as o(id)
+                               join pg_opclass op on op.oid = o.id where not op.opcdefault)
+             and not exists (select 1 from unnest(i.indcollation::oid[]) as o(id)
+                               join pg_collation co on co.oid = o.id
+                             where co.collname <> 'default')) as "isPlain",
+            array(select a.attname::text
+                  from unnest(i.indkey::int2[]) with ordinality as u(attnum, position)
+                    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = u.attnum
+                  order by u.position) as columns,
+            pg_get_indexdef(i.indexrelid) as definition
+     from pg_index i
+       join pg_class ic on ic.oid = i.indexrelid
+       join pg_class c on c.oid = i.indrelid
+       join pg_namespace n on n.oid = c.relnamespace
+       join pg_am am on am.oid = ic.relam
+     where n.nspname = any($1)
+       -- The index of a primary key or a unique constraint is that constraint.
+       and not exists (select 1 from pg_constraint k where k.conindid = i.indexrelid)
+     order by 1, 2, 3`,
+    [schemas],
+  );
+
+  const of = <Row extends Owned>(rows: readonly Row[], schema: string, table: string): Row[] =>
+    rows.filter((row) => row.schema === schema && row.table === table);
+
+  return relations.rows.map((relation) => ({
+    schema: relation.schema,
+    name: relation.name,
+    kind: relation.kind,
+    isPlain: relation.isPlain,
+    columns: of(columns.rows, relation.schema, relation.name).map((column) => ({
+      name: column.name,
+      type: column.type,
+      isNullable: column.isNullable,
+      default: column.default,
+      isComputed: column.isComputed,
+    })),
+    constraints: of(constraints.rows, relation.schema, relation.name).map((constraint) => ({
+      name: constraint.name,
+      kind: constraint.kind,
+      definition: constraint.definition,
+      isPlain: constraint.isPlain,
+      columns: constraint.columns,
+      references:
+        constraint.referencedSchema === null || constraint.referencedTable === null
+          ? null
+          : {
+              schema: constraint.referencedSchema,
+              table: constraint.referencedTable,
+              columns: constraint.referencedColumns,
+              onDelete: constraint.onDelete,
+              onUpdate: constraint.onUpdate,
+              match: constraint.match,
+            },
+    })),
+    indexes: of(indexes.rows, relation.schema, relation.name).map((index) => ({
+      name: index.name,
+      isUnique: index.isUnique,
+      isPlain: index.isPlain,
+      columns: index.columns,
+      definition: index.definition,
+    })),
+  }));
+}

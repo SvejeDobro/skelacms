@@ -1,0 +1,621 @@
+import { describe, expect, test } from 'vitest';
+
+import { compareCatalog, readCheckDefinition } from './compare-catalog.ts';
+import { SLUG_PATTERN } from './migration-sql.ts';
+import type { CatalogRelation } from './read-catalog.ts';
+import { ARTICLES, modelOf } from './storage-fixtures.ts';
+import { EMPTY_STORAGE_MODEL } from './storage-model.ts';
+
+// The forms below are what PostgreSQL 18 gives back for the SQL we
+// generate. That they really are is proved against a real database in
+// compare-catalog.integration.test.ts; here the reading is tested, and above
+// all what it refuses to read.
+
+const SLUG = 'CHECK (((slug COLLATE "C") ~ \'' + SLUG_PATTERN + "'::text))";
+
+describe('reading the definition of a CHECK', () => {
+  test('a maximum length', () => {
+    expect(readCheckDefinition('CHECK ((char_length(title) <= 200))')).toEqual({
+      rule: 'maxLength',
+      column: 'title',
+      max: 200,
+    });
+  });
+
+  test('a slug format', () => {
+    expect(readCheckDefinition(SLUG)).toEqual({ rule: 'slugFormat', column: 'slug' });
+  });
+
+  test('one of several values, and one of one', () => {
+    expect(
+      readCheckDefinition("CHECK ((status = ANY (ARRAY['idea'::text, 'ready'::text])))"),
+    ).toEqual({ rule: 'oneOf', column: 'status', values: ['idea', 'ready'] });
+    expect(readCheckDefinition("CHECK ((status = 'idea'::text))")).toEqual({
+      rule: 'oneOf',
+      column: 'status',
+      values: ['idea'],
+    });
+  });
+
+  test('a column whose name PostgreSQL quotes', () => {
+    expect(readCheckDefinition('CHECK ((char_length("publishedOn") <= 5))')).toMatchObject({
+      column: 'publishedOn',
+    });
+    expect(readCheckDefinition('CHECK ((char_length("a""b") <= 5))')).toMatchObject({
+      column: 'a"b',
+    });
+    expect(readCheckDefinition('CHECK (("select" = \'x\'::text))')).toMatchObject({
+      column: 'select',
+    });
+  });
+
+  test('values with a quote, a backslash, a comma, a bracket, and the empty value', () => {
+    expect(
+      readCheckDefinition(
+        "CHECK ((status = ANY (ARRAY[''::text, 'it''s'::text, E'a\\\\b'::text, 'x'', ''y'::text, ']))'::text, 'Ž'::text])))",
+      ),
+    ).toEqual({
+      rule: 'oneOf',
+      column: 'status',
+      values: ['', "it's", 'a\\b', "x', 'y", ']))', 'Ž'],
+    });
+  });
+
+  test('a function or a collation written with its schema, as when something hides it', () => {
+    expect(readCheckDefinition('CHECK ((pg_catalog.char_length(title) <= 200))')).toMatchObject({
+      rule: 'maxLength',
+    });
+    expect(readCheckDefinition(SLUG.replace('COLLATE "C"', 'COLLATE pg_catalog."C"'))).toEqual({
+      rule: 'slugFormat',
+      column: 'slug',
+    });
+  });
+
+  test.each([
+    ['nothing', ''],
+    ['another function', 'CHECK ((length(title) <= 200))'],
+    ['a function of another schema', 'CHECK ((public.char_length(title) <= 200))'],
+    ['another operator', 'CHECK ((char_length(title) < 200))'],
+    ['a second condition', 'CHECK (((char_length(title) <= 200) OR true))'],
+    ['a second condition after it', 'CHECK ((char_length(title) <= 200)) NOT VALID'],
+    ['a number that is not one', 'CHECK ((char_length(title) <= 2e2))'],
+    ['a number with a leading zero', 'CHECK ((char_length(title) <= 0200))'],
+    ['a number beyond what a number holds', 'CHECK ((char_length(title) <= 99999999999999999))'],
+    ['a negative number', 'CHECK ((char_length(title) <= -1))'],
+    ['an expression for a column', 'CHECK ((char_length(lower(title)) <= 200))'],
+    ['two columns', 'CHECK ((char_length((title || body)) <= 200))'],
+    ['an identifier that does not close', 'CHECK ((char_length("title) <= 200))'],
+    ['another pattern', 'CHECK (((slug COLLATE "C") ~ \'^.*$\'::text))'],
+    ['the pattern, case-insensitive', SLUG.replace(' ~ ', ' ~* ')],
+    ['the pattern, negated', SLUG.replace(' ~ ', ' !~ ')],
+    ['the pattern without the collation', "CHECK ((slug ~ '" + SLUG_PATTERN + "'::text))"],
+    ['the pattern under another collation', SLUG.replace('"C"', '"en_US"')],
+    ['a value of another type', "CHECK ((status = ANY (ARRAY['a'::character varying])))"],
+    ['a value that is not a constant', 'CHECK ((status = ANY (ARRAY[other, title])))'],
+    ['a list that does not close', "CHECK ((status = ANY (ARRAY['a'::text, 'b'::text"],
+    ['a list with something after it', "CHECK ((status = ANY (ARRAY['a'::text]))) NO INHERIT"],
+    ['an empty list', 'CHECK ((status = ANY (ARRAY[]::text[])))'],
+    ['not one of', "CHECK ((status <> ALL (ARRAY['a'::text, 'b'::text])))"],
+    ['one value or NULL-safe', "CHECK ((status IS NOT DISTINCT FROM 'a'::text))"],
+    ['an escape other than a doubled backslash', "CHECK ((status = E'a\\nb'::text))"],
+    ['a string that does not close', "CHECK ((status = 'a::text))"],
+  ])('%s is not read, so it is a difference', (_what, definition) => {
+    expect(readCheckDefinition(definition)).toBeUndefined();
+  });
+});
+
+// What readCatalog gives for the first migration of the articles
+// collection, written out by hand: the integration test shows that it does.
+const pk = (name: string): CatalogRelation['constraints'][number] => ({
+  name,
+  kind: 'p',
+  definition: 'PRIMARY KEY (id)',
+  isPlain: true,
+  columns: ['id'],
+  references: null,
+});
+const column = (
+  name: string,
+  type: string,
+  isNullable = true,
+  fallback: string | null = null,
+): CatalogRelation['columns'][number] => ({
+  name,
+  type,
+  isNullable,
+  default: fallback,
+  isComputed: false,
+});
+/** New objects each time: structuredClone keeps two references to one object as one. */
+const system = (): CatalogRelation['columns'][number][] => [
+  column('id', 'uuid', false, 'uuidv7()'),
+  column('_created_at', 'timestamp with time zone', false),
+  column('_created_by', 'uuid'),
+  column('_updated_at', 'timestamp with time zone', false),
+  column('_updated_by', 'uuid'),
+  column('_version', 'integer', false),
+];
+
+const PUBLISHED = [
+  column('_published_at', 'timestamp with time zone', false),
+  column('_published_by', 'uuid'),
+  column('_published_version', 'integer', false),
+];
+
+function articlesIn(schema: string): CatalogRelation[] {
+  return [
+    {
+      schema,
+      name: 'articles',
+      kind: 'r',
+      isPlain: true,
+      columns: [
+        ...system(),
+        ...(schema === 'published' ? PUBLISHED : []),
+        column('published_on', 'date'),
+        column('status', 'text'),
+      ],
+      constraints: [
+        pk('col_7d5ycgx6_pk'),
+        {
+          name: 'col_7d5ycgx6_fld_5jgkfims_options_check',
+          kind: 'c',
+          definition:
+            "CHECK ((status = ANY (ARRAY['idea'::text, 'ready'::text, 'writing'::text])))",
+          isPlain: true,
+          columns: ['status'],
+          references: null,
+        },
+      ],
+      indexes: [],
+    },
+    {
+      schema,
+      name: 'articles__locales',
+      kind: 'r',
+      isPlain: true,
+      columns: [
+        column('id', 'uuid', false, 'uuidv7()'),
+        column('_document_id', 'uuid', false),
+        column('_locale', 'text', false),
+        column('body', 'text'),
+        column('slug', 'text'),
+        column('title', 'text'),
+      ],
+      constraints: [
+        pk('col_7d5ycgx6_locales_pk'),
+        {
+          name: 'col_7d5ycgx6_fld_r5fm3mt5_max_length_check',
+          kind: 'c',
+          definition: 'CHECK ((char_length(title) <= 200))',
+          isPlain: true,
+          columns: ['title'],
+          references: null,
+        },
+        {
+          name: 'col_7d5ycgx6_fld_tifuuzpi_format_check',
+          kind: 'c',
+          definition: SLUG,
+          isPlain: true,
+          columns: ['slug'],
+          references: null,
+        },
+        {
+          name: 'col_7d5ycgx6_locales_document_fk',
+          kind: 'f',
+          definition:
+            'FOREIGN KEY (_document_id) REFERENCES ' + schema + '.articles(id) ON DELETE CASCADE',
+          isPlain: true,
+          columns: ['_document_id'],
+          references: {
+            schema,
+            table: 'articles',
+            columns: ['id'],
+            onDelete: 'c',
+            onUpdate: 'a',
+            match: 's',
+          },
+        },
+        {
+          name: 'col_7d5ycgx6_locales_document_locale_key',
+          kind: 'u',
+          definition: 'UNIQUE (_document_id, _locale)',
+          isPlain: true,
+          columns: ['_document_id', '_locale'],
+          references: null,
+        },
+      ],
+      indexes: [
+        {
+          name: 'col_7d5ycgx6_fld_tifuuzpi_key',
+          isUnique: true,
+          isPlain: true,
+          columns: ['_locale', 'slug'],
+          definition:
+            'CREATE UNIQUE INDEX col_7d5ycgx6_fld_tifuuzpi_key ON ' +
+            schema +
+            '.articles__locales USING btree (_locale, slug)',
+        },
+      ],
+    },
+  ];
+}
+
+const MODEL = modelOf(ARTICLES);
+const DATABASE = [...articlesIn('content'), ...articlesIn('published')];
+
+type Change = (relations: CatalogRelation[]) => void;
+/** The differences after one change to a copy of the database. */
+function differencesAfter(change: Change): string[] {
+  const copy = structuredClone(DATABASE);
+  change(copy);
+  return compareCatalog(MODEL, copy);
+}
+/** Lets a test write to what is read-only everywhere else. */
+type Writable<Value> = { -readonly [Key in keyof Value]: Writable<Value[Key]> };
+const locales = (relations: CatalogRelation[]): Writable<CatalogRelation> =>
+  relations[1] as Writable<CatalogRelation>;
+const main = (relations: CatalogRelation[]): Writable<CatalogRelation> =>
+  relations[0] as Writable<CatalogRelation>;
+const named = <Item extends { name: string }>(items: Item[], name: string): Item => {
+  const found = items.find((item) => item.name === name);
+  if (found === undefined) throw new Error('No ' + name);
+  return found;
+};
+
+describe('a database that is what the snapshot says', () => {
+  test('has no difference', () => {
+    expect(compareCatalog(MODEL, DATABASE)).toEqual([]);
+  });
+
+  test('an empty database is the empty model', () => {
+    expect(compareCatalog(EMPTY_STORAGE_MODEL, [])).toEqual([]);
+  });
+
+  test('the order of what the catalog returns means nothing', () => {
+    const reversed = [...DATABASE].reverse().map((relation) => ({
+      ...relation,
+      columns: [...relation.columns].reverse(),
+      constraints: [...relation.constraints].reverse(),
+      indexes: [...relation.indexes].reverse(),
+    }));
+    expect(compareCatalog(MODEL, reversed)).toEqual([]);
+  });
+
+  test('the values of an enum in another order are the same set', () => {
+    expect(
+      differencesAfter((relations) => {
+        named(main(relations).constraints, 'col_7d5ycgx6_fld_5jgkfims_options_check').definition =
+          "CHECK ((status = ANY (ARRAY['writing'::text, 'idea'::text, 'ready'::text])))";
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe('what is missing', () => {
+  test('every table, in an empty database', () => {
+    expect(compareCatalog(MODEL, [])).toEqual([
+      'the table content.articles is missing',
+      'the table content.articles__locales is missing',
+      'the table published.articles is missing',
+      'the table published.articles__locales is missing',
+    ]);
+  });
+
+  test('a column', () => {
+    expect(
+      differencesAfter((relations) => {
+        main(relations).columns = main(relations).columns.filter((c) => c.name !== 'status');
+      }),
+    ).toEqual(['the column content.articles.status is missing']);
+  });
+
+  test('a constraint, said in words', () => {
+    expect(
+      differencesAfter((relations) => {
+        locales(relations).constraints = locales(relations).constraints.filter(
+          (c) => c.kind !== 'c' && c.kind !== 'f',
+        );
+      }),
+    ).toEqual([
+      'the constraint col_7d5ycgx6_fld_r5fm3mt5_max_length_check on content.articles__locales is missing (a check that title has at most 200 characters)',
+      'the constraint col_7d5ycgx6_fld_tifuuzpi_format_check on content.articles__locales is missing (a check that slug is a slug)',
+      'the constraint col_7d5ycgx6_locales_document_fk on content.articles__locales is missing (a foreign key on (_document_id) to content.articles (id), deleting with it)',
+    ]);
+  });
+
+  test('an index', () => {
+    expect(
+      differencesAfter((relations) => {
+        locales(relations).indexes = [];
+      }),
+    ).toEqual([
+      'the index col_7d5ycgx6_fld_tifuuzpi_key on content.articles__locales is missing (a unique index on (_locale, slug))',
+    ]);
+  });
+});
+
+describe('what is there and should not be', () => {
+  test('a table, a view, a sequence', () => {
+    expect(
+      differencesAfter((relations) => {
+        for (const [name, kind] of [
+          ['notes', 'r'],
+          ['everything', 'v'],
+          ['counter', 'S'],
+        ] as const) {
+          relations.push({
+            schema: 'published',
+            name,
+            kind,
+            isPlain: kind === 'r',
+            columns: [],
+            constraints: [],
+            indexes: [],
+          });
+        }
+      }),
+    ).toEqual([
+      'published.notes (a table) is in the database and not in the snapshot',
+      'published.everything (a view) is in the database and not in the snapshot',
+      'published.counter (a sequence) is in the database and not in the snapshot',
+    ]);
+  });
+
+  test('a column', () => {
+    expect(
+      differencesAfter((relations) => {
+        main(relations).columns.push(column('secret', 'jsonb'));
+      }),
+    ).toEqual([
+      'the column content.articles.secret (jsonb) is in the database and not in the snapshot',
+    ]);
+  });
+
+  test('a constraint and an index, with the text PostgreSQL gives', () => {
+    expect(
+      differencesAfter((relations) => {
+        main(relations).constraints.push({
+          name: 'mine',
+          kind: 'c',
+          definition: 'CHECK ((_version > 0))',
+          isPlain: true,
+          columns: ['_version'],
+          references: null,
+        });
+        main(relations).indexes.push({
+          name: 'by_status',
+          isUnique: false,
+          isPlain: true,
+          columns: ['status'],
+          definition: 'CREATE INDEX by_status ON content.articles USING btree (status)',
+        });
+      }),
+    ).toEqual([
+      'the constraint mine on content.articles is in the database and not in the snapshot: CHECK ((_version > 0))',
+      'the index by_status on content.articles is in the database and not in the snapshot: CREATE INDEX by_status ON content.articles USING btree (status)',
+    ]);
+  });
+});
+
+describe('what is different', () => {
+  test('a relation that is not a plain table', () => {
+    expect(
+      differencesAfter((relations) => {
+        main(relations).kind = 'v';
+        main(relations).isPlain = false;
+      })[0],
+    ).toBe('content.articles is a view, and the snapshot says a plain table');
+    expect(
+      differencesAfter((relations) => {
+        main(relations).isPlain = false;
+      })[0],
+    ).toBe(
+      'content.articles is a table that is not permanent, or a partition, or inherits, and the snapshot says a plain table',
+    );
+  });
+
+  test('the type of a column', () => {
+    expect(
+      differencesAfter((relations) => {
+        named(main(relations).columns, 'status').type = 'character varying(20)';
+      }),
+    ).toEqual([
+      'the column content.articles.status has the type character varying(20), and the snapshot says text',
+    ]);
+  });
+
+  test('nullability, both ways, whatever the NOT NULL constraint is called', () => {
+    expect(
+      differencesAfter((relations) => {
+        named(main(relations).columns, '_version').isNullable = true;
+        named(main(relations).columns, 'status').isNullable = false;
+      }),
+    ).toEqual([
+      'the column content.articles._version allows NULL, and the snapshot says NOT NULL',
+      'the column content.articles.status is NOT NULL, and the snapshot says that it allows NULL',
+    ]);
+  });
+
+  test('a default: gone, another, or one where there should be none', () => {
+    expect(
+      differencesAfter((relations) => {
+        named(main(relations).columns, 'id').default = null;
+        named(locales(relations).columns, 'id').default = 'gen_random_uuid()';
+        named(main(relations).columns, 'status').default = "'idea'::text";
+      }),
+    ).toEqual([
+      'the column content.articles.id has no default, and the snapshot says uuidv7()',
+      "the column content.articles.status has the default 'idea'::text, and the snapshot says no default",
+      'the column content.articles__locales.id has the default gen_random_uuid(), and the snapshot says uuidv7()',
+    ]);
+  });
+
+  test('a default written with its schema is the same default', () => {
+    expect(
+      differencesAfter((relations) => {
+        named(main(relations).columns, 'id').default = 'pg_catalog.uuidv7()';
+      }),
+    ).toEqual([]);
+  });
+
+  test('an identity or a generated column', () => {
+    expect(
+      differencesAfter((relations) => {
+        named(main(relations).columns, '_version').isComputed = true;
+      }),
+    ).toEqual([
+      'the column content.articles._version is an identity or a generated column, which the snapshot has none of',
+    ]);
+  });
+
+  test.each([
+    [
+      'a longer maximum',
+      'col_7d5ycgx6_fld_r5fm3mt5_max_length_check',
+      'CHECK ((char_length(title) <= 2000))',
+    ],
+    [
+      'a check on another column under the same name',
+      'col_7d5ycgx6_fld_r5fm3mt5_max_length_check',
+      'CHECK ((char_length(body) <= 200))',
+    ],
+    [
+      'a check that cannot be read',
+      'col_7d5ycgx6_fld_r5fm3mt5_max_length_check',
+      'CHECK (((char_length(title) <= 200) OR (title IS NULL)))',
+    ],
+    ['a check that is always true', 'col_7d5ycgx6_fld_tifuuzpi_format_check', 'CHECK (true)'],
+    [
+      'a weaker pattern',
+      'col_7d5ycgx6_fld_tifuuzpi_format_check',
+      'CHECK (((slug COLLATE "C") ~ \'^.*$\'::text))',
+    ],
+  ])('%s', (_what, name, definition) => {
+    const differences = differencesAfter((relations) => {
+      named(locales(relations).constraints, name).definition = definition;
+    });
+    expect(differences).toHaveLength(1);
+    expect(differences[0]).toContain(
+      'the constraint ' +
+        name +
+        ' on content.articles__locales is ' +
+        definition +
+        ', and the snapshot says a check that',
+    );
+  });
+
+  test('one more value in an enum, or one fewer', () => {
+    for (const definition of [
+      "CHECK ((status = ANY (ARRAY['idea'::text, 'ready'::text, 'writing'::text, 'secret'::text])))",
+      "CHECK ((status = ANY (ARRAY['idea'::text, 'ready'::text])))",
+    ]) {
+      expect(
+        differencesAfter((relations) => {
+          named(main(relations).constraints, 'col_7d5ycgx6_fld_5jgkfims_options_check').definition =
+            definition;
+        }),
+      ).toEqual([
+        'the constraint col_7d5ycgx6_fld_5jgkfims_options_check on content.articles is ' +
+          definition +
+          ', and the snapshot says a check that status is one of ["idea","ready","writing"]',
+      ]);
+    }
+  });
+
+  test('a check that reads the same and covers another column, by the catalog', () => {
+    // The definition is text; the columns come from the catalog by number.
+    expect(
+      differencesAfter((relations) => {
+        named(
+          locales(relations).constraints,
+          'col_7d5ycgx6_fld_r5fm3mt5_max_length_check',
+        ).columns = ['title', 'body'];
+      }),
+    ).toHaveLength(1);
+  });
+
+  test('a constraint that is deferrable, not validated or not enforced', () => {
+    expect(
+      differencesAfter((relations) => {
+        named(locales(relations).constraints, 'col_7d5ycgx6_locales_document_fk').isPlain = false;
+      })[0],
+    ).toContain('(deferrable, not validated or not enforced), and the snapshot says a foreign key');
+  });
+
+  test.each([
+    ['does not delete with its document', { onDelete: 'a' }],
+    ['follows updates', { onUpdate: 'c' }],
+    ['matches in full', { match: 'f' }],
+    ['points to another table', { table: 'other' }],
+    ['points to another schema', { schema: 'published' }],
+    ['points to another column', { columns: ['_version'] }],
+  ])('a foreign key that %s', (_what, change) => {
+    expect(
+      differencesAfter((relations) => {
+        const key = named(locales(relations).constraints, 'col_7d5ycgx6_locales_document_fk');
+        if (key.references === null) throw new Error('Not a foreign key.');
+        key.references = { ...key.references, ...change };
+      }),
+    ).toHaveLength(1);
+  });
+
+  test('a primary key or a unique constraint on other columns, in another order, or of another kind', () => {
+    expect(
+      differencesAfter((relations) => {
+        named(main(relations).constraints, 'col_7d5ycgx6_pk').columns = ['_version'];
+        named(locales(relations).constraints, 'col_7d5ycgx6_locales_document_locale_key').columns =
+          ['_locale', '_document_id'];
+        named(locales(relations).constraints, 'col_7d5ycgx6_locales_pk').kind = 'u';
+      }),
+    ).toHaveLength(3);
+  });
+
+  test('a unique constraint that treats NULLs as equal', () => {
+    expect(
+      differencesAfter((relations) => {
+        named(
+          locales(relations).constraints,
+          'col_7d5ycgx6_locales_document_locale_key',
+        ).definition = 'UNIQUE NULLS NOT DISTINCT (_document_id, _locale)';
+      }),
+    ).toHaveLength(1);
+  });
+
+  test.each([
+    ['is not unique any more', { isUnique: false }],
+    ['covers other columns', { columns: ['slug'] }],
+    ['has its columns in another order', { columns: ['slug', '_locale'] }],
+    ['is partial, descending, over an expression, of another kind or invalid', { isPlain: false }],
+  ])('an index that %s', (_what, change) => {
+    const differences = differencesAfter((relations) => {
+      Object.assign(named(locales(relations).indexes, 'col_7d5ycgx6_fld_tifuuzpi_key'), change);
+    });
+    expect(differences).toHaveLength(1);
+    expect(differences[0]).toContain(
+      'and the snapshot says a unique index on (_locale, slug), plain',
+    );
+  });
+
+  test('a renamed column is one missing and one that should not be there', () => {
+    expect(
+      differencesAfter((relations) => {
+        named(main(relations).columns, 'status').name = 'state';
+      }),
+    ).toEqual([
+      'the column content.articles.status is missing',
+      'the column content.articles.state (text) is in the database and not in the snapshot',
+    ]);
+  });
+
+  test('a change in published is found as one in content is', () => {
+    expect(
+      compareCatalog(MODEL, [
+        ...articlesIn('content'),
+        ...articlesIn('published').map((relation) => ({ ...relation, indexes: [] })),
+      ]),
+    ).toEqual([
+      'the index col_7d5ycgx6_fld_tifuuzpi_key on published.articles__locales is missing (a unique index on (_locale, slug))',
+    ]);
+  });
+});
