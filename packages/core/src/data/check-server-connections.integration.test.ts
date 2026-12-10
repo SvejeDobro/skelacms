@@ -82,6 +82,8 @@ beforeAll(async () => {
     create sequence published.counter;
     create sequence content.counter;
     create function cms.internal() returns int language sql return 1;
+    create table cms.later (id int primary key, note text);
+    create sequence cms.later_seq;
     grant select, insert, update, delete on content.articles, published.articles to "${roles.admin}";
     grant select on published.articles to "${roles.delivery}"`);
   adminUrl = await installation.createLoginUser('server', [roles.admin]);
@@ -294,6 +296,76 @@ describe('ownership of the database, which no membership shows', () => {
   });
 });
 
+describe('the admin connection is refused when its user', () => {
+  test.each(
+    ['installation', 'migrations'].flatMap((table) =>
+      ['insert', 'update', 'delete', 'truncate', 'references', 'trigger', 'maintain'].map(
+        (privilege): [string, string] => [privilege, table],
+      ),
+    ),
+  )('has %s on cms.%s', async (privilege, table) => {
+    const problems = await problemsWith('admin', `grant ${privilege} on cms.${table} to $user`);
+
+    expect(problems).toEqual([
+      `it may do more than read in the schema cms (one of INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN, or a sequence): on cms.${table}.`,
+    ]);
+  });
+
+  test('may update one column of cms.migrations', async () => {
+    const problems = await problemsWith(
+      'admin',
+      'grant update (hash_after) on cms.migrations to $user',
+    );
+
+    expect(problems).toEqual([
+      'it may do more than read in the schema cms (one of INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN, or a sequence): on cms.migrations.',
+    ]);
+  });
+});
+
+describe('cms is closed to writing unless a table is listed, and none is', () => {
+  const MESSAGE =
+    'it may do more than read in the schema cms (one of INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN, or a sequence): on ';
+
+  test.each(['insert', 'update', 'delete', 'truncate'])(
+    'a table that a later migration adds to cms, with %s granted to the admin user, is refused',
+    async (privilege) => {
+      const problems = await problemsWith('admin', `grant ${privilege} on cms.later to $user`);
+
+      expect(problems).toEqual([`${MESSAGE}cms.later.`]);
+    },
+  );
+
+  test('so is one column of it, and a sequence beside it', async () => {
+    expect(await problemsWith('admin', 'grant update (note) on cms.later to $user')).toEqual([
+      `${MESSAGE}cms.later.`,
+    ]);
+    expect(await problemsWith('admin', 'grant usage on sequence cms.later_seq to $user')).toEqual([
+      `${MESSAGE}cms.later_seq.`,
+    ]);
+  });
+
+  test('reading it is allowed', async () => {
+    expect(await problemsWith('admin', 'grant select on cms.later to $user')).toEqual([]);
+  });
+
+  test('granted to the admin role itself, it makes every server connection unsafe', async () => {
+    await asOwner(`grant insert on cms.later to "${roles.admin}"`);
+    try {
+      const problems = await checkServerConnections({
+        adminConnectionString: adminUrl,
+        deliveryConnectionString: deliveryUrl,
+      });
+
+      expect(problems.map((problem) => problem.message.replace(/^.*?\): /, ''))).toEqual([
+        `${MESSAGE}cms.later.`,
+      ]);
+    } finally {
+      await asOwner(`revoke insert on cms.later from "${roles.admin}"`);
+    }
+  });
+});
+
 describe('the delivery connection is refused when its user', () => {
   test.each(['content', 'cms'])('may use the schema %s', async (schema) => {
     const problems = await problemsWith('delivery', `grant usage on schema ${schema} to $user`);
@@ -312,6 +384,7 @@ describe('the delivery connection is refused when its user', () => {
       'grant select (admin_role) on cms.installation to $user',
       'cms.installation',
     ],
+    ['the record of migrations', 'grant select on cms.migrations to $user', 'cms.migrations'],
     [
       'references on a table in content',
       'grant references on content.articles to $user',
@@ -376,7 +449,7 @@ describe('the delivery connection is refused when its user', () => {
     expect(all).toContain(`it is a member of ${roles.admin}`);
     expect(all).toContain('it may use the schema cms, content (USAGE)');
     expect(all).toContain(
-      'it has privileges outside the schema published: on cms.installation, content.articles',
+      'it has privileges outside the schema published: on cms.installation, cms.migrations, content.articles',
     );
     expect(all).toContain('on published.articles.');
   });

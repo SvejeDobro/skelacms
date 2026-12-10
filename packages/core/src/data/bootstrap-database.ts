@@ -12,6 +12,28 @@ export const OWNER_URL_VARIABLE = 'DATABASE_OWNER_URL';
 /** The three schemas of an installation (plan repository, ADR 0026 and 0032). */
 const SCHEMAS = ['content', 'published', 'cms'] as const;
 
+/**
+ * The tables the bootstrap creates in `cms`. Only the owner role writes
+ * them; the admin role reads them; the delivery role has nothing
+ * (plan repository, ADR 0046 and 0052).
+ */
+const OWN_TABLES = ['cms.installation', 'cms.migrations'] as const;
+
+/** Every privilege on a table but SELECT. MAINTAIN exists since PostgreSQL 17. */
+const CHANGES_A_TABLE = 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN';
+
+/** The columns of `cms.migrations`, as the catalog describes them, in order. */
+const MIGRATIONS_COLUMNS = [
+  'number integer not null',
+  'name text not null',
+  'sql_checksum text not null',
+  'snapshot_checksum text not null',
+  'hash_before text not null',
+  'hash_after text not null',
+  'applied_at timestamp with time zone not null',
+  'applied_by text not null',
+];
+
 export interface BootstrapInput {
   /** The connection string of the user that deploys. It owns the database and may create roles. */
   readonly connectionString: string;
@@ -122,10 +144,45 @@ async function differences(
       schema,
     );
   }
+  // The names of the tables are ours, from a fixed list. verify() has made
+  // sure that both exist: the privilege functions raise an error otherwise.
+  for (const table of OWN_TABLES) {
+    add(
+      `the table ${table} belongs to ${roles.owner}`,
+      `exists (select 1 from pg_class c join pg_roles r on r.oid = c.relowner where c.oid = '${table}'::regclass and r.rolname = $1)`,
+      roles.owner,
+    );
+    add(
+      `the role ${roles.admin} may read ${table} and not change it`,
+      `has_table_privilege($1, '${table}', 'SELECT') and not has_table_privilege($1, '${table}', '${CHANGES_A_TABLE}') and not has_any_column_privilege($1, '${table}', 'INSERT, UPDATE, REFERENCES')`,
+      roles.admin,
+    );
+    add(
+      `the role ${roles.delivery} has nothing on ${table}`,
+      `not has_table_privilege($1, '${table}', 'SELECT, ${CHANGES_A_TABLE}') and not has_any_column_privilege($1, '${table}', 'SELECT, INSERT, UPDATE, REFERENCES')`,
+      roles.delivery,
+    );
+  }
   add(
-    `the role ${roles.admin} may read cms.installation and not change it`,
-    "has_table_privilege($1, 'cms.installation', 'SELECT') and not has_table_privilege($1, 'cms.installation', 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN')",
-    roles.admin,
+    'the table cms.migrations has the columns the bootstrap gives it',
+    `(select array_agg(a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || case when a.attnotnull then ' not null' else '' end order by a.attnum)
+        from pg_attribute a where a.attrelid = 'cms.migrations'::regclass and a.attnum > 0 and not a.attisdropped) = $1::text[]`,
+    MIGRATIONS_COLUMNS,
+  );
+  // The runner relies on both: without the primary key one number could be
+  // recorded twice.
+  add(
+    'the table cms.migrations has its primary key on number',
+    `exists (select 1 from pg_constraint k
+       where k.conrelid = 'cms.migrations'::regclass and k.contype = 'p'
+         and k.conkey = array(select a.attnum from pg_attribute a
+                              where a.attrelid = k.conrelid and a.attname = 'number'))`,
+  );
+  add(
+    'the table cms.migrations has its check that number is greater than 0',
+    `exists (select 1 from pg_constraint k
+       where k.conrelid = 'cms.migrations'::regclass and k.contype = 'c' and k.convalidated
+         and pg_get_constraintdef(k.oid) = 'CHECK ((number > 0))')`,
   );
   add(
     'PUBLIC may neither connect to the database nor create temporary tables in it',
@@ -256,7 +313,20 @@ async function create(client: Client, database: string, roles: InstallationRoles
     "comment on table cms.installation is 'One row: the database roles of this installation. Written by the bootstrap only.'",
     `grant usage on schema content, published, cms to ${admin}`,
     `grant usage on schema published to ${delivery}`,
-    `grant select on cms.installation to ${admin}`,
+    // One row for each applied migration (ADR 0052). The checksums and the
+    // hashes are in the stored format of a hash; the runner writes them.
+    `create table cms.migrations (
+       number integer primary key check (number > 0),
+       name text not null,
+       sql_checksum text not null,
+       snapshot_checksum text not null,
+       hash_before text not null,
+       hash_after text not null,
+       applied_at timestamptz not null default now(),
+       applied_by text not null default session_user
+     )`,
+    'comment on table cms.migrations is \'One row for each applied migration. Written by "skelacms db migrate" only, as the owner role.\'',
+    `grant select on cms.installation, cms.migrations to ${admin}`,
     'alter default privileges revoke execute on functions from public',
   );
   for (const statement of statements) {
@@ -330,6 +400,16 @@ async function verify(
         { recorded: roles, asked },
       );
     }
+  }
+  const { hasMigrations } = await one<{ hasMigrations: boolean }>(
+    client,
+    `select to_regclass('cms.migrations') is not null as "hasMigrations"`,
+  );
+  if (!hasMigrations) {
+    throw conflict(
+      'This database has no table cms.migrations. It was set up by a version of this tool from before migrations, or the table was dropped. There is no upgrade from that state: set up a new database.',
+      { missing: 'cms.migrations' },
+    );
   }
   const wrong = await differences(client, database, roles);
   if (wrong.length > 0) {
@@ -415,9 +495,9 @@ async function bootstrap(client: Client, rolePrefix: string | undefined): Promis
 
 /**
  * Prepares an empty database for an installation: three roles that cannot
- * log in, the schemas `content`, `published` and `cms`, and
- * `cms.installation`, which records the role names
- * (plan repository, ADR 0046).
+ * log in, the schemas `content`, `published` and `cms`,
+ * `cms.installation`, which records the role names, and `cms.migrations`,
+ * empty, for the runner (plan repository, ADR 0046 and 0052).
  *
  * - Runs in one transaction: it does all of it or nothing.
  * - Needs no superuser: ownership of the database and `CREATEROLE`.
