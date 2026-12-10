@@ -143,10 +143,21 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 - **The CLI never imports a definition file.** It reads the definition's value from the source text, which the source check has shown to be literals only (ADR 0045), so `schema check` and `schema lock` run no code of the project. The server imports the same file, and the hash in the lockfile is what shows that both arrive at the same value. For that reason `defineCollection` must always return its argument unchanged, and a definition file may import it from `@skelacms/core` only. The source check enforces the module name; the test collections inside `core` import the package by its own name.
 - **The CLI itself runs from TypeScript source, inside this workspace only.** Node does not remove types from files under `node_modules`, so a published CLI will need a build step.
 
+## The database
+
+- **Three roles per installation, none of which can log in** (ADR 0046): `<prefix>_owner` owns the schemas and runs DDL, `<prefix>_admin` is the server, `<prefix>_delivery` is the delivery API. `skelacms db bootstrap` creates them with the schemas `content`, `published` and `cms`, and records the names in `cms.installation`. Nothing derives the names a second time.
+- **The connections have a variable each:** `DATABASE_OWNER_URL` for the bootstrap and migrations, `DATABASE_ADMIN_URL` for the server, `DATABASE_DELIVERY_URL` for the delivery API. **No production code reads `DATABASE_URL`:** it is the development superuser, for the test helpers only.
+- A connection string comes from the environment, never from the command line, where it would be in the shell history and the process list.
+- **No tool of ours creates a user that can log in or handles a database password.** SQL that we print for an operator has no password and no place for one.
+- Code that needs to own what it creates becomes the owner role first, with `SET LOCAL ROLE` inside its transaction. The user that deploys owns nothing.
+- A name that goes into DDL is quoted as an identifier, also when a pattern has already checked it.
+- A migration grants each table it creates. Nothing is granted by default, and `PUBLIC` has nothing: no `CONNECT`, no `TEMPORARY`, no `CREATE` in `public`, no `EXECUTE` on our functions.
+
 ## Tests
 
 - A unit test sits next to its source: `price.ts` and `price.test.ts`.
 - An integration test ends in `.integration.test.ts` and needs `DATABASE_URL`. It is read from the environment, or from `.env.local` when the variable is not set.
+- **An integration test that needs roles gets a database of its own** from `createTestInstallation` in `packages/core/src/data/testing`. It comes with a user that deploys (it owns the database and may create roles, and is no superuser) and makes login users for each role. Roles belong to the whole cluster, so each test file passes a name of its own, starting with `skelatest_`.
 - **Anything about transactions, row locking, schemas or migrations is tested on real PostgreSQL.** PGlite is for fast unit tests only and proves nothing about concurrency.
 - **A test that proves a security property connects as the role it is about, never as the development role.** The delivery role cannot read `content`; a storefront session sees only its own rows; the credentials role sees only its table. The development role `skelacms` is a superuser, and a superuser bypasses row-level security and every grant. A security test run as a superuser passes for the wrong reason. The test helpers open role-specific connections by default; a superuser connection is for setup and teardown only and has to be asked for by name.
 - A test name states behaviour in plain words: `'a rolled back transaction leaves nothing behind'`.
@@ -197,7 +208,9 @@ Everything a plugin adds carries the plugin's namespace.
 
 ## Errors
 
-- The core throws typed errors that extend one base class. Each has a stable `code`, a message for developers and optional structured `details`.
+- The core throws typed errors that extend one base class, `CmsError` (ADR 0048). Each has a stable `code`, a message for developers, optional structured `details` and, where it came from another error, the standard `cause`.
+- **A `cause` can carry a secret.** An error from a driver or a parser is passed on only as a copy made by `withoutSecrets`, which keeps its name, message, code and stack and nothing else. Where the original holds the secret in its message, as the URL parser's does, it is not passed on at all.
+- **A connection string is read by one function, `parseConnectionString`,** and by nothing else. What it returns has no password in it, and its `redacted` form is the only one that is ever printed.
 - **Error codes are public API.** They live in one catalogue in the core. A code is never renamed and never reused, and the catalogue follows the same SemVer rules as the plugin API. A new failure gets a new code; a code that is no longer thrown stays in the catalogue, marked as retired.
 - **The catalogue is frozen from the first tagged release.** Before that, a code may still be renamed, split or removed, and every such change is listed in the description of its pull request. After it, a code is only ever retired, never renamed or removed.
 - The core knows nothing about HTTP. Each API package has exactly one place that maps error codes to its responses.

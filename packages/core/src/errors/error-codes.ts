@@ -93,6 +93,23 @@ export const ERROR_CODES = {
   CONFIG_RETIREMENT_NOT_CONFIRMED: 'CONFIG_RETIREMENT_NOT_CONFIRMED',
   /** An id was given for retiring that cannot be retired: it is still defined, unknown or already retired. */
   CONFIG_INVALID_RETIREMENT: 'CONFIG_INVALID_RETIREMENT',
+
+  // --- The database: connections and the bootstrap ---
+
+  /** A connection string is not a `postgres://` URL with a user and a database. */
+  DB_INVALID_CONNECTION_STRING: 'DB_INVALID_CONNECTION_STRING',
+  /** The database could not be reached, or refused the user. */
+  DB_CONNECTION_FAILED: 'DB_CONNECTION_FAILED',
+  /** The PostgreSQL server is older than the minimum supported version. */
+  DB_UNSUPPORTED_SERVER_VERSION: 'DB_UNSUPPORTED_SERVER_VERSION',
+  /** A prefix for role names has characters that are not allowed, or is too long. */
+  DB_INVALID_ROLE_PREFIX: 'DB_INVALID_ROLE_PREFIX',
+  /** The connected user may not do what the bootstrap needs: it does not own the database, or may not create roles. */
+  DB_BOOTSTRAP_NOT_PERMITTED: 'DB_BOOTSTRAP_NOT_PERMITTED',
+  /** The database or the cluster already holds something the bootstrap would create, and it is not this installation's. */
+  DB_BOOTSTRAP_CONFLICT: 'DB_BOOTSTRAP_CONFLICT',
+  /** The bootstrap failed for a reason it did not foresee. Nothing was changed. */
+  DB_BOOTSTRAP_FAILED: 'DB_BOOTSTRAP_FAILED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
