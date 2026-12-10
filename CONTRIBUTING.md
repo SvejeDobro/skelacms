@@ -49,7 +49,7 @@ A workspace package exports its public API from `src/index.ts`. Anything not exp
 | Unit tests                 | Vitest                                                 | `pnpm test`                        |
 | Integration tests          | Vitest on real PostgreSQL                              | `pnpm test:integration`            |
 
-- Node 24.7.0 or newer, the release that added Argon2 to `node:crypto` (ADR 0034). PostgreSQL 18 or newer (ADR 0036). pnpm is pinned in `package.json`.
+- Node 24.7.0 or newer, the release that added Argon2 to `node:crypto` (ADR 0034). The minimum is enforced: pnpm refuses to install on an older Node, and CI checks the running version against `engines`. `.nvmrc` says `24`, which installs the newest 24.x. PostgreSQL 18 or newer (ADR 0036). pnpm is pinned in `package.json`.
 - TypeScript runs with `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`.
 - Only erasable TypeScript syntax: no enums, namespaces or parameter properties. Use union types and `as const` objects.
 - Relative imports are written with the `.ts` extension.

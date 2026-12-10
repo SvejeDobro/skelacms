@@ -2,7 +2,9 @@ packages:
   - packages/*
   - plugins/*
 
-# Fail on an unsupported Node version instead of warning.
+# Refuse to install on a Node version below "engines" in package.json.
+# Without this, pnpm only prints a warning. This is pnpm's own settings
+# file; the setting is not repeated in .npmrc.
 engineStrict: true
 
 # Do not install a version published less than three days ago.

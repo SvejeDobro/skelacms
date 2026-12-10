@@ -23,6 +23,8 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Check the Node version
+        run: node --version && node scripts/check-node-version.ts
       - run: pnpm install --frozen-lockfile
       - run: pnpm format:check
       - run: pnpm lint
@@ -56,5 +58,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Check the Node version
+        run: node --version && node scripts/check-node-version.ts
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:integration

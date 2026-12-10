@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "boundaries": "depcruise packages plugins",
     "licenses:check": "node scripts/check-licenses.ts",
+    "node:check": "node scripts/check-node-version.ts",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:watch": "vitest --project unit"
