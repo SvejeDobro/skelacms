@@ -133,21 +133,68 @@ describe('the bootstrap of an empty database', () => {
     );
   });
 
-  test('gives the three schemas and cms.installation to the owner role, not to the user that deploys', async () => {
+  test('gives the three schemas and the two tables in cms to the owner role, not to the user that deploys', async () => {
     const owners = await installation.asSuperuser(
       `select nspname as name, nspowner::regrole::text as owner from pg_namespace
        where nspname in ('content', 'published', 'cms')
        union all
        select 'cms.installation', relowner::regrole::text from pg_class where oid = 'cms.installation'::regclass
+       union all
+       select 'cms.migrations', relowner::regrole::text from pg_class where oid = 'cms.migrations'::regclass
        order by 1`,
     );
 
     expect(owners).toEqual(
-      ['cms', 'cms.installation', 'content', 'published'].map((name) => ({
+      ['cms', 'cms.installation', 'cms.migrations', 'content', 'published'].map((name) => ({
         name,
         owner: first.roles.owner,
       })),
     );
+  });
+
+  test('creates cms.migrations, empty, with a row shape for one applied migration', async () => {
+    const columns = await installation.asSuperuser(
+      `select column_name as name, data_type as type, is_nullable = 'NO' as required, column_default as "default"
+       from information_schema.columns where table_schema = 'cms' and table_name = 'migrations'
+       order by ordinal_position`,
+    );
+
+    expect(columns).toEqual([
+      { name: 'number', type: 'integer', required: true, default: null },
+      { name: 'name', type: 'text', required: true, default: null },
+      { name: 'sql_checksum', type: 'text', required: true, default: null },
+      { name: 'snapshot_checksum', type: 'text', required: true, default: null },
+      { name: 'hash_before', type: 'text', required: true, default: null },
+      { name: 'hash_after', type: 'text', required: true, default: null },
+      { name: 'applied_at', type: 'timestamp with time zone', required: true, default: 'now()' },
+      { name: 'applied_by', type: 'text', required: true, default: 'SESSION_USER' },
+    ]);
+    expect(await installation.asSuperuser('select * from cms.migrations')).toEqual([]);
+  });
+
+  test('a row written as the owner role records the user that logged in, not the role', async () => {
+    const deploy = await installation.connect(installation.deployUrl);
+    await deploy.query('begin');
+    await deploy.query(`set local role "${first.roles.owner}"`);
+    const written = await deploy.query<{ applied_by: string }>(
+      `insert into cms.migrations (number, name, sql_checksum, snapshot_checksum, hash_before, hash_after)
+         values (1, 'probe', 'a', 'b', 'c', 'd') returning applied_by`,
+    );
+    await deploy.query('rollback');
+
+    expect(written.rows).toEqual([{ applied_by: `${NAME}_deploy` }]);
+    expect(await installation.asSuperuser('select * from cms.migrations')).toEqual([]);
+  });
+
+  test('the user that deploys cannot write cms.migrations without becoming the owner role', async () => {
+    const deploy = await installation.connect(installation.deployUrl);
+
+    expect(
+      await refusalOf(
+        deploy,
+        "insert into cms.migrations (number, name, sql_checksum, snapshot_checksum, hash_before, hash_after) values (1, 'x', 'a', 'b', 'c', 'd')",
+      ),
+    ).toContain('permission denied');
   });
 
   test('the user that deploys owns nothing by accident: it has to become the owner role to act as it', async () => {
@@ -210,6 +257,25 @@ describe('what the admin role may do after the bootstrap', () => {
     await admin.query('rollback');
   });
 
+  test('it reads cms.migrations and cannot change it', async () => {
+    expect((await admin.query('select * from cms.migrations')).rows).toEqual([]);
+    const denied = 'permission denied for table migrations';
+    expect(
+      await refusalOf(
+        admin,
+        "insert into cms.migrations (number, name, sql_checksum, snapshot_checksum, hash_before, hash_after) values (1, 'x', 'a', 'b', 'c', 'd')",
+      ),
+    ).toContain(denied);
+    expect(await refusalOf(admin, "update cms.migrations set hash_after = 'x'")).toContain(denied);
+    expect(await refusalOf(admin, 'delete from cms.migrations')).toContain(denied);
+    expect(await refusalOf(admin, 'truncate cms.migrations')).toContain(denied);
+    await admin.query('begin');
+    expect(await refusalOf(admin, 'lock table cms.migrations in access exclusive mode')).toContain(
+      denied,
+    );
+    await admin.query('rollback');
+  });
+
   test.each(['content', 'published', 'cms', 'public'])(
     'it can create nothing in the schema %s',
     async (schema) => {
@@ -250,6 +316,12 @@ describe('what the delivery role may do after the bootstrap', () => {
     );
 
     expect(result.rows).toEqual([{ usage: false, create: false }]);
+  });
+
+  test('it cannot read cms.migrations', async () => {
+    expect(await refusalOf(delivery, 'select * from cms.migrations')).toContain(
+      'permission denied for schema cms',
+    );
   });
 
   test('it cannot read cms.installation', async () => {
@@ -452,6 +524,107 @@ describe('a second run', () => {
     },
   );
 
+  test.each(['trigger', 'references', 'maintain', 'insert', 'update', 'delete', 'truncate'])(
+    'is refused when the admin role was granted %s on cms.migrations',
+    async (privilege) => {
+      const grant = `begin; set local role "${first.roles.owner}"; grant ${privilege} on cms.migrations to "${first.roles.admin}"; commit`;
+      await installation.asDeployUser(grant);
+      try {
+        const error = await failureOf(
+          bootstrapDatabase({ connectionString: installation.deployUrl }),
+        );
+
+        expect(error.details).toEqual({
+          differences: [`the role ${first.roles.admin} may read cms.migrations and not change it`],
+        });
+      } finally {
+        await installation.asDeployUser(
+          grant.replace(`grant ${privilege}`, `revoke ${privilege}`).replace(' to "', ' from "'),
+        );
+      }
+    },
+  );
+
+  test('is refused when the admin role was granted one column of cms.migrations to update', async () => {
+    const grant = `begin; set local role "${first.roles.owner}"; grant update (hash_after) on cms.migrations to "${first.roles.admin}"; commit`;
+    await installation.asDeployUser(grant);
+    try {
+      const error = await failureOf(
+        bootstrapDatabase({ connectionString: installation.deployUrl }),
+      );
+
+      expect(error.details).toEqual({
+        differences: [`the role ${first.roles.admin} may read cms.migrations and not change it`],
+      });
+    } finally {
+      await installation.asDeployUser(
+        grant.replace('grant update', 'revoke update').replace(' to "', ' from "'),
+      );
+    }
+  });
+
+  test.each(['cms.migrations', 'cms.installation'])(
+    'is refused when the delivery role was granted select on %s, also without USAGE on the schema',
+    async (table) => {
+      const grant = `begin; set local role "${first.roles.owner}"; grant select on ${table} to "${first.roles.delivery}"; commit`;
+      await installation.asDeployUser(grant);
+      try {
+        const error = await failureOf(
+          bootstrapDatabase({ connectionString: installation.deployUrl }),
+        );
+
+        expect(error.details).toEqual({
+          differences: [`the role ${first.roles.delivery} has nothing on ${table}`],
+        });
+      } finally {
+        await installation.asDeployUser(
+          grant.replace('grant select', 'revoke select').replace(' to "', ' from "'),
+        );
+      }
+    },
+  );
+
+  test('is refused when a column of cms.migrations was changed', async () => {
+    const asOwner = (sql: string): Promise<unknown> =>
+      installation.asDeployUser(`begin; set local role "${first.roles.owner}"; ${sql}; commit`);
+    await asOwner('alter table cms.migrations alter column snapshot_checksum drop not null');
+    try {
+      const error = await failureOf(
+        bootstrapDatabase({ connectionString: installation.deployUrl }),
+      );
+
+      expect(error.details).toEqual({
+        differences: ['the table cms.migrations has the columns the bootstrap gives it'],
+      });
+    } finally {
+      await asOwner('alter table cms.migrations alter column snapshot_checksum set not null');
+    }
+  });
+
+  test('is refused when cms.migrations belongs to another role', async () => {
+    await installation.asSuperuser(`alter table cms.migrations owner to "${first.roles.admin}"`);
+    try {
+      const error = await failureOf(
+        bootstrapDatabase({ connectionString: installation.deployUrl }),
+      );
+
+      expect(error.details).toMatchObject({
+        differences: expect.arrayContaining([
+          `the table cms.migrations belongs to ${first.roles.owner}`,
+        ]) as unknown,
+      });
+    } finally {
+      await installation.asSuperuser(`alter table cms.migrations owner to "${first.roles.owner}"`);
+      // Changing the owner rewrites the privileges on the table, so the grant
+      // of the bootstrap is made again.
+      await installation.asSuperuser(
+        `revoke all on cms.migrations from "${first.roles.admin}"; grant select on cms.migrations to "${first.roles.admin}"`,
+      );
+    }
+    const again = await bootstrapDatabase({ connectionString: installation.deployUrl });
+    expect(again.alreadyDone).toBe(true);
+  });
+
   test('by a user that may not act as the owner role is refused', async () => {
     const error = await failureOf(
       bootstrapDatabase({ connectionString: installation.urlOf(`${NAME}_server`) }),
@@ -492,6 +665,22 @@ describe('a database the bootstrap refuses, changing nothing', () => {
     expect(result.database).toBe(DASHED);
     expect(result.roles.delivery).toBe('skelatest_boot_shop_delivery');
     expect(await schemasOf(DASHED)).toEqual(['cms', 'content', 'published']);
+  });
+
+  test('it was set up before migrations existed: it has no cms.migrations', async () => {
+    // After the test above. Nothing below uses this database again.
+    const url = installation.urlOf(`${NAME}_deploy`, DASHED);
+    const client = await installation.connect(url);
+    await client.query('begin');
+    await client.query('set local role "skelatest_boot_shop_owner"');
+    await client.query('drop table cms.migrations');
+    await client.query('commit');
+
+    const error = await failureOf(bootstrapDatabase({ connectionString: url }));
+
+    expect(error.code).toBe('DB_BOOTSTRAP_CONFLICT');
+    expect(error.details).toEqual({ missing: 'cms.migrations' });
+    expect(error.message).toContain('set up a new database');
   });
 
   test('it has a schema of someone else, so something else lives in it', async () => {

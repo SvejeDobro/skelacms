@@ -26,6 +26,12 @@ export interface ConnectionProblem {
 
 const OWN_SCHEMAS = ['content', 'published', 'cms'];
 const CLOSED_TO_DELIVERY = ['content', 'cms'];
+/**
+ * What the bootstrap creates in `cms`: the role names, which the grants of
+ * the next migration are made from, and the record of applied migrations
+ * (ADR 0046, 0052). The server reads both and changes neither.
+ */
+const WRITTEN_BY_THE_OWNER_ONLY = ['installation', 'migrations'];
 
 const ATTRIBUTES = [
   ['isSuperuser', 'SUPERUSER'],
@@ -241,6 +247,24 @@ async function deliveryProblems(client: Client): Promise<string[]> {
   return problems;
 }
 
+/** What the admin connection must hold to in addition: it reads the bootstrap's tables and that is all. */
+async function adminProblems(client: Client): Promise<string[]> {
+  const changeable = await names(
+    client,
+    `select 'cms.' || c.relname as name from pg_class c
+     where c.relnamespace = (select oid from pg_namespace where nspname = 'cms') and c.relname = any($1)
+       and (has_table_privilege(c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN')
+            or has_any_column_privilege(c.oid, 'INSERT, UPDATE, REFERENCES'))
+     order by 1`,
+    [WRITTEN_BY_THE_OWNER_ONLY],
+  );
+  return changeable.length > 0
+    ? [
+        `it may do more than read what only the owner role writes (one of INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN): on ${listed(changeable)}`,
+      ]
+    : [];
+}
+
 async function readInstallation(
   client: Client,
   address: DatabaseAddress,
@@ -288,6 +312,9 @@ async function readInstallation(
  *   temporary tables,
  * - may run no SECURITY DEFINER function in the three schemas.
  *
+ * The admin connection, in addition, may only read `cms.installation` and
+ * `cms.migrations` (ADR 0052).
+ *
  * The delivery connection, in addition, has nothing at all in `content`
  * and `cms`, and nothing but reading in `published`.
  *
@@ -325,7 +352,10 @@ export async function checkServerConnections(
   try {
     await checkServerVersion(admin);
     const roles = await readInstallation(admin, adminAddress);
-    add('admin', ADMIN_URL_VARIABLE, adminAddress, await commonProblems(admin, roles.admin));
+    add('admin', ADMIN_URL_VARIABLE, adminAddress, [
+      ...(await commonProblems(admin, roles.admin)),
+      ...(await adminProblems(admin)),
+    ]);
 
     const delivery = await deliveryAddress.connect();
     try {

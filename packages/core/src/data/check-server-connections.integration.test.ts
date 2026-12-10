@@ -294,6 +294,33 @@ describe('ownership of the database, which no membership shows', () => {
   });
 });
 
+describe('the admin connection is refused when its user', () => {
+  test.each(
+    ['installation', 'migrations'].flatMap((table) =>
+      ['insert', 'update', 'delete', 'truncate', 'references', 'trigger', 'maintain'].map(
+        (privilege): [string, string] => [privilege, table],
+      ),
+    ),
+  )('has %s on cms.%s, which only the owner role writes', async (privilege, table) => {
+    const problems = await problemsWith('admin', `grant ${privilege} on cms.${table} to $user`);
+
+    expect(problems).toEqual([
+      `it may do more than read what only the owner role writes (one of INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN): on cms.${table}.`,
+    ]);
+  });
+
+  test('may update one column of cms.migrations', async () => {
+    const problems = await problemsWith(
+      'admin',
+      'grant update (hash_after) on cms.migrations to $user',
+    );
+
+    expect(problems).toEqual([
+      'it may do more than read what only the owner role writes (one of INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN): on cms.migrations.',
+    ]);
+  });
+});
+
 describe('the delivery connection is refused when its user', () => {
   test.each(['content', 'cms'])('may use the schema %s', async (schema) => {
     const problems = await problemsWith('delivery', `grant usage on schema ${schema} to $user`);
@@ -312,6 +339,7 @@ describe('the delivery connection is refused when its user', () => {
       'grant select (admin_role) on cms.installation to $user',
       'cms.installation',
     ],
+    ['the record of migrations', 'grant select on cms.migrations to $user', 'cms.migrations'],
     [
       'references on a table in content',
       'grant references on content.articles to $user',
@@ -376,7 +404,7 @@ describe('the delivery connection is refused when its user', () => {
     expect(all).toContain(`it is a member of ${roles.admin}`);
     expect(all).toContain('it may use the schema cms, content (USAGE)');
     expect(all).toContain(
-      'it has privileges outside the schema published: on cms.installation, content.articles',
+      'it has privileges outside the schema published: on cms.installation, cms.migrations, content.articles',
     );
     expect(all).toContain('on published.articles.');
   });
