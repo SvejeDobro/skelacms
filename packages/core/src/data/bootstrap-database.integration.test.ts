@@ -530,8 +530,8 @@ describe('a database the bootstrap refuses, changing nothing', () => {
       expect(error.details).toEqual({
         found: [
           'the function public.total',
+          // Not its index, invoices_pkey: an index belongs to its table.
           'the relation public.invoices',
-          'the relation public.invoices_pkey',
           'the type public.mood',
         ],
       });
