@@ -8,8 +8,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # The same rule as minimumReleaseAge for npm packages: nothing younger
-    # than three days. A compromised release is usually found and pulled
-    # within that time.
+    # Nothing younger than seven days. Longer than the three days for npm
+    # packages (minimumReleaseAge), because an action runs with the widest
+    # privileges we have. The reason is in CONTRIBUTING.md.
     cooldown:
-      default-days: 3
+      default-days: 7

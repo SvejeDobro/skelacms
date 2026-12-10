@@ -105,7 +105,8 @@ The Node ecosystem is a regular target of attacks through packages. These rules 
 Workflows run other people's code with a token of this repository, and this repository is public: anyone can open a pull request from a fork.
 
 - **An action is pinned to a full commit SHA,** with the version in a comment: `uses: actions/checkout@<sha> # v4.4.0`. A tag can be moved to other code; a commit cannot.
-- **Dependabot proposes updates of actions, and of nothing else,** once a week and never to a release younger than three days (`.github/dependabot.yml`). npm dependencies stay out of Dependabot.
+- **Dependabot proposes updates of actions, and of nothing else,** once a week and never to a release younger than seven days (`.github/dependabot.yml`). npm dependencies stay out of Dependabot.
+- **Seven days for actions, three for npm packages (`minimumReleaseAge`), on purpose.** An action in CI runs with the widest privileges we have, and one day it will hold the token that publishes our packages. Compromised actions have so far been found within a few days, and every Dependabot pull request is reviewed anyway, so the longer wait costs nothing. It is also what zizmor asks for by default, so its configuration needs no exception.
 - **Every workflow starts with `permissions: {}`** and each job asks for what it needs, which for most is `contents: read`.
 - **No `pull_request_target`,** and no `${{ github.event.* }}` or other text from a pull request inside a `run:` step. Checkouts use `persist-credentials: false`.
 - **zizmor audits the workflows** on every pull request and on `main`, and fails on a finding. A finding is fixed, not silenced; if one must be ignored, the ignore is on the line, with the reason.
