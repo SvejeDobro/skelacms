@@ -230,6 +230,29 @@ describe.each(KINDS)('the %s connection is refused when its user', (kind) => {
     expect(problems.join('\n')).toContain(`it owns published.owned_by_${kind}`);
   });
 
+  test('may run a SECURITY DEFINER function that the owner created and granted', async () => {
+    const problems = await problemsWith(
+      kind,
+      `create function published.as_owner_${kind}() returns int language sql security definer
+         set search_path = pg_catalog return 1;
+       grant execute on function published.as_owner_${kind}() to $user`,
+    );
+
+    expect(problems).toEqual([
+      `it may run a SECURITY DEFINER function, which acts with the privileges of its owner: published.as_owner_${kind}().`,
+    ]);
+  });
+
+  test('may run an ordinary function in published, which acts with its own privileges: no problem', async () => {
+    const problems = await problemsWith(
+      kind,
+      `create function published.plain_${kind}() returns int language sql return 1;
+       grant execute on function published.plain_${kind}() to $user`,
+    );
+
+    expect(problems).toEqual([]);
+  });
+
   test('acts as another role from the first statement, through a "role" setting', async () => {
     const problems = await problemsWith(
       kind,
@@ -368,7 +391,7 @@ describe('the delivery connection is refused when its user', () => {
     });
 
     expect(problems.map((problem) => problem.message).join('\n')).toContain(
-      'it is connected to another database than DATABASE_ADMIN_URL',
+      'it is connected to another database, or to another server, than DATABASE_ADMIN_URL',
     );
   });
 });

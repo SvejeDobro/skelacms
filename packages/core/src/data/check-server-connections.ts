@@ -156,6 +156,24 @@ async function commonProblems(client: Client, ownRole: string): Promise<string[]
   if (creatable.length > 0) {
     problems.push(`it may create objects in the schema ${listed(creatable)} (CREATE)`);
   }
+
+  // A SECURITY DEFINER function runs with the privileges of its owner, so
+  // through one the delivery user could write anywhere and the server could
+  // reach DDL, and no other rule here would see it. Such functions are for
+  // the storefront role only, from fixed templates (ADR 0034).
+  const definerFunctions = await names(
+    client,
+    `select n.nspname || '.' || p.proname || '()' as name
+     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = any($1) and p.prosecdef and has_function_privilege(p.oid, 'EXECUTE')
+     order by 1`,
+    [OWN_SCHEMAS],
+  );
+  if (definerFunctions.length > 0) {
+    problems.push(
+      `it may run a SECURITY DEFINER function, which acts with the privileges of its owner: ${listed(definerFunctions)}`,
+    );
+  }
   return problems;
 }
 
@@ -267,7 +285,8 @@ async function readInstallation(
  * - are a member of their own role with inheritance, and of no other role
  *   in any way, which also excludes every predefined role,
  * - may create nothing: not in the database, not in the three schemas, no
- *   temporary tables.
+ *   temporary tables,
+ * - may run no SECURITY DEFINER function in the three schemas.
  *
  * The delivery connection, in addition, has nothing at all in `content`
  * and `cms`, and nothing but reading in `published`.
@@ -310,13 +329,21 @@ export async function checkServerConnections(
 
     const delivery = await deliveryAddress.connect();
     try {
-      const { same } = (
-        await delivery.query<{ same: boolean }>('select current_database() = $1 as same', [
-          adminAddress.database,
-        ])
-      ).rows[0] ?? { same: false };
+      // The same database of the same server. A name is not enough: a staging
+      // server restored from a copy of production has the same database and
+      // role names. The start time of the server together with the OID of the
+      // database tells them apart, and everyone may read both.
+      const IDENTITY = `select d.oid::text || ' ' || pg_postmaster_start_time()::text as identity
+                        from pg_database d where d.datname = current_database()`;
+      const here = (await admin.query<{ identity: string }>(IDENTITY)).rows[0]?.identity;
+      const there = (await delivery.query<{ identity: string }>(IDENTITY)).rows[0]?.identity;
+      const same = here !== undefined && here === there;
       add('delivery', DELIVERY_URL_VARIABLE, deliveryAddress, [
-        ...(same ? [] : [`it is connected to another database than ${ADMIN_URL_VARIABLE}`]),
+        ...(same
+          ? []
+          : [
+              `it is connected to another database, or to another server, than ${ADMIN_URL_VARIABLE}`,
+            ]),
         ...(await commonProblems(delivery, roles.delivery)),
         ...(await deliveryProblems(delivery)),
       ]);
