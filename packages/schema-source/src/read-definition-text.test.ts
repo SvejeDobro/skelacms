@@ -49,12 +49,12 @@ describe('the value read from the text is the value an import would give', () =>
 
   test('numbers, in every way they can be written', () => {
     const literal =
-      '[0, 1.5, -2, .5, 5., 1e3, 1E-7, 1e21, 0x10, 0XfF, 0o17, 0b101, 1_000_000, -0x10, 0.1, 9007199254740993, -0]';
+      '[0, 1.5, -2, .5, 5., 1e3, 1E-7, 1e21, 0x10, 0XfF, 0o17, 0b101, 1_000_000, -0x10, 0.1, 9007199254740991, -9007199254740991, 1.7976931348623157e308, 0.30000000000000004, -0]';
 
-    // 9007199254740993 cannot be stored exactly. Both readings round it to ...992.
+    // The largest whole numbers that are stored exactly are in the list. One more is refused, below.
     expect(read(`{ n: ${literal} }`)).toEqual({
       // prettier-ignore
-      n: [0, 1.5, -2, .5, 5., 1e3, 1E-7, 1e21, 0x10, 0XfF, 0o17, 0b101, 1_000_000, -0x10, 0.1, 9007199254740992, -0],
+      n: [0, 1.5, -2, .5, 5., 1e3, 1E-7, 1e21, 0x10, 0XfF, 0o17, 0b101, 1_000_000, -0x10, 0.1, 9007199254740991, -9007199254740991, 1.7976931348623157e308, 0.30000000000000004, -0],
     });
     // toEqual does not tell 0 from -0. The serialization writes both as 0, but the reading keeps the sign.
     expect(Object.is((read('{ n: [-0] }') as { n: number[] }).n[0], -0)).toBe(true);
@@ -147,6 +147,110 @@ describe('a file that fails the source check has no value', () => {
 
     expect(issues.length).toBeGreaterThan(0);
     expect(issues[0]?.position?.file).toBe('notes/collection.ts');
+    expect(definition).toBeUndefined();
+  });
+});
+
+describe('what an import would not give is not read either', () => {
+  const file = (first: string, object: string): string =>
+    `${first}\nexport const notes = defineCollection(${object});\n`;
+
+  test.each([
+    ['one past the largest safe integer', '9007199254740992'],
+    ['a number JavaScript would round to its neighbour', '9007199254740993'],
+    ['the same with separators', '9_007_199_254_740_993'],
+    ['a negative one', '-9007199254740993'],
+    ['in hexadecimal', '0x20000000000001'],
+  ])('a whole number that cannot be stored exactly is refused: %s', (_name, number) => {
+    const { issues, definition } = readDefinitionText(
+      file(IMPORT, `{ maxLength: ${number} }`),
+      'notes/collection.ts',
+    );
+
+    expect(issues.map((issue) => `${issue.path}: ${issue.code}`)).toEqual([
+      'maxLength: CONFIG_SOURCE_NOT_A_LITERAL',
+    ]);
+    expect(issues[0]?.message).toContain('cannot be stored exactly');
+    expect(issues[0]?.message).toContain('9007199254740991');
+    expect(definition).toBeUndefined();
+  });
+
+  test('with a decimal point or an exponent, rounding is expected and the number is read', () => {
+    // 9007199254740993.0 is stored as its neighbour ...992, here and in an import.
+    expect(read('{ n: [9007199254740993.0, 1e21, 0.1, 1.5e300] }')).toEqual({
+      n: [9007199254740992, 1e21, 0.1, 1.5e300],
+    });
+  });
+
+  test('a second import of defineCollection is refused: importing the file would be a syntax error', () => {
+    const { issues, definition } = readDefinitionText(
+      file(`${IMPORT}\n${IMPORT}`, "{ name: 'notes' }"),
+      'notes/collection.ts',
+    );
+
+    expect(
+      issues.map(
+        (issue) => `${issue.code} @${issue.position?.line ?? 0}:${issue.position?.column ?? 0}`,
+      ),
+    ).toEqual(['CONFIG_SOURCE_UNEXPECTED_STATEMENT @2:1']);
+    expect(issues[0]?.message).toContain('exactly one import');
+    expect(definition).toBeUndefined();
+  });
+
+  test('a file without the import is refused: importing it would not know defineCollection', () => {
+    const { issues, definition } = readDefinitionText(
+      "export const notes = defineCollection({ name: 'notes' });\n",
+      'notes/collection.ts',
+    );
+
+    expect(issues.map((issue) => issue.code)).toEqual(['CONFIG_SOURCE_NOT_A_DEFINITION']);
+    expect(issues[0]?.message).toContain("import { defineCollection } from '@skelacms/core'");
+    expect(definition).toBeUndefined();
+  });
+});
+
+describe('issues name the collection', () => {
+  test.each([
+    ['a name', "{ name: 'notes', drafts: isDraft() }"],
+    ['a string', "{ 'name': 'notes', drafts: isDraft() }"],
+    ['a string in double quotes', '{ "name": "notes", drafts: isDraft() }'],
+  ])('when the key "name" is written as %s', (_name, object) => {
+    const { issues } = readDefinitionText(
+      `${IMPORT}\nexport const notes = defineCollection(${object});\n`,
+      'notes/collection.ts',
+    );
+
+    expect(issues.map((issue) => issue.collection)).toEqual(['notes']);
+  });
+
+  test('and the file when the collection has no name', () => {
+    const { issues } = readDefinitionText(
+      `${IMPORT}\nexport const notes = defineCollection({ drafts: isDraft() });\n`,
+      'notes/collection.ts',
+    );
+
+    expect(issues.map((issue) => issue.collection)).toEqual(['(notes/collection.ts)']);
+  });
+});
+
+describe('the check and the reading are one traversal', () => {
+  test('one bad value anywhere leaves no value at all, not a value with a hole', () => {
+    const { issues, definition } = readDefinitionText(
+      `${IMPORT}\nexport const notes = defineCollection({ name: 'notes', fields: { title: { maxLength: limit() } }, list: [1, ...more] });\n`,
+      'notes/collection.ts',
+    );
+
+    expect(issues.map((issue) => issue.path)).toEqual(['fields.title.maxLength', 'list[1]']);
+    expect(definition).toBeUndefined();
+  });
+
+  test('a key written twice is reported and gives no value', () => {
+    const { issues, definition } = readDefinitionText(
+      `${IMPORT}\nexport const notes = defineCollection({ name: 'a', name: 'b' });\n`,
+      'notes/collection.ts',
+    );
+
+    expect(issues.map((issue) => issue.code)).toEqual(['CONFIG_SOURCE_DUPLICATE_KEY']);
     expect(definition).toBeUndefined();
   });
 });
