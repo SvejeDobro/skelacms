@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import { articles } from '../testing/articles-collection.ts';
+import { articles } from '../testing/collections/articles/collection.ts';
 import { defineCollection, type CollectionDefinition } from './collection-definition.ts';
 
 const labels = { singular: { en: 'Note' }, plural: { en: 'Notes' } };

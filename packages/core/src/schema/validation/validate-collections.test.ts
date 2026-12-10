@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { articles } from '../../testing/articles-collection.ts';
+import { articles } from '../../testing/collections/articles/collection.ts';
 import type { CollectionDefinition } from '../collection-definition.ts';
 import type { FieldDefinition, FieldDefinitions } from '../field-definition.ts';
 import {

@@ -85,6 +85,8 @@ export const ERROR_CODES = {
   CONFIG_LOCKFILE_UNSUPPORTED_VERSION: 'CONFIG_LOCKFILE_UNSUPPORTED_VERSION',
   /** The schema lockfile is missing, or is not what the definitions produce now. */
   CONFIG_LOCKFILE_OUT_OF_DATE: 'CONFIG_LOCKFILE_OUT_OF_DATE',
+  /** The schema lockfile is up to date except that it has Windows line endings. */
+  CONFIG_LOCKFILE_LINE_ENDINGS: 'CONFIG_LOCKFILE_LINE_ENDINGS',
   /** A definition uses an id that the lockfile records for something else, retired or not. */
   CONFIG_ID_REUSED: 'CONFIG_ID_REUSED',
   /** A field or collection in the lockfile is gone from the definitions, and retiring it was not confirmed. */

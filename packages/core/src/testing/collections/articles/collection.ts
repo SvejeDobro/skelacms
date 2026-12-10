@@ -1,4 +1,4 @@
-import { defineCollection } from '../schema/collection-definition.ts';
+import { defineCollection } from '../../../schema/collection-definition.ts';
 
 /**
  * The collection the vertical prototype is built around

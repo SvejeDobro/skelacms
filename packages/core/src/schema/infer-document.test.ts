@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, test } from 'vitest';
 
-import type { articles } from '../testing/articles-collection.ts';
+import type { articles } from '../testing/collections/articles/collection.ts';
 import type { CollectionDefinition } from './collection-definition.ts';
 import type { InferDocument } from './infer-document.ts';
 

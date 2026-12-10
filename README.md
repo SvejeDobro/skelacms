@@ -28,6 +28,7 @@ pnpm test:integration         # runs against real PostgreSQL
 | ------------------------ | ----------------------------------------------- |
 | `packages/core`          | Schema, data layer, hooks, access control, jobs |
 | `packages/schema-source` | Source check of collection definition files     |
+| `packages/cli`           | The `skelacms` command line tool                |
 | `packages/api-rest`      | REST API                                        |
 | `packages/api-graphql`   | GraphQL API                                     |
 | `packages/sdk`           | Typed client for frontends                      |

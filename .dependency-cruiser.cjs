@@ -70,6 +70,20 @@ module.exports = {
       to: { dependencyTypes: ['core'], path: '^(node:)?(fs|fs/promises)$' },
     },
     {
+      name: 'cli-depends-only-on-core-and-schema-source',
+      comment: 'ADR 0044: the CLI sits on the core and the source check and on nothing else.',
+      severity: 'error',
+      from: { path: '^packages/cli/' },
+      to: { path: '^(packages/(?!(cli|core|schema-source)/)|plugins/)' },
+    },
+    {
+      name: 'nothing-depends-on-the-cli',
+      comment: 'ADR 0044: the CLI is an entry point. No package and no plugin imports it.',
+      severity: 'error',
+      from: { path: '^(packages/(?!cli/)|plugins/)' },
+      to: { path: '^packages/cli/' },
+    },
+    {
       name: 'sdk-has-no-server-code',
       comment: 'The SDK runs in browsers. It may import types from the core and nothing else.',
       severity: 'error',

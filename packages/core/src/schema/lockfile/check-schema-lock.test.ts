@@ -50,7 +50,23 @@ describe('checkSchemaLock', () => {
       OUT_OF_DATE,
     );
     expect(check([notes], text.trimEnd())).toEqual(OUT_OF_DATE);
-    expect(check([notes], text.replaceAll('\n', '\r\n'))).toEqual(OUT_OF_DATE);
+  });
+
+  test('a lockfile that differs only by Windows line endings says so, with the line that fixes it', () => {
+    const issues = checkSchemaLock({
+      lockfileText: lock([notes]).replaceAll('\n', '\r\n'),
+      collections: [notes],
+      locales: LOCALES,
+    });
+
+    expect(issues.map((issue) => issue.code)).toEqual(['CONFIG_LOCKFILE_LINE_ENDINGS']);
+    expect(issues[0]?.message).toContain('schema.lock.json text eol=lf');
+  });
+
+  test('Windows line endings on a lockfile that is also stale are just out of date', () => {
+    const stale = lock([notesWithoutBody]).replaceAll('\n', '\r\n');
+
+    expect(check([notes], stale)).toEqual(OUT_OF_DATE);
   });
 
   test('a deleted field is listed, and the check retires nothing', () => {

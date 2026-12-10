@@ -1,0 +1,27 @@
+{
+  "lockfileVersion": 1,
+  "collections": {
+    "col_7d5ycgx6": {
+      "name": "articles",
+      "hash": "v1:sha256:bd558b713ec51753f33b8e80a1ea8068dec986404a167263c8b93ef9874a68b8",
+      "fields": {
+        "fld_5jgkfims": {
+          "name": "status"
+        },
+        "fld_njp57ye3": {
+          "name": "body"
+        },
+        "fld_r5fm3mt5": {
+          "name": "title"
+        },
+        "fld_tifuuzpi": {
+          "name": "slug"
+        },
+        "fld_y93kweyg": {
+          "name": "publishedOn"
+        }
+      },
+      "retiredFields": {}
+    }
+  }
+}
