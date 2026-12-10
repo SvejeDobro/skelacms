@@ -113,14 +113,14 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 - A library with a narrow job (mail, image processing, a job queue) sits behind our own interface. Only its adapter imports it, and a rule in `.dependency-cruiser.cjs` says so. The rule is added in the pull request that adds the library.
 - Foundation libraries are confined to the layer that owns them:
 
-  | Library                  | May be imported in                                   |
-  | ------------------------ | ---------------------------------------------------- |
-  | `pg`, Kysely             | `packages/core/src/data`                             |
-  | Fastify                  | the API packages and the server                      |
-  | graphql-js, GraphQL Yoga | `packages/api-graphql`                               |
-  | React                    | `packages/admin`                                     |
-  | TypeBox, Ajv             | the validation layer of `core`, and the API packages |
-  | ts-morph                 | `packages/schema-source`                             |
+  | Library                                    | May be imported in                                   |
+  | ------------------------------------------ | ---------------------------------------------------- |
+  | `pg`, Kysely                               | `packages/core/src/data`                             |
+  | Fastify                                    | the API packages and the server                      |
+  | graphql-js, GraphQL Yoga                   | `packages/api-graphql`                               |
+  | React                                      | `packages/admin`                                     |
+  | TypeBox, Ajv                               | the validation layer of `core`, and the API packages |
+  | the TypeScript compiler API (`typescript`) | `packages/schema-source`                             |
 
 - Types of foundation libraries never appear in a package's public API. A plugin sees our types only. The one exception is React in the admin plugin API.
 - Adding a foundation library, or widening where one may be imported, needs an ADR.

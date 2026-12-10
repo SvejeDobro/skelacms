@@ -51,12 +51,12 @@ module.exports = {
       to: { path: '^packages/schema-source/' },
     },
     {
-      name: 'ts-morph-only-in-schema-source',
+      name: 'typescript-compiler-only-in-schema-source',
       comment:
-        'ADR 0039 and 0041: ts-morph stays behind the interface of the source-check package.',
+        'ADR 0039 and 0041: the TypeScript compiler API stays behind the interface of the source-check package.',
       severity: 'error',
       from: { pathNot: '^packages/schema-source/src/' },
-      to: { path: 'node_modules/(ts-morph|@ts-morph/common|typescript)/' },
+      to: { path: 'node_modules/typescript/' },
     },
     {
       name: 'source-check-reads-files-in-one-place',

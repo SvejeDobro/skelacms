@@ -1,5 +1,5 @@
 import { type ConfigIssue, ERROR_CODES, type ErrorCode } from '@skelacms/core';
-import { ts } from 'ts-morph';
+import ts from 'typescript';
 
 // The source check of the config validator (plan repository, ADR 0041).
 //
@@ -7,9 +7,10 @@ import { ts } from 'ts-morph';
 // schema builder can edit the file. Once a file is imported, a computed value
 // and a literal look the same, so this rule is checked on the source text.
 //
-// The parser is the TypeScript compiler that ts-morph ships, so the check and
-// the schema builder always read a file the same way. Nothing of it appears
-// in this package's public API: the functions take text and return issues.
+// The parser is the TypeScript compiler itself, at the version the workspace
+// pins, so the check reads a definition exactly as the type checker that
+// compiles it does. Nothing of the compiler appears in this package's public
+// API: the functions take text and return issues.
 
 const DEFINE = 'defineCollection';
 
