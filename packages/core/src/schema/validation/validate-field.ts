@@ -167,6 +167,11 @@ function checkDefaults(field: FieldDefinition, path: string, report: Report): vo
 /**
  * The length of a text, in Unicode code points. JSON Schema and PostgreSQL
  * count the same way, so a limit means the same thing in every layer.
+ *
+ * `text.length` would count UTF-16 code units, which is 2 for a character
+ * outside the Basic Multilingual Plane. A code point is still not what a
+ * reader calls a character: a flag emoji is two code points, and a letter
+ * with a combining accent can be two as well.
  */
 function countCharacters(text: string): number {
   return Array.from(text).length;
@@ -182,21 +187,21 @@ function checkText(field: TextField, path: string, report: Report): void {
   if (minLength !== undefined && !isLength(minLength)) {
     report(
       `${path}.minLength`,
-      ERROR_CODES.CONFIG_INVALID_RANGE,
+      ERROR_CODES.CONFIG_INVALID_LIMIT,
       `A length is a whole number, 0 or more. Got ${minLength}.`,
     );
   }
   if (maxLength !== undefined && !isLength(maxLength)) {
     report(
       `${path}.maxLength`,
-      ERROR_CODES.CONFIG_INVALID_RANGE,
+      ERROR_CODES.CONFIG_INVALID_LIMIT,
       `A length is a whole number, 0 or more. Got ${maxLength}.`,
     );
   }
   if (minLength !== undefined && maxLength !== undefined && minLength > maxLength) {
     report(
       `${path}.minLength`,
-      ERROR_CODES.CONFIG_INVALID_RANGE,
+      ERROR_CODES.CONFIG_MIN_ABOVE_MAX,
       `minLength (${minLength}) is above maxLength (${maxLength}).`,
     );
   }
@@ -309,7 +314,7 @@ function checkDate(field: DateField, path: string, report: Report): void {
     if (value !== undefined && !isIsoDate(value)) {
       report(
         `${path}.${option}`,
-        ERROR_CODES.CONFIG_INVALID_RANGE,
+        ERROR_CODES.CONFIG_INVALID_LIMIT,
         `"${value}" is not a date. A date is written as YYYY-MM-DD.`,
       );
     }
@@ -318,7 +323,7 @@ function checkDate(field: DateField, path: string, report: Report): void {
   const { min, max } = field;
   const hasRange = min !== undefined && max !== undefined && isIsoDate(min) && isIsoDate(max);
   if (hasRange && min > max) {
-    report(`${path}.min`, ERROR_CODES.CONFIG_INVALID_RANGE, `min (${min}) is after max (${max}).`);
+    report(`${path}.min`, ERROR_CODES.CONFIG_MIN_ABOVE_MAX, `min (${min}) is after max (${max}).`);
   }
 
   const value = field.default;

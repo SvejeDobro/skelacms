@@ -1,5 +1,6 @@
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../collection-definition.ts';
+import type { FieldDefinition } from '../field-definition.ts';
 import { SCHEMA_VERSION } from '../schema-version.ts';
 import type { ConfigIssue } from './config-issue.ts';
 import {
@@ -8,10 +9,14 @@ import {
   isValidId,
   isValidName,
   NAME_SHAPE,
+  RESERVED_COLLECTION_NAMES,
   RESERVED_FIELD_NAMES,
 } from './identifiers.ts';
 import { quoteList } from './quote-list.ts';
 import { checkLocalizedText, type Report, validateField } from './validate-field.ts';
+
+/** Field types that full-text search can index. */
+const SEARCHABLE_TYPES: readonly string[] = ['text', 'slug'];
 
 export interface ValidationOptions {
   /** The locales the project is configured with, for example `['hr', 'en']`. */
@@ -76,7 +81,13 @@ export function validateCollections(
 
     checkId(collection.id, 'col', 'id', `the collection "${collection.name}"`);
 
-    if (!isValidName(collection.name)) {
+    if (RESERVED_COLLECTION_NAMES.includes(collection.name)) {
+      report(
+        'name',
+        ERROR_CODES.CONFIG_RESERVED_NAME,
+        `"${collection.name}" is reserved for the system. Reserved collection names: ${quoteList(RESERVED_COLLECTION_NAMES)}.`,
+      );
+    } else if (!isValidName(collection.name)) {
       report(
         'name',
         ERROR_CODES.CONFIG_INVALID_NAME,
@@ -105,14 +116,40 @@ export function validateCollections(
       }
     };
 
+    // Looked up with Object.hasOwn: a name such as "toString" is a property
+    // of every object, and must not be mistaken for a field.
+    const fieldNamed = (name: string): FieldDefinition | undefined =>
+      Object.hasOwn(collection.fields, name) ? collection.fields[name] : undefined;
+
     if (collection.titleField !== undefined) {
       checkFieldReference(collection.titleField, 'titleField');
+      const titleField = fieldNamed(collection.titleField);
+      if (titleField !== undefined && titleField.required !== 'always') {
+        report(
+          'titleField',
+          ERROR_CODES.CONFIG_TITLE_FIELD_NOT_REQUIRED,
+          `Lists show "${collection.titleField}" as the title of every document, drafts included, ` +
+            `so it must always have a value. Set "required: 'always'" on it.`,
+        );
+      }
     }
     collection.defaultSort?.forEach((rule, index) => {
       checkFieldReference(rule.field, `defaultSort[${index}].field`);
     });
     collection.search?.fields.forEach((entry, index) => {
       checkFieldReference(entry.field, `search.fields[${index}].field`);
+      const searched = fieldNamed(entry.field);
+      if (searched !== undefined && !SEARCHABLE_TYPES.includes(searched.type)) {
+        const searchable = fieldNames.filter((name) =>
+          SEARCHABLE_TYPES.includes(fieldNamed(name)?.type ?? ''),
+        );
+        report(
+          `search.fields[${index}].field`,
+          ERROR_CODES.CONFIG_FIELD_NOT_SEARCHABLE,
+          `"${entry.field}" is a field of type "${searched.type}", which cannot be searched as text. ` +
+            `Searchable fields of this collection: ${quoteList(searchable)}.`,
+        );
+      }
     });
 
     for (const [name, field] of Object.entries(collection.fields)) {
@@ -122,7 +159,7 @@ export function validateCollections(
         report(
           path,
           ERROR_CODES.CONFIG_RESERVED_NAME,
-          `"${name}" is reserved for the system. Reserved names: ${quoteList(RESERVED_FIELD_NAMES)}.`,
+          `"${name}" is reserved for the system. Reserved field names: ${quoteList(RESERVED_FIELD_NAMES)}.`,
         );
       } else if (!isValidName(name)) {
         report(

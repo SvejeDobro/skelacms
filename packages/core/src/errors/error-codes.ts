@@ -25,6 +25,10 @@ export const ERROR_CODES = {
   CONFIG_UNKNOWN_LOCALE: 'CONFIG_UNKNOWN_LOCALE',
   /** An option names a field that the collection does not have. */
   CONFIG_UNKNOWN_FIELD: 'CONFIG_UNKNOWN_FIELD',
+  /** `search.fields` names a field that cannot be searched as text. */
+  CONFIG_FIELD_NOT_SEARCHABLE: 'CONFIG_FIELD_NOT_SEARCHABLE',
+  /** `titleField` names a field that a draft may leave empty. */
+  CONFIG_TITLE_FIELD_NOT_REQUIRED: 'CONFIG_TITLE_FIELD_NOT_REQUIRED',
   /** A field has a `type` that does not exist. */
   CONFIG_UNKNOWN_FIELD_TYPE: 'CONFIG_UNKNOWN_FIELD_TYPE',
   /** A field has both `default` and `defaultFrom`. */
@@ -33,8 +37,10 @@ export const ERROR_CODES = {
   CONFIG_INVALID_DEFAULT: 'CONFIG_INVALID_DEFAULT',
   /** `defaultFrom` names a generator the field type does not support. */
   CONFIG_INVALID_DEFAULT_FROM: 'CONFIG_INVALID_DEFAULT_FROM',
-  /** A limit is not a valid value, or a minimum is above its maximum. */
-  CONFIG_INVALID_RANGE: 'CONFIG_INVALID_RANGE',
+  /** A limit is not a valid value: a negative or fractional length, or a date that does not exist. */
+  CONFIG_INVALID_LIMIT: 'CONFIG_INVALID_LIMIT',
+  /** A minimum is above its maximum. */
+  CONFIG_MIN_ABOVE_MAX: 'CONFIG_MIN_ABOVE_MAX',
   /** `pattern` is not a valid regular expression. */
   CONFIG_INVALID_PATTERN: 'CONFIG_INVALID_PATTERN',
   /** `unique.scope` has an entry that is unknown or repeated. */

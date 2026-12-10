@@ -3,6 +3,12 @@ import { describe, expect, test } from 'vitest';
 import { articles } from '../../testing/articles-collection.ts';
 import type { CollectionDefinition } from '../collection-definition.ts';
 import type { FieldDefinition, FieldDefinitions } from '../field-definition.ts';
+import {
+  isValidName,
+  RESERVED_COLLECTION_NAMES,
+  RESERVED_FIELD_NAMES,
+  toSnakeCase,
+} from './identifiers.ts';
 import { validateCollections } from './validate-collections.ts';
 
 const options = { locales: ['hr', 'en'] };
@@ -79,7 +85,7 @@ describe('what an issue contains', () => {
       'id: CONFIG_INVALID_ID',
       'labels.singular.de: CONFIG_UNKNOWN_LOCALE',
       'titleField: CONFIG_UNKNOWN_FIELD',
-      'fields.title.minLength: CONFIG_INVALID_RANGE',
+      'fields.title.minLength: CONFIG_MIN_ABOVE_MAX',
       'fields.slug.from: CONFIG_UNKNOWN_FIELD',
     ]);
   });
@@ -105,12 +111,90 @@ describe('collections', () => {
     ]);
   });
 
-  test.each(['Notes', 'my_notes', '_notes', 'my-notes', '2notes', 'notes__archive', ''])(
-    'the name "%s" is not allowed',
-    (name) => {
-      expect(found(collection({ name }))).toEqual(['name: CONFIG_INVALID_NAME']);
-    },
-  );
+  test.each([
+    'Notes',
+    'my_notes',
+    '_notes',
+    'my-notes',
+    '2notes',
+    'notes__archive',
+    '',
+    'apiURLs',
+    'blogRSS',
+  ])('the name "%s" is not allowed', (name) => {
+    expect(found(collection({ name }))).toEqual(['name: CONFIG_INVALID_NAME']);
+  });
+
+  test.each(RESERVED_COLLECTION_NAMES)('the name "%s" is reserved', (name) => {
+    expect(found(collection({ name }))).toEqual(['name: CONFIG_RESERVED_NAME']);
+  });
+
+  test('the GraphQL root names and the names of the API itself are reserved', () => {
+    expect(RESERVED_COLLECTION_NAMES).toEqual(
+      expect.arrayContaining([
+        'query',
+        'mutation',
+        'subscription',
+        'auth',
+        'graphql',
+        'admin',
+        'files',
+      ]),
+    );
+  });
+
+  test('a title field that a draft may leave empty', () => {
+    const fields: FieldDefinitions = {
+      title: { id: 'fld_aaaaaaab', type: 'text', required: true },
+    };
+
+    expect(found(collection({ titleField: 'title', fields }))).toEqual([
+      'titleField: CONFIG_TITLE_FIELD_NOT_REQUIRED',
+    ]);
+    expect(
+      found(
+        collection({
+          titleField: 'title',
+          fields: { title: { id: 'fld_aaaaaaab', type: 'text', required: 'always' } },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test('a search field that is not text', () => {
+    const issues = validateCollections(
+      [
+        collection({
+          search: {
+            fields: [
+              { field: 'title', weight: 'A' },
+              { field: 'slug', weight: 'B' },
+              { field: 'status', weight: 'C' },
+              { field: 'publishedOn', weight: 'D' },
+            ],
+          },
+          fields: {
+            title: { id: 'fld_aaaaaaab', type: 'text' },
+            slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'title' },
+            status: { id: 'fld_aaaaaaad', type: 'enum', options: [{ value: 'idea' }] },
+            publishedOn: { id: 'fld_aaaaaaae', type: 'date' },
+          },
+        }),
+      ],
+      options,
+    );
+
+    expect(issues).toMatchObject([
+      {
+        path: 'search.fields[2].field',
+        code: 'CONFIG_FIELD_NOT_SEARCHABLE',
+        message:
+          '"status" is a field of type "enum", which cannot be searched as text. ' +
+          'Searchable fields of this collection: "title", "slug".',
+      },
+      { path: 'search.fields[3].field', code: 'CONFIG_FIELD_NOT_SEARCHABLE' },
+    ]);
+  });
 
   test('two collections with the same name', () => {
     const second = collection({
@@ -171,13 +255,28 @@ describe('ids', () => {
 });
 
 describe('field names', () => {
-  test('"id" is reserved', () => {
-    expect(found(withFields({ id: { id: 'fld_aaaaaaab', type: 'text' } }))).toEqual([
-      'fields.id: CONFIG_RESERVED_NAME',
+  test.each(RESERVED_FIELD_NAMES)('"%s" is reserved', (name) => {
+    expect(found(withFields({ [name]: { id: 'fld_aaaaaaab', type: 'text' } }))).toEqual([
+      `fields.${name}: CONFIG_RESERVED_NAME`,
     ]);
   });
 
-  test.each(['_internal', 'first__name', 'first_name', 'Title', '1st'])(
+  test('every property that all JavaScript objects have is refused as a field name', () => {
+    // Either the name is reserved, or the shape of names already rules it out.
+    for (const name of Object.getOwnPropertyNames(Object.prototype)) {
+      expect(isValidName(name) && !RESERVED_FIELD_NAMES.includes(name), name).toBe(false);
+    }
+    expect(RESERVED_FIELD_NAMES).toContain('prototype');
+  });
+
+  test.each(['userId', 'htmlUrl', 'planB', 'address2', 'h2o', 'x'])(
+    'the name "%s" is allowed',
+    (name) => {
+      expect(found(withFields({ [name]: { id: 'fld_aaaaaaab', type: 'text' } }))).toEqual([]);
+    },
+  );
+
+  test.each(['_internal', 'first__name', 'first_name', 'Title', '1st', 'userID', 'htmlURL'])(
     'the name "%s" is not allowed',
     (name) => {
       expect(found(withFields({ [name]: { id: 'fld_aaaaaaab', type: 'text' } }))).toEqual([
@@ -307,9 +406,9 @@ describe('options every field type shares', () => {
 
 describe('text fields', () => {
   test.each([
-    [{ minLength: -1 }, 'fields.title.minLength: CONFIG_INVALID_RANGE'],
-    [{ maxLength: 1.5 }, 'fields.title.maxLength: CONFIG_INVALID_RANGE'],
-    [{ minLength: 10, maxLength: 5 }, 'fields.title.minLength: CONFIG_INVALID_RANGE'],
+    [{ minLength: -1 }, 'fields.title.minLength: CONFIG_INVALID_LIMIT'],
+    [{ maxLength: 1.5 }, 'fields.title.maxLength: CONFIG_INVALID_LIMIT'],
+    [{ minLength: 10, maxLength: 5 }, 'fields.title.minLength: CONFIG_MIN_ABOVE_MAX'],
     [{ pattern: '[a-z' }, 'fields.title.pattern: CONFIG_INVALID_PATTERN'],
     [{ default: 'abc', minLength: 5 }, 'fields.title.default: CONFIG_INVALID_DEFAULT'],
     [{ default: 'abcdef', maxLength: 5 }, 'fields.title.default: CONFIG_INVALID_DEFAULT'],
@@ -337,12 +436,38 @@ describe('text fields', () => {
     ).toEqual([]);
   });
 
-  test('length is counted in characters, not in UTF-16 units', () => {
-    expect(
-      found(
-        withFields({ mood: { id: 'fld_aaaaaaab', type: 'text', default: '🙂', maxLength: 1 } }),
-      ),
-    ).toEqual([]);
+  test.each([
+    ['an emoji', '🙂'],
+    ['a letter outside the Basic Multilingual Plane', '𝒳'],
+    ['a Croatian letter', 'č'],
+  ])('%s is one character, although it can be two UTF-16 units', (_description, text) => {
+    const field = (maxLength: number): FieldDefinition => ({
+      id: 'fld_aaaaaaab',
+      type: 'text',
+      default: `${text}${text}`,
+      maxLength,
+    });
+
+    expect(found(withFields({ mood: field(2) }))).toEqual([]);
+    expect(found(withFields({ mood: field(1) }))).toEqual([
+      'fields.mood.default: CONFIG_INVALID_DEFAULT',
+    ]);
+  });
+
+  test('length is counted in code points, so one visible character can count as several', () => {
+    const flag = '🇭🇷';
+    const field = (maxLength: number): FieldDefinition => ({
+      id: 'fld_aaaaaaab',
+      type: 'text',
+      default: flag,
+      maxLength,
+    });
+
+    expect(flag.length).toBe(4);
+    expect(found(withFields({ country: field(2) }))).toEqual([]);
+    expect(found(withFields({ country: field(1) }))).toEqual([
+      'fields.country.default: CONFIG_INVALID_DEFAULT',
+    ]);
   });
 });
 
@@ -475,9 +600,9 @@ describe('enum fields', () => {
 
 describe('date fields', () => {
   test.each([
-    [{ min: '2026-02-30' }, 'fields.day.min: CONFIG_INVALID_RANGE'],
-    [{ max: '12/10/2026' }, 'fields.day.max: CONFIG_INVALID_RANGE'],
-    [{ min: '2026-12-31', max: '2026-01-01' }, 'fields.day.min: CONFIG_INVALID_RANGE'],
+    [{ min: '2026-02-30' }, 'fields.day.min: CONFIG_INVALID_LIMIT'],
+    [{ max: '12/10/2026' }, 'fields.day.max: CONFIG_INVALID_LIMIT'],
+    [{ min: '2026-12-31', max: '2026-01-01' }, 'fields.day.min: CONFIG_MIN_ABOVE_MAX'],
     [{ default: 'today' }, 'fields.day.default: CONFIG_INVALID_DEFAULT'],
     [{ default: '2025-12-31', min: '2026-01-01' }, 'fields.day.default: CONFIG_INVALID_DEFAULT'],
     [{ default: '2027-01-01', max: '2026-12-31' }, 'fields.day.default: CONFIG_INVALID_DEFAULT'],
@@ -491,5 +616,38 @@ describe('date fields', () => {
     expect(
       found(withFields({ day: { id: 'fld_aaaaaaab', type: 'date', default: '2028-02-29' } })),
     ).toEqual([]);
+  });
+});
+
+describe('derived names', () => {
+  test.each([
+    ['title', 'title'],
+    ['publishedOn', 'published_on'],
+    ['htmlUrl', 'html_url'],
+    ['planB', 'plan_b'],
+    ['address2Line', 'address2_line'],
+  ])('"%s" becomes "%s"', (name, expected) => {
+    expect(toSnakeCase(name)).toBe(expected);
+  });
+
+  test('two valid names never share a derived name', () => {
+    // Every name of up to five characters from a small alphabet.
+    const alphabet = ['a', 'b', 'A', 'B', '1'];
+    let names = [''];
+    const valid: string[] = [];
+    for (let length = 1; length <= 5; length += 1) {
+      names = names.flatMap((prefix) => alphabet.map((character) => prefix + character));
+      valid.push(...names.filter((name) => isValidName(name)));
+    }
+
+    const derived = new Set(valid.map((name) => toSnakeCase(name)));
+
+    expect(valid.length).toBeGreaterThan(100);
+    expect(derived.size).toBe(valid.length);
+  });
+
+  test('two uppercase letters in a row are refused', () => {
+    expect(isValidName('userId')).toBe(true);
+    expect(isValidName('userID')).toBe(false);
   });
 });
