@@ -1,11 +1,10 @@
-import { writeFileSync } from 'node:fs';
-
 import { type ConfigIssue, readLockedIds, updateSchemaLock } from '@skelacms/core';
 import { checkSourceText, fillMissingIds } from '@skelacms/schema-source';
 
 import { loadDefinitions } from './load-definitions.ts';
 import { printIssues } from './print-issues.ts';
 import { type DefinitionFile, readProject } from './read-project.ts';
+import { writeFileAtomically } from './write-file-atomically.ts';
 import type { CliIo } from './cli-io.ts';
 
 export interface SchemaLockOptions {
@@ -64,41 +63,47 @@ export async function schemaLock(options: SchemaLockOptions, io: CliIo): Promise
   }
 
   // The definitions are imported from disk, so the ids have to be on disk
-  // first. If a later check fails, the files are put back as they were.
+  // first. Unless the lock completes, the files are put back as they were,
+  // also when something throws on the way.
   const changed = filledFiles.filter((file, index) => file.text !== project.files[index]?.text);
-  for (const file of changed) writeFileSync(file.path, file.text);
-  const putBack = (): void => {
-    for (const file of project.files) {
-      if (changed.some((other) => other.path === file.path)) writeFileSync(file.path, file.text);
+  let isComplete = false;
+  try {
+    for (const file of changed) writeFileAtomically(file.path, file.text);
+
+    const loaded = await loadDefinitions(filledFiles);
+    if (loaded.failures.length > 0) {
+      for (const failure of loaded.failures) io.err(failure);
+      return 1;
     }
-  };
 
-  const loaded = await loadDefinitions(filledFiles);
-  if (loaded.failures.length > 0) {
-    putBack();
-    for (const failure of loaded.failures) io.err(failure);
-    return 1;
-  }
+    const result = updateSchemaLock({
+      lockfileText: project.lockfileText,
+      collections: loaded.collections,
+      locales: options.locales,
+      retire: options.retire,
+    });
+    if (result.lockfileText === undefined) {
+      printIssues(result.issues, io.err, loaded.fileOf, project.lockfileShownAs);
+      return 1;
+    }
 
-  const result = updateSchemaLock({
-    lockfileText: project.lockfileText,
-    collections: loaded.collections,
-    locales: options.locales,
-    retire: options.retire,
-  });
-  if (result.lockfileText === undefined) {
-    putBack();
-    printIssues(result.issues, io.err, loaded.fileOf, project.lockfileShownAs);
-    return 1;
+    for (const line of added) io.out(line);
+    for (const id of options.retire) io.out(`Retired ${id}. It will never be used again.`);
+    if (result.lockfileText === project.lockfileText) {
+      io.out(`${project.lockfileShownAs} is up to date.`);
+    } else {
+      writeFileAtomically(project.lockfilePath, result.lockfileText);
+      io.out(`Wrote ${project.lockfileShownAs}. Commit it with the definitions.`);
+    }
+    isComplete = true;
+    return 0;
+  } finally {
+    if (!isComplete) {
+      for (const file of project.files) {
+        if (changed.some((other) => other.path === file.path)) {
+          writeFileAtomically(file.path, file.text);
+        }
+      }
+    }
   }
-
-  for (const line of added) io.out(line);
-  for (const id of options.retire) io.out(`Retired ${id}. It will never be used again.`);
-  if (result.lockfileText === project.lockfileText) {
-    io.out(`${project.lockfileShownAs} is up to date.`);
-  } else {
-    writeFileSync(project.lockfilePath, result.lockfileText);
-    io.out(`Wrote ${project.lockfileShownAs}. Commit it with the definitions.`);
-  }
-  return 0;
 }

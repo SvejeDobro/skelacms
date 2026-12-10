@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -193,6 +194,7 @@ describe('schema lock', () => {
     expect(result.err).toContain('collections/notes/collection.ts (notes: fields.Body)');
     expect(readCollection('notes')).toBe(text);
     expect(existsSync(lockfilePath())).toBe(false);
+    expect(readdirSync(join(project, 'collections/notes'))).toEqual(['collection.ts']);
   });
 
   test('a file that fails the source check stops the lock before anything is written or run', async () => {
