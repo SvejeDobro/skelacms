@@ -150,7 +150,9 @@ for (const manifest of manifests) {
   const parsed: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
   const problem = workspaceLicenceProblem(isRecord(parsed) ? parsed['license'] : undefined);
   if (problem !== undefined)
-    problems.push(`${manifest} ${problem}. Our packages are MIT (ADR 0015).`);
+    problems.push(
+      `${manifest} ${problem}. It must be a licence allowed for distributed code (ADR 0015, 0039).`,
+    );
 }
 
 for (const exception of exceptions) {
