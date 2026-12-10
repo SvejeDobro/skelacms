@@ -26,6 +26,12 @@ The database role and its password are the same on every machine and in CI. They
 
 Under WSL without systemd, PostgreSQL does not start by itself after a restart: `sudo pg_ctlcluster 18 main start`.
 
+### Keeping PostgreSQL current
+
+- **The script installs PostgreSQL once and never upgrades it.** Keep the minor release current yourself: `sudo apt update && sudo apt upgrade`. The summary at the end of the script shows the version that is running.
+- **Do not keep the package named `postgresql`,** without a version. It depends on the newest major version, so `apt upgrade` would install PostgreSQL 19 next to 18 and offer to upgrade the cluster. Remove it and keep `postgresql-18`: `sudo apt remove postgresql`. `apt upgrade` then brings only 18.x releases. The script installs only `postgresql-18`, and warns when it finds the other package.
+- A move to a new major version is a decision for the whole project (ADR 0036), not something a package upgrade should do to one machine.
+
 ## The second-way rule
 
 As soon as the code contains two ways of solving the same thing, work stops. One way is chosen and written down here, and the other is refactored. This applies to people and to Claude Code alike.
