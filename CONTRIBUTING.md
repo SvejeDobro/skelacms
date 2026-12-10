@@ -148,6 +148,13 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 - A file is named after its main export.
 - No abbreviations except the ones everyone uses (`id`, `url`, `db`).
 
+**Names that users define** (collections and fields)
+
+- camelCase: a lowercase letter, then letters and digits, and never two uppercase letters in a row. `userId` and `htmlUrl`, not `userID` or `htmlURL`.
+- Table and column names are derived with `toSnakeCase`, and with nothing else. For valid names the conversion can be reversed, so two names never share one derived name.
+- Reserved names are lists in `packages/core/src/schema/validation/identifiers.ts`: `id` and the names every JavaScript object has for fields; the GraphQL root names and the API's own names for collections.
+- **A lookup table keyed by a user-defined name is a `Map` or an object made with `Object.create(null)`, never `{}`.** Where a plain object arrives from outside, such as `fields` in a definition, read it with `Object.hasOwn`. A plain object answers to `toString` and `constructor` whether or not a field has that name.
+
 **Database** (ADR 0026)
 
 - Everything is snake_case.

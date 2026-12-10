@@ -1,0 +1,62 @@
+/**
+ * The catalogue of error codes.
+ *
+ * Codes are public API. A code is never renamed and never reused, and the
+ * catalogue follows the same SemVer rules as the plugin API. A new failure
+ * gets a new code. A code that is no longer produced stays here, marked as
+ * retired in its comment.
+ */
+export const ERROR_CODES = {
+  // --- Collection definitions (the config validator) ---
+
+  /** `schemaVersion` is not a version this code understands. */
+  CONFIG_UNSUPPORTED_SCHEMA_VERSION: 'CONFIG_UNSUPPORTED_SCHEMA_VERSION',
+  /** An `id` does not have the required prefix and shape. */
+  CONFIG_INVALID_ID: 'CONFIG_INVALID_ID',
+  /** The same `id` is used twice. */
+  CONFIG_DUPLICATE_ID: 'CONFIG_DUPLICATE_ID',
+  /** A collection or field name has characters or a shape that is not allowed. */
+  CONFIG_INVALID_NAME: 'CONFIG_INVALID_NAME',
+  /** A name the system keeps for itself, such as `id`. */
+  CONFIG_RESERVED_NAME: 'CONFIG_RESERVED_NAME',
+  /** Two collections have the same name. */
+  CONFIG_DUPLICATE_NAME: 'CONFIG_DUPLICATE_NAME',
+  /** A label or description uses a locale that is not configured. */
+  CONFIG_UNKNOWN_LOCALE: 'CONFIG_UNKNOWN_LOCALE',
+  /** An option names a field that the collection does not have. */
+  CONFIG_UNKNOWN_FIELD: 'CONFIG_UNKNOWN_FIELD',
+  /** `search.fields` names a field that cannot be searched as text. */
+  CONFIG_FIELD_NOT_SEARCHABLE: 'CONFIG_FIELD_NOT_SEARCHABLE',
+  /** `titleField` names a field that a draft may leave empty. */
+  CONFIG_TITLE_FIELD_NOT_REQUIRED: 'CONFIG_TITLE_FIELD_NOT_REQUIRED',
+  /** A field has a `type` that does not exist. */
+  CONFIG_UNKNOWN_FIELD_TYPE: 'CONFIG_UNKNOWN_FIELD_TYPE',
+  /** A field has both `default` and `defaultFrom`. */
+  CONFIG_DEFAULT_CONFLICT: 'CONFIG_DEFAULT_CONFLICT',
+  /** `default` is not a valid value of the field. */
+  CONFIG_INVALID_DEFAULT: 'CONFIG_INVALID_DEFAULT',
+  /** `defaultFrom` names a generator the field type does not support. */
+  CONFIG_INVALID_DEFAULT_FROM: 'CONFIG_INVALID_DEFAULT_FROM',
+  /** A limit is not a valid value: a negative or fractional length, or a date that does not exist. */
+  CONFIG_INVALID_LIMIT: 'CONFIG_INVALID_LIMIT',
+  /** A minimum is above its maximum. */
+  CONFIG_MIN_ABOVE_MAX: 'CONFIG_MIN_ABOVE_MAX',
+  /** `pattern` is not a valid regular expression. */
+  CONFIG_INVALID_PATTERN: 'CONFIG_INVALID_PATTERN',
+  /** `unique.scope` has an entry that is unknown or repeated. */
+  CONFIG_INVALID_UNIQUE_SCOPE: 'CONFIG_INVALID_UNIQUE_SCOPE',
+  /** `unique` is scoped to the locale on a field that is not localized. */
+  CONFIG_UNIQUE_SCOPE_NOT_LOCALIZED: 'CONFIG_UNIQUE_SCOPE_NOT_LOCALIZED',
+  /** `live` is set on a field that cannot be live. */
+  CONFIG_LIVE_FIELD_NOT_ALLOWED: 'CONFIG_LIVE_FIELD_NOT_ALLOWED',
+  /** A slug is generated from a field that is not text. */
+  CONFIG_SLUG_SOURCE_NOT_TEXT: 'CONFIG_SLUG_SOURCE_NOT_TEXT',
+  /** A localized slug is generated from a field that is not localized. */
+  CONFIG_SLUG_SOURCE_NOT_LOCALIZED: 'CONFIG_SLUG_SOURCE_NOT_LOCALIZED',
+  /** An enum has no options. */
+  CONFIG_ENUM_WITHOUT_OPTIONS: 'CONFIG_ENUM_WITHOUT_OPTIONS',
+  /** Two options of an enum have the same value. */
+  CONFIG_DUPLICATE_ENUM_VALUE: 'CONFIG_DUPLICATE_ENUM_VALUE',
+} as const;
+
+export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

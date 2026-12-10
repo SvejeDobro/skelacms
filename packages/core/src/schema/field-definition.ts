@@ -35,7 +35,13 @@ interface FieldBase {
 
 export interface TextField extends FieldBase {
   readonly type: 'text';
+  /**
+   * Lengths are counted in Unicode code points, as JSON Schema and PostgreSQL
+   * count them. One visible character can be several code points: a flag
+   * emoji is two, and so can be a letter with a combining accent.
+   */
   readonly minLength?: number;
+  /** Counted like `minLength`. */
   readonly maxLength?: number;
   /** A regular expression source, without delimiters. */
   readonly pattern?: string;
