@@ -60,5 +60,7 @@ jobs:
           grep -q 'The role skelacms exists' /tmp/second-run.log
           grep -q 'The database skelacms_test exists' /tmp/second-run.log
           grep -q 'Already up to date' /tmp/second-run.log
+          grep -q 'Already switched on' /tmp/second-run.log
+          test "$(git config --local --get core.hooksPath)" = '.githooks'
           ! grep -q 'Installing' /tmp/second-run.log
           ! grep -q 'Created' /tmp/second-run.log

@@ -18,6 +18,7 @@ What the script does:
 - Installs Node through fnm, at the version in `.nvmrc`, and pnpm through Corepack, at the version pinned in `package.json`. Neither uses `sudo`. fnm itself is pinned to one release and checked against a recorded checksum.
 - Installs PostgreSQL 18 from the official PostgreSQL apt repository and creates the role `skelacms` and the database `skelacms_test`, the same names CI uses.
 - Writes `DATABASE_URL` to `.env.local`, which git ignores. The integration tests read it.
+- Switches on the pre-push hook, which runs `pnpm check` before every push.
 - Runs `pnpm install`, `pnpm check` and `pnpm test:integration`, the same checks as CI.
 
 The script is safe to run again. It is the way to repair a setup or to pick up a new Node or pnpm version after pulling.
@@ -211,6 +212,7 @@ Input is validated where it enters the system, once. Inside the core, types are 
 - Commit messages follow Conventional Commits, with the package as scope: `feat(core): validate collection definitions`. Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `ci`.
 - Everything under `packages/` and `plugins/` goes through a pull request. Documentation and tool configuration may go directly to `main`.
 - A pull request does one thing, says what and why, says how it was tested, and links the ADR it implements.
+- **Commit only when `pnpm check` passes.** A pre-push hook in `.githooks` runs it before every push; `scripts/setup-dev.sh` switches the hook on, or do it by hand with `git config core.hooksPath .githooks`. The hook is a plain script with no dependency. `git push --no-verify` skips it and is not for routine use.
 - CI must pass before review: format, lint, types, boundaries, unit and integration tests.
 - Pull requests are squash-merged.
 - **Security-critical code is reviewed by hand, with an explicit attack analysis in the pull request:** access control, transactions, tokens, signatures, the data layer, migrations.
