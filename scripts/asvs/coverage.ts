@@ -58,7 +58,8 @@ export function namedFiles(where: string): string[] {
   for (const match of where.matchAll(/`([^`]+)`/g)) {
     const text = match[1] ?? '';
     if (/\s/.test(text)) continue;
-    if (text.includes('/') || /\.(md|ts|tsx|json|ya?ml|toml)$/.test(text)) files.push(text);
+    if (text.includes('/') || /\.(md|ts|tsx|js|cjs|mjs|json|ya?ml|toml)$/.test(text))
+      files.push(text);
   }
   return files;
 }

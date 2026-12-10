@@ -3,6 +3,86 @@ import prettier from 'eslint-config-prettier';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
+// Invariants of the code base, as lint rules. Each is explained in
+// CONTRIBUTING.md under "Invariants that lint enforces".
+//
+// ESLint keeps one value of a rule per file: a later block replaces the
+// list of an earlier one. So every block below states its whole list, built
+// from these parts.
+
+/** Only src/index.ts re-exports. */
+const BARREL = [
+  {
+    selector: 'ExportAllDeclaration, ExportNamedDeclaration[source]',
+    message: 'Only src/index.ts may re-export. Import from the file that defines the thing.',
+  },
+];
+
+const ALLOWED_HASH = "[arguments.0.type='Literal'][arguments.0.value=/^(sha256|sha384|sha512)$/]";
+const HASH_MESSAGE =
+  'A hash or an HMAC names its algorithm as a literal from the allowlist: sha256, sha384 or sha512 (ASVS 11.4.1).';
+
+/** createHash and createHmac only with a literal algorithm from the allowlist. */
+const HASH = [
+  {
+    selector: `CallExpression[callee.name=/^(createHash|createHmac)$/]:not(${ALLOWED_HASH})`,
+    message: HASH_MESSAGE,
+  },
+  {
+    selector: `CallExpression[callee.property.name=/^(createHash|createHmac)$/]:not(${ALLOWED_HASH})`,
+    message: HASH_MESSAGE,
+  },
+  {
+    // Under another name the two rules above would not see the call.
+    selector:
+      'ImportDeclaration[source.value=/^(node:)?crypto$/] > ImportSpecifier[imported.name=/^(createHash|createHmac)$/]:not([local.name=/^(createHash|createHmac)$/])',
+    message:
+      'Import createHash and createHmac under their own names, so the rule on algorithms sees them.',
+  },
+  {
+    selector:
+      "ImportDeclaration[source.value=/^(node:)?crypto$/] > ImportSpecifier[imported.name='hash'], CallExpression[callee.object.name='crypto'][callee.property.name='hash']",
+    message:
+      'Use createHash with a literal algorithm; the one-shot hash() is not covered by the allowlist rule.',
+  },
+];
+
+/** Schemas are written explicitly in SQL (ADR 0026). */
+const SEARCH_PATH = [
+  {
+    selector: 'Literal[value=/search_path/i], TemplateElement[value.raw=/search_path/i]',
+    message:
+      'Never select a schema through search_path: a session setting can leak between requests on a pooled connection (ADR 0026). Write the schema in the SQL.',
+  },
+];
+
+/** A database connection is opened in one place (ADR 0046, 0048). */
+const DATABASE_CLIENT = [
+  {
+    selector:
+      'NewExpression[callee.name=/^(Client|Pool)$/], NewExpression[callee.property.name=/^(Client|Pool)$/]',
+    message:
+      'Open a connection through parseConnectionString(...).connect(): it is the one place that sees a password (ADR 0046).',
+  },
+];
+
+/** DATABASE_URL is the development superuser (ADR 0046). */
+const DATABASE_URL = [
+  {
+    selector:
+      "MemberExpression[property.name='DATABASE_URL'], MemberExpression[property.value='DATABASE_URL'], ObjectPattern > Property[key.name='DATABASE_URL']",
+    message:
+      'DATABASE_URL is the development superuser, for the test helpers only (ADR 0046). Use the helpers in packages/core/src/data/testing.',
+  },
+];
+
+/** @param {{ selector: string, message: string }[][]} parts */
+const restricted = (...parts) => ({ 'no-restricted-syntax': ['error', ...parts.flat()] });
+
+const SOURCE = ['packages/*/src/**', 'plugins/*/src/**'];
+const ENTRY_POINTS = ['packages/*/src/index.ts', 'plugins/*/src/index.ts'];
+const TESTS = ['**/*.test.ts'];
+
 export default defineConfig(
   globalIgnores(['**/node_modules', '**/dist', '**/coverage']),
 
@@ -30,22 +110,46 @@ export default defineConfig(
         'error',
         { allowNumber: true, allowBoolean: true },
       ],
+      // No code is made from text at run time (ASVS 1.3.2).
+      'no-eval': 'error',
+      'no-new-func': 'error',
+      // Comparisons never convert types (ASVS 15.3.5).
+      eqeqeq: ['error', 'always'],
     },
   },
 
+  // The invariants. From the general to the particular: the last block that
+  // matches a file gives its list.
+  { files: ['**/*.ts'], rules: restricted(HASH, SEARCH_PATH, DATABASE_CLIENT, DATABASE_URL) },
   {
     // No barrel files inside a package: only the entry point re-exports.
-    files: ['packages/*/src/**', 'plugins/*/src/**'],
-    ignores: ['packages/*/src/index.ts', 'plugins/*/src/index.ts'],
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: 'ExportAllDeclaration, ExportNamedDeclaration[source]',
-          message: 'Only src/index.ts may re-export. Import from the file that defines the thing.',
-        },
-      ],
-    },
+    files: SOURCE,
+    ignores: ENTRY_POINTS,
+    rules: restricted(BARREL, HASH, SEARCH_PATH, DATABASE_CLIENT, DATABASE_URL),
+  },
+  {
+    // A test may write SQL that mentions search_path, to show what is refused.
+    files: TESTS,
+    rules: restricted(HASH, DATABASE_CLIENT, DATABASE_URL),
+  },
+  {
+    files: SOURCE.map((pattern) => `${pattern}/*.test.ts`),
+    rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL),
+  },
+  {
+    // The one place that opens a connection.
+    files: ['packages/core/src/data/parse-connection-string.ts'],
+    rules: restricted(BARREL, HASH, SEARCH_PATH, DATABASE_URL),
+  },
+  {
+    // The test helpers: the development superuser and its connections live here.
+    files: ['packages/core/src/data/testing/**'],
+    rules: restricted(BARREL, HASH, SEARCH_PATH),
+  },
+  {
+    // Loads DATABASE_URL from .env.local for the integration tests.
+    files: ['vitest.config.ts'],
+    rules: restricted(HASH, SEARCH_PATH, DATABASE_CLIENT),
   },
 
   {

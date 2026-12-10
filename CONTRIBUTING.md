@@ -179,6 +179,24 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 - A name that goes into DDL is quoted as an identifier, also when a pattern has already checked it.
 - A migration grants each table it creates. Nothing is granted by default, and `PUBLIC` has nothing: no `CONNECT`, no `TEMPORARY`, no `CREATE` in `public`, no `EXECUTE` on our functions.
 
+## Invariants that lint enforces
+
+Some rules of this code base are too important to leave to memory. `pnpm lint` and `pnpm boundaries` enforce them, and `scripts/lint/invariants.test.ts` proves that each rule fires and that each exception is as narrow as it says.
+
+| Invariant                                                                   | Where it may be broken                                              | Why                                                                                                    |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| SQL never mentions `search_path`                                            | Tests, to show what is refused                                      | A session setting can leak between requests on a pooled connection; schemas are written out (ADR 0026) |
+| `new Client` and `new Pool`                                                 | `parse-connection-string.ts` and the test helpers in `data/testing` | One place sees a database password (ADR 0046)                                                          |
+| `DATABASE_URL` is not read                                                  | The test helpers and `vitest.config.ts`                             | It is the development superuser; a test that runs as it proves nothing about a grant                   |
+| No `node:child_process` under `packages/` and `plugins/`                    | Tests                                                               | No process, no command injection                                                                       |
+| No `eval` and no `new Function`                                             | Nowhere                                                             | No code is made from text                                                                              |
+| `===` and `!==` only                                                        | Nowhere                                                             | No comparison converts a type                                                                          |
+| `createHash` and `createHmac` with a literal `sha256`, `sha384` or `sha512` | Nowhere                                                             | An allowlist shows that no weak hash is used anywhere, which a test of one function cannot             |
+
+- **A test goes through the helpers** (`createTestInstallation`) for its connections. If a test needs something the helpers lack, add it to the helpers.
+- **A rule is not switched off in a file.** If it is wrong, change it in `eslint.config.js`, with its test, in a pull request that says why.
+- These rules see our code. What a dependency does is judged when it is chosen (ADR 0039).
+
 ## The security baseline
 
 The target is OWASP ASVS 5.0.0, level 2 (ADR 0049). [docs/security/asvs.md](docs/security/asvs.md) has one row per requirement: where we stand and where the evidence is.
