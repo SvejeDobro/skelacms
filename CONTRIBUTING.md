@@ -133,6 +133,7 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 - **Development tools** are devDependencies that are not bundled. They may also be MPL, LGPL, GPL or EUPL. AGPL and source-available licences (SSPL, BUSL, Commons Clause) are never allowed.
 - A choice such as `(MIT OR GPL-3.0)` passes if one option is allowed. A combination with `AND` passes only if every part is.
 - A package with no licence, `UNLICENSED`, or a licence the check does not know fails.
+- **Our own packages are MIT** (ADR 0015), and each `package.json` in the workspace says so in its `license` field. The check fails for one that has no such field, so a new package cannot be added without it.
 - An exception is an entry in `licenses.exceptions.json` with the package, the exact version, the licence, the scope, the reason and the pull request that approved it. It is reviewed like code. An exception that matches nothing installed fails the check, so upgrading the package forces a new review.
 - In distributed code an exception can cover MPL-2.0 or an unrecognised licence. It can never cover LGPL, GPL, AGPL, EUPL or a source-available licence.
 
