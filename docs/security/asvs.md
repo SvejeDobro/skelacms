@@ -21,7 +21,12 @@ Rules:
 - **Nothing is left out.** Every requirement of level 1 and 2 has a row.
 - **A stated deviation** from a requirement is written in the note of its row, in bold, with the reason.
 - **A security-critical pull request updates this page in the same pull request** (ADR 0049): rows it closes become "covered" with the file named, and rows it touches get a new note.
-- **`pnpm asvs:check` runs in CI.** It fails when a row marked "covered" names no file, when a file named in any "Where" does not exist, when "open" has no "Where", and when "not applicable" has no reason.
+- **`pnpm asvs:check` runs in CI.** It fails when
+  - the rows are not exactly the requirements of [asvs-5.0.0-level-2.json](asvs-5.0.0-level-2.json), the list of ids and levels generated from the standard's own file: one missing, one too many, or one with the wrong level;
+  - a row marked "covered" names no file, or a file named in any "Where" does not exist or is not a relative path inside this repository;
+  - "open" has no "Where", or "not applicable" has no reason;
+  - the table under "Where we stand" does not agree with the rows.
+- **What the check cannot do:** it shows that a named file exists, not that the test in it proves what the row says. That is judged in review, by a person, in every pull request that changes a row.
 - Chapters that are real today are filled in row by row: authorization and the database (V8, V13.2), errors and logging (V16), secrets and configuration (V13), dependencies and the build (V15). Authentication, sessions, tokens, OAuth and files are "open" as a block, because nothing of them exists and their ADRs are not written.
 
 ## Where we stand
