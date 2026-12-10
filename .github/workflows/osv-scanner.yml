@@ -9,7 +9,6 @@ on:
   schedule:
     - cron: '17 5 * * 1'
   workflow_dispatch:
-  pull_request: # TEMPORARY, removed before merge
 
 permissions: {}
 

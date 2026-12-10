@@ -1,0 +1,9 @@
+# Configuration of zizmor, the audit of the workflows
+# (.github/workflows/workflow-audit.yml).
+rules:
+  dependabot-cooldown:
+    config:
+      # zizmor asks for seven days by default. This repository's rule is
+      # three, the same as minimumReleaseAge for npm packages in
+      # pnpm-workspace.yaml: one number for "how old a release must be".
+      days: 3
