@@ -35,6 +35,41 @@ module.exports = {
       to: { path: '^packages/api-(rest|graphql)/', pathNot: '^packages/api-$1/' },
     },
     {
+      name: 'schema-source-depends-only-on-core',
+      comment:
+        'ADR 0041: the source check is its own package, on top of the core and nothing else.',
+      severity: 'error',
+      from: { path: '^packages/schema-source/' },
+      to: { path: '^(packages/(?!(schema-source|core)/)|plugins/)' },
+    },
+    {
+      name: 'schema-source-is-for-tools-only',
+      comment:
+        'ADR 0041: only the CLI and the schema builder use the source check. It brings the TypeScript compiler, which no server and no browser bundle should load.',
+      severity: 'error',
+      from: { path: '^packages/(core|api-rest|api-graphql|sdk|admin)/' },
+      to: { path: '^packages/schema-source/' },
+    },
+    {
+      name: 'typescript-compiler-only-in-schema-source',
+      comment:
+        'ADR 0039 and 0041: the TypeScript compiler API stays behind the interface of the source-check package.',
+      severity: 'error',
+      from: { pathNot: '^packages/schema-source/src/' },
+      to: { path: 'node_modules/typescript/' },
+    },
+    {
+      name: 'source-check-reads-files-in-one-place',
+      comment:
+        'ADR 0041: the validator has no dependency on the file system except through the entry point of the source check.',
+      severity: 'error',
+      from: {
+        path: '^packages/(schema-source/src|core/src/schema/validation)/',
+        pathNot: '(\\.test\\.ts$|^packages/schema-source/src/check-source-file\\.ts$)',
+      },
+      to: { dependencyTypes: ['core'], path: '^(node:)?(fs|fs/promises)$' },
+    },
+    {
       name: 'sdk-has-no-server-code',
       comment: 'The SDK runs in browsers. It may import types from the core and nothing else.',
       severity: 'error',

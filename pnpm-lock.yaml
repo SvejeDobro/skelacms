@@ -247,6 +247,15 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
 
+  packages/schema-source:
+    dependencies:
+      '@skelacms/core':
+        specifier: workspace:*
+        version: link:../core
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
   packages/sdk: {}
 
 packages:

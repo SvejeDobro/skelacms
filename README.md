@@ -24,11 +24,12 @@ pnpm test:integration         # runs against real PostgreSQL
 
 ## Layout
 
-| Path                   | Contains                                        |
-| ---------------------- | ----------------------------------------------- |
-| `packages/core`        | Schema, data layer, hooks, access control, jobs |
-| `packages/api-rest`    | REST API                                        |
-| `packages/api-graphql` | GraphQL API                                     |
-| `packages/sdk`         | Typed client for frontends                      |
-| `packages/admin`       | Admin application                               |
-| `plugins/`             | Tier 2 plugins developed with the core          |
+| Path                     | Contains                                        |
+| ------------------------ | ----------------------------------------------- |
+| `packages/core`          | Schema, data layer, hooks, access control, jobs |
+| `packages/schema-source` | Source check of collection definition files     |
+| `packages/api-rest`      | REST API                                        |
+| `packages/api-graphql`   | GraphQL API                                     |
+| `packages/sdk`           | Typed client for frontends                      |
+| `packages/admin`         | Admin application                               |
+| `plugins/`               | Tier 2 plugins developed with the core          |

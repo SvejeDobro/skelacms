@@ -40,14 +40,15 @@ As soon as the code contains two ways of solving the same thing, work stops. One
 
 A pnpm workspace.
 
-| Path                   | Package                 | Contains                                        | May depend on            |
-| ---------------------- | ----------------------- | ----------------------------------------------- | ------------------------ |
-| `packages/core`        | `@skelacms/core`        | Schema, data layer, hooks, access control, jobs | no workspace package     |
-| `packages/api-rest`    | `@skelacms/api-rest`    | REST API                                        | `core`                   |
-| `packages/api-graphql` | `@skelacms/api-graphql` | GraphQL API                                     | `core`                   |
-| `packages/sdk`         | `@skelacms/sdk`         | Typed client for frontends                      | types from `core` only   |
-| `packages/admin`       | `@skelacms/admin`       | Admin application                               | `sdk`, types from `core` |
-| `plugins/*`            | `@skelacms/plugin-*`    | Tier 2 plugins                                  | `core`, `sdk`, `admin`   |
+| Path                     | Package                   | Contains                                                             | May depend on            |
+| ------------------------ | ------------------------- | -------------------------------------------------------------------- | ------------------------ |
+| `packages/core`          | `@skelacms/core`          | Schema, data layer, hooks, access control, jobs                      | no workspace package     |
+| `packages/schema-source` | `@skelacms/schema-source` | Source check of definition files, for the CLI and the schema builder | `core`                   |
+| `packages/api-rest`      | `@skelacms/api-rest`      | REST API                                                             | `core`                   |
+| `packages/api-graphql`   | `@skelacms/api-graphql`   | GraphQL API                                                          | `core`                   |
+| `packages/sdk`           | `@skelacms/sdk`           | Typed client for frontends                                           | types from `core` only   |
+| `packages/admin`         | `@skelacms/admin`         | Admin application                                                    | `sdk`, types from `core` |
+| `plugins/*`              | `@skelacms/plugin-*`      | Tier 2 plugins                                                       | `core`, `sdk`, `admin`   |
 
 Rules, enforced by `pnpm boundaries` (dependency-cruiser):
 
@@ -58,6 +59,7 @@ Rules, enforced by `pnpm boundaries` (dependency-cruiser):
 - Packages never depend on plugins. Plugins never depend on each other or on the API packages.
 - Another package is imported by its name, never by a path into its `src`.
 - **Only `packages/core/src/data` may import a database client** (ADR 0005).
+- **No server package and no browser package imports `schema-source`.** It brings the TypeScript compiler with it. Only the CLI and the schema builder's development server use it (ADR 0041).
 - Every import is declared in the `package.json` of the package that uses it.
 
 A workspace package exports its public API from `src/index.ts`. Anything not exported there is internal.
@@ -111,13 +113,14 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 - A library with a narrow job (mail, image processing, a job queue) sits behind our own interface. Only its adapter imports it, and a rule in `.dependency-cruiser.cjs` says so. The rule is added in the pull request that adds the library.
 - Foundation libraries are confined to the layer that owns them:
 
-  | Library                  | May be imported in                                   |
-  | ------------------------ | ---------------------------------------------------- |
-  | `pg`, Kysely             | `packages/core/src/data`                             |
-  | Fastify                  | the API packages and the server                      |
-  | graphql-js, GraphQL Yoga | `packages/api-graphql`                               |
-  | React                    | `packages/admin`                                     |
-  | TypeBox, Ajv             | the validation layer of `core`, and the API packages |
+  | Library                                    | May be imported in                                   |
+  | ------------------------------------------ | ---------------------------------------------------- |
+  | `pg`, Kysely                               | `packages/core/src/data`                             |
+  | Fastify                                    | the API packages and the server                      |
+  | graphql-js, GraphQL Yoga                   | `packages/api-graphql`                               |
+  | React                                      | `packages/admin`                                     |
+  | TypeBox, Ajv                               | the validation layer of `core`, and the API packages |
+  | the TypeScript compiler API (`typescript`) | `packages/schema-source`                             |
 
 - Types of foundation libraries never appear in a package's public API. A plugin sees our types only. The one exception is React in the admin plugin API.
 - Adding a foundation library, or widening where one may be imported, needs an ADR.

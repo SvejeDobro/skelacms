@@ -61,6 +61,21 @@ export const ERROR_CODES = {
   CONFIG_ENUM_WITHOUT_OPTIONS: 'CONFIG_ENUM_WITHOUT_OPTIONS',
   /** Two options of an enum have the same value. */
   CONFIG_DUPLICATE_ENUM_VALUE: 'CONFIG_DUPLICATE_ENUM_VALUE',
+
+  // --- Collection definition files (the source check) ---
+
+  /** The definition file is not valid TypeScript. */
+  CONFIG_SOURCE_SYNTAX_ERROR: 'CONFIG_SOURCE_SYNTAX_ERROR',
+  /** The file does not consist of one exported `defineCollection({...})` call. */
+  CONFIG_SOURCE_NOT_A_DEFINITION: 'CONFIG_SOURCE_NOT_A_DEFINITION',
+  /** The file contains a statement other than the import and the definition. */
+  CONFIG_SOURCE_UNEXPECTED_STATEMENT: 'CONFIG_SOURCE_UNEXPECTED_STATEMENT',
+  /** A value in the definition is computed, not written out as a literal. */
+  CONFIG_SOURCE_NOT_A_LITERAL: 'CONFIG_SOURCE_NOT_A_LITERAL',
+  /** The same key is written twice in one object. */
+  CONFIG_SOURCE_DUPLICATE_KEY: 'CONFIG_SOURCE_DUPLICATE_KEY',
+  /** A `__proto__` key, which would change the object and create no option. */
+  CONFIG_SOURCE_PROTO_KEY: 'CONFIG_SOURCE_PROTO_KEY',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

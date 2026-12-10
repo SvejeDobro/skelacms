@@ -1,0 +1,13 @@
+{
+  "name": "@skelacms/schema-source",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@skelacms/core": "workspace:*",
+    "typescript": "6.0.3"
+  }
+}

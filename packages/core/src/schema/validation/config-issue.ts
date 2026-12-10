@@ -5,6 +5,13 @@ import type { ErrorCode } from '../../errors/error-codes.ts';
  * (plan repository, ADR 0041). The validator reports every issue it finds,
  * not only the first.
  */
+/** A place in a definition file. Lines and columns start at 1. */
+export interface SourcePosition {
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+}
+
 export interface ConfigIssue {
   /** The collection's name. */
   readonly collection: string;
@@ -14,4 +21,9 @@ export interface ConfigIssue {
   readonly code: ErrorCode;
   /** For people. It names the valid values where there are any. */
   readonly message: string;
+  /**
+   * Where in the file the problem is. Only the source check knows it; a
+   * value has no position.
+   */
+  readonly position?: SourcePosition;
 }
