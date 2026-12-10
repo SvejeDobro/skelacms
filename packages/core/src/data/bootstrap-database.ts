@@ -169,6 +169,21 @@ async function differences(
         from pg_attribute a where a.attrelid = 'cms.migrations'::regclass and a.attnum > 0 and not a.attisdropped) = $1::text[]`,
     MIGRATIONS_COLUMNS,
   );
+  // The runner relies on both: without the primary key one number could be
+  // recorded twice.
+  add(
+    'the table cms.migrations has its primary key on number',
+    `exists (select 1 from pg_constraint k
+       where k.conrelid = 'cms.migrations'::regclass and k.contype = 'p'
+         and k.conkey = array(select a.attnum from pg_attribute a
+                              where a.attrelid = k.conrelid and a.attname = 'number'))`,
+  );
+  add(
+    'the table cms.migrations has its check that number is greater than 0',
+    `exists (select 1 from pg_constraint k
+       where k.conrelid = 'cms.migrations'::regclass and k.contype = 'c' and k.convalidated
+         and pg_get_constraintdef(k.oid) = 'CHECK ((number > 0))')`,
+  );
   add(
     'PUBLIC may neither connect to the database nor create temporary tables in it',
     `${publicHas('pg_database d', 'd.datacl', 'd', 'd.datdba')}d.datname = $1)`,

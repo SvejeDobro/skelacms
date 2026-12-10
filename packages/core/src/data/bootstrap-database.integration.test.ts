@@ -601,6 +601,49 @@ describe('a second run', () => {
     }
   });
 
+  test.each([
+    [
+      'its primary key',
+      'alter table cms.migrations drop constraint migrations_pkey',
+      'alter table cms.migrations add primary key (number)',
+      'the table cms.migrations has its primary key on number',
+    ],
+    [
+      'its primary key, replaced by one on another column',
+      'alter table cms.migrations drop constraint migrations_pkey, add primary key (name)',
+      'alter table cms.migrations drop constraint migrations_pkey, add primary key (number)',
+      'the table cms.migrations has its primary key on number',
+    ],
+    [
+      'its check on number',
+      'alter table cms.migrations drop constraint migrations_number_check',
+      'alter table cms.migrations add check (number > 0)',
+      'the table cms.migrations has its check that number is greater than 0',
+    ],
+    [
+      'its check on number, replaced by a weaker one',
+      'alter table cms.migrations drop constraint migrations_number_check, add constraint migrations_number_check check (number > -5)',
+      'alter table cms.migrations drop constraint migrations_number_check, add check (number > 0)',
+      'the table cms.migrations has its check that number is greater than 0',
+    ],
+  ])('is refused when cms.migrations lost %s', async (_what, change, restore, difference) => {
+    const asOwner = (sql: string): Promise<unknown> =>
+      installation.asDeployUser(`begin; set local role "${first.roles.owner}"; ${sql}; commit`);
+    await asOwner(change);
+    try {
+      const error = await failureOf(
+        bootstrapDatabase({ connectionString: installation.deployUrl }),
+      );
+
+      expect(error.details).toEqual({ differences: [difference] });
+    } finally {
+      await asOwner(restore);
+    }
+    expect(
+      (await bootstrapDatabase({ connectionString: installation.deployUrl })).alreadyDone,
+    ).toBe(true);
+  });
+
   test('is refused when cms.migrations belongs to another role', async () => {
     await installation.asSuperuser(`alter table cms.migrations owner to "${first.roles.admin}"`);
     try {
