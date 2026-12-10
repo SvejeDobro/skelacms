@@ -49,7 +49,7 @@ A workspace package exports its public API from `src/index.ts`. Anything not exp
 | Unit tests                 | Vitest                                                 | `pnpm test`                        |
 | Integration tests          | Vitest on real PostgreSQL                              | `pnpm test:integration`            |
 
-- Node 24 or newer. PostgreSQL 18 or newer (ADR 0036). pnpm is pinned in `package.json`.
+- Node 24.7.0 or newer, the release that added Argon2 to `node:crypto` (ADR 0034). PostgreSQL 18 or newer (ADR 0036). pnpm is pinned in `package.json`.
 - TypeScript runs with `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`.
 - Only erasable TypeScript syntax: no enums, namespaces or parameter properties. Use union types and `as const` objects.
 - Relative imports are written with the `.ts` extension.
@@ -70,7 +70,8 @@ The Node ecosystem is a regular target of attacks through packages. These rules 
 The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it on every installed dependency, transitive ones included.
 
 - **Distributed code** is every production dependency of a workspace package. The admin bundle ships to browsers, so its dependencies count as distributed. Allowed: MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Apache-2.0, 0BSD, BlueOak-1.0.0, CC0-1.0, Unlicense, Python-2.0.
-- **Development tools** are devDependencies. They may also be MPL, LGPL, GPL or EUPL. AGPL and source-available licences (SSPL, BUSL, Commons Clause) are never allowed.
+- **Whatever ends up in the build output is distributed, whatever its dependency type.** A devDependency whose code is bundled, such as runtime helpers or polyfills injected by a bundler, falls under the strict list. The check goes by dependency type today; when the admin is bundled, it must also read what the bundle contains.
+- **Development tools** are devDependencies that are not bundled. They may also be MPL, LGPL, GPL or EUPL. AGPL and source-available licences (SSPL, BUSL, Commons Clause) are never allowed.
 - A choice such as `(MIT OR GPL-3.0)` passes if one option is allowed. A combination with `AND` passes only if every part is.
 - A package with no licence, `UNLICENSED`, or a licence the check does not know fails.
 - An exception is an entry in `licenses.exceptions.json` with the package, the exact version, the licence, the scope, the reason and the pull request that approved it. It is reviewed like code. An exception that matches nothing installed fails the check, so upgrading the package forces a new review.
