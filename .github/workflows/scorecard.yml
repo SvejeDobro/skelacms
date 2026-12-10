@@ -1,0 +1,36 @@
+name: OpenSSF Scorecard
+
+# Scores how the repository itself is run: pinned actions, token permissions,
+# branch protection, dangerous workflow patterns. The results go to code
+# scanning and to scorecard.dev.
+
+on:
+  schedule:
+    - cron: '43 5 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  analysis:
+    name: Score the repository (OpenSSF Scorecard)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To upload the results to code scanning.
+      security-events: write
+      # To publish the results: the Scorecard API accepts them only with a
+      # token that proves which workflow produced them.
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: results.sarif

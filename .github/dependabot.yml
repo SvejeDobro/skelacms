@@ -1,0 +1,15 @@
+# Dependabot updates the GitHub Actions only.
+#
+# npm dependencies are not its job: an upgrade there is a pull request of
+# its own, made by hand (CONTRIBUTING.md, "Dependencies and the supply chain").
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # The same rule as minimumReleaseAge for npm packages: nothing younger
+    # than three days. A compromised release is usually found and pulled
+    # within that time.
+    cooldown:
+      default-days: 3

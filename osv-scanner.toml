@@ -1,0 +1,13 @@
+# Exceptions for the weekly OSV-Scanner run (.github/workflows/osv-scanner.yml).
+#
+# An exception is reviewed like code. Each one needs all three:
+#
+#   [[IgnoredVulns]]
+#   id = "GHSA-xxxx-xxxx-xxxx"
+#   ignoreUntil = 2027-01-31      # no exception without an end date
+#   reason = "Why it does not affect us, or what we are waiting for."
+#
+# When the date has passed the scan fails again, and the exception is either
+# removed or renewed with a new reason.
+#
+# There are none.
