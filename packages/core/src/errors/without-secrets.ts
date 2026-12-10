@@ -26,10 +26,24 @@ export function withoutSecrets(error: unknown, secrets: readonly string[]): Erro
   if (!(error instanceof Error)) {
     return new Error(scrub(String(error), secrets));
   }
-  const copy = new Error(scrub(error.message, secrets));
+  const code: unknown = (error as { code?: unknown }).code;
+  // Node gives an AggregateError with an empty message when a host name
+  // resolves to several addresses and each refuses. What happened is in its
+  // code and in the errors it holds.
+  const message =
+    error.message !== ''
+      ? error.message
+      : [
+          ...(typeof code === 'string' ? [code] : []),
+          ...(error instanceof AggregateError
+            ? error.errors.map((inner: unknown) =>
+                inner instanceof Error ? inner.message : String(inner),
+              )
+            : []),
+        ].join(': ') || error.name;
+  const copy = new Error(scrub(message, secrets));
   Object.defineProperty(copy, 'name', { value: error.name, configurable: true, writable: true });
   if (error.stack !== undefined) copy.stack = scrub(error.stack, secrets);
-  const code: unknown = (error as { code?: unknown }).code;
   if (typeof code === 'string') {
     Object.defineProperty(copy, 'code', { value: scrub(code, secrets), enumerable: true });
   }

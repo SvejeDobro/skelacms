@@ -68,6 +68,18 @@ async function differences(
       role,
     );
     add(
+      `the role ${role} has no attribute: not SUPERUSER, CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS`,
+      'not exists (select 1 from pg_roles where rolname = $1 and (rolsuper or rolcreaterole or rolcreatedb or rolreplication or rolbypassrls))',
+      role,
+    );
+    // The most dangerous change of all: the admin role made a member of the
+    // owner role, or any of the three of a role that reaches further.
+    add(
+      `the role ${role} is a member of no other role`,
+      'not exists (select 1 from pg_auth_members m join pg_roles r on r.oid = m.member where r.rolname = $1)',
+      role,
+    );
+    add(
       `the role ${role} may connect to the database`,
       "has_database_privilege($1, $2, 'CONNECT')",
       role,
@@ -112,7 +124,7 @@ async function differences(
   }
   add(
     `the role ${roles.admin} may read cms.installation and not change it`,
-    "has_table_privilege($1, 'cms.installation', 'SELECT') and not has_table_privilege($1, 'cms.installation', 'INSERT, UPDATE, DELETE, TRUNCATE')",
+    "has_table_privilege($1, 'cms.installation', 'SELECT') and not has_table_privilege($1, 'cms.installation', 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN')",
     roles.admin,
   );
   add(
@@ -141,6 +153,44 @@ async function differences(
     if (!ok) found.push(what);
   }
   return found;
+}
+
+/**
+ * What a database holds that an empty one does not.
+ *
+ * The bootstrap takes CONNECT from PUBLIC, which would lock out whatever
+ * else uses the database, so it sets up an empty database only. Empty means:
+ * no schema of anyone's, nothing in `public`, and no CONNECT granted to
+ * anyone but PUBLIC and the owner. What belongs to an extension does not
+ * count: managed services install some by themselves.
+ */
+async function contentsOf(client: Client, database: string): Promise<string[]> {
+  const notOfAnExtension = (catalog: string): string =>
+    `not exists (select 1 from pg_depend d where d.classid = '${catalog}'::regclass and d.objid = o.oid and d.deptype = 'e')`;
+  const found = await client.query<{ what: string }>(
+    `select 'the schema ' || o.nspname as what from pg_namespace o
+       where o.nspname <> 'public' and o.nspname <> 'information_schema' and o.nspname !~ '^pg_'
+         and ${notOfAnExtension('pg_namespace')}
+     union all
+     select 'the relation public.' || o.relname from pg_class o
+       where o.relnamespace = 'public'::regnamespace and o.relkind <> 'c' and ${notOfAnExtension('pg_class')}
+     union all
+     select 'the function public.' || o.proname from pg_proc o
+       where o.pronamespace = 'public'::regnamespace and ${notOfAnExtension('pg_proc')}
+     union all
+     select 'the type public.' || o.typname from pg_type o
+       where o.typnamespace = 'public'::regnamespace and ${notOfAnExtension('pg_type')}
+         -- Not the row type of a relation and not the array type of another type.
+         and (o.typrelid = 0 or exists (select 1 from pg_class c where c.oid = o.typrelid and c.relkind = 'c'))
+         and not exists (select 1 from pg_type element where element.typarray = o.oid)
+     union all
+     select 'CONNECT granted to ' || r.rolname
+       from pg_database d, aclexplode(d.datacl) as entry join pg_roles r on r.oid = entry.grantee
+       where d.datname = $1 and entry.privilege_type = 'CONNECT' and entry.grantee <> d.datdba
+     order by 1`,
+    [database],
+  );
+  return found.rows.map((row) => row.what);
 }
 
 /** Sets up a database that has none of the three schemas. */
@@ -348,6 +398,13 @@ async function bootstrap(client: Client, rolePrefix: string | undefined): Promis
   }
 
   const roles = roleNamesFor(rolePrefix ?? who.database);
+  const contents = await contentsOf(client, who.database);
+  if (contents.length > 0) {
+    throw conflict(
+      `The database ${who.database} is not empty: ${contents.join(', ')}. The bootstrap takes the right to connect from everyone but its own roles, so it sets up an empty database only. Create a database for this installation.`,
+      { found: contents },
+    );
+  }
   await create(client, who.database, roles);
   return { database: who.database, deployUser: who.user, roles, alreadyDone: false };
 }

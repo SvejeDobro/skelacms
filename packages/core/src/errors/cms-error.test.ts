@@ -59,6 +59,28 @@ describe('a cause without secrets', () => {
     expect(Object.hasOwn(copy, 'input')).toBe(false);
   });
 
+  test('gives an error with an empty message one from its code and the errors it holds', () => {
+    // What Node throws when localhost resolves to ::1 and 127.0.0.1 and both refuse.
+    const original = Object.assign(
+      new AggregateError(
+        [new Error('connect ECONNREFUSED ::1:5432'), new Error('refused hunter2 at 127.0.0.1')],
+        '',
+      ),
+      { code: 'ECONNREFUSED' },
+    );
+
+    const copy = withoutSecrets(original, ['hunter2']);
+
+    expect(copy.message).toBe(
+      'ECONNREFUSED: connect ECONNREFUSED ::1:5432: refused *** at 127.0.0.1',
+    );
+    expect(Object.hasOwn(copy, 'errors')).toBe(false);
+  });
+
+  test('and its name when it has nothing else', () => {
+    expect(withoutSecrets(new RangeError(''), []).message).toBe('RangeError');
+  });
+
   test('makes an error of something that is not one', () => {
     expect(withoutSecrets('failed with hunter2', ['hunter2']).message).toBe('failed with ***');
   });

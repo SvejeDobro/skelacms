@@ -12,9 +12,10 @@ import { createTestInstallation, type TestInstallation } from './testing/test-in
 // may create roles, and is not a superuser.
 
 const NAME = 'skelatest_boot';
-const DASHED = 'skelatest_boot-shop';
+const DASHED = 'skelatest_boot_dashed-shop';
 const SECOND = 'skelatest_boot_second';
 const BARE = 'skelatest_boot_bare';
+const EXTENDED = 'skelatest_boot_extended';
 
 let installation: TestInstallation;
 let first: BootstrapResult;
@@ -67,7 +68,7 @@ async function catalogSnapshot(): Promise<unknown> {
 }
 
 beforeAll(async () => {
-  installation = await createTestInstallation(NAME, [DASHED, SECOND, BARE]);
+  installation = await createTestInstallation(NAME, [DASHED, SECOND, BARE, EXTENDED]);
   first = await bootstrapDatabase({ connectionString: installation.deployUrl });
   admin = await installation.connect(
     await installation.createLoginUser('server', [first.roles.admin]),
@@ -202,6 +203,11 @@ describe('what the admin role may do after the bootstrap', () => {
     expect(await refusalOf(admin, 'truncate cms.installation')).toContain(
       'permission denied for table installation',
     );
+    await admin.query('begin');
+    expect(
+      await refusalOf(admin, 'lock table cms.installation in access exclusive mode'),
+    ).toContain('permission denied for table installation');
+    await admin.query('rollback');
   });
 
   test.each(['content', 'published', 'cms', 'public'])(
@@ -363,6 +369,89 @@ describe('a second run', () => {
     }
   });
 
+  test('is refused when the admin role was made a member of the owner role', async () => {
+    await installation.asDeployUser(`grant "${first.roles.owner}" to "${first.roles.admin}"`);
+    try {
+      const error = await failureOf(
+        bootstrapDatabase({ connectionString: installation.deployUrl }),
+      );
+
+      expect(error.code).toBe('DB_BOOTSTRAP_CONFLICT');
+      // As a member of the owner role it also has everything the owner has,
+      // and the check says so as well.
+      expect(error.details).toMatchObject({
+        differences: expect.arrayContaining([
+          `the role ${first.roles.admin} is a member of no other role`,
+          `the role ${first.roles.admin} may create nothing in the schema content`,
+        ]) as unknown,
+      });
+    } finally {
+      await installation.asDeployUser(`revoke "${first.roles.owner}" from "${first.roles.admin}"`);
+    }
+  });
+
+  test('is refused when a role was made a member of a role that reads everything', async () => {
+    await installation.asSuperuser(`grant pg_read_all_data to "${first.roles.delivery}"`);
+    try {
+      const error = await failureOf(
+        bootstrapDatabase({ connectionString: installation.deployUrl }),
+      );
+
+      expect(error.details).toMatchObject({
+        differences: expect.arrayContaining([
+          `the role ${first.roles.delivery} is a member of no other role`,
+        ]) as unknown,
+      });
+    } finally {
+      await installation.asSuperuser(`revoke pg_read_all_data from "${first.roles.delivery}"`);
+    }
+  });
+
+  test.each(['superuser', 'createrole', 'createdb', 'replication', 'bypassrls'])(
+    'is refused when a role was given the attribute %s',
+    async (attribute) => {
+      await installation.asSuperuser(`alter role "${first.roles.admin}" ${attribute}`);
+      try {
+        const error = await failureOf(
+          bootstrapDatabase({ connectionString: installation.deployUrl }),
+        );
+
+        expect(error.code).toBe('DB_BOOTSTRAP_CONFLICT');
+        // A superuser has every privilege, so that attribute shows up in other checks too.
+        expect(error.details).toMatchObject({
+          differences: expect.arrayContaining([
+            `the role ${first.roles.admin} has no attribute: not SUPERUSER, CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS`,
+          ]) as unknown,
+        });
+      } finally {
+        await installation.asSuperuser(`alter role "${first.roles.admin}" no${attribute}`);
+      }
+    },
+  );
+
+  test.each(['trigger', 'references', 'maintain', 'insert'])(
+    'is refused when the admin role was granted %s on cms.installation',
+    async (privilege) => {
+      const grant = `begin; set local role "${first.roles.owner}"; grant ${privilege} on cms.installation to "${first.roles.admin}"; commit`;
+      await installation.asDeployUser(grant);
+      try {
+        const error = await failureOf(
+          bootstrapDatabase({ connectionString: installation.deployUrl }),
+        );
+
+        expect(error.details).toEqual({
+          differences: [
+            `the role ${first.roles.admin} may read cms.installation and not change it`,
+          ],
+        });
+      } finally {
+        await installation.asDeployUser(
+          grant.replace(`grant ${privilege}`, `revoke ${privilege}`).replace(' to "', ' from "'),
+        );
+      }
+    },
+  );
+
   test('by a user that may not act as the owner role is refused', async () => {
     const error = await failureOf(
       bootstrapDatabase({ connectionString: installation.urlOf(`${NAME}_server`) }),
@@ -405,8 +494,87 @@ describe('a database the bootstrap refuses, changing nothing', () => {
     expect(await schemasOf(DASHED)).toEqual(['cms', 'content', 'published']);
   });
 
-  test('the role names are taken by another installation in the same cluster', async () => {
+  test('it has a schema of someone else, so something else lives in it', async () => {
     await installation.createDatabase(SECOND, `${NAME}_deploy`);
+    const url = installation.urlOf(`${NAME}_deploy`, SECOND);
+    const client = await installation.connect(url);
+    await client.query('create schema billing');
+    try {
+      const error = await failureOf(
+        bootstrapDatabase({ connectionString: url, rolePrefix: 'skelatest_boot_used' }),
+      );
+
+      expect(error.code).toBe('DB_BOOTSTRAP_CONFLICT');
+      expect(error.details).toEqual({ found: ['the schema billing'] });
+      expect(error.message).toContain('is not empty');
+      expect(await schemasOf(SECOND)).toEqual([]);
+    } finally {
+      await client.query('drop schema billing');
+    }
+  });
+
+  test('it has a table, a function or a type in the schema public', async () => {
+    const url = installation.urlOf(`${NAME}_deploy`, SECOND);
+    const client = await installation.connect(url);
+    await client.query(
+      `create table public.invoices (id int primary key);
+       create function public.total() returns int language sql return 1;
+       create type public.mood as enum ('fine')`,
+    );
+    try {
+      const error = await failureOf(
+        bootstrapDatabase({ connectionString: url, rolePrefix: 'skelatest_boot_used' }),
+      );
+
+      expect(error.code).toBe('DB_BOOTSTRAP_CONFLICT');
+      expect(error.details).toEqual({
+        found: [
+          'the function public.total',
+          'the relation public.invoices',
+          'the relation public.invoices_pkey',
+          'the type public.mood',
+        ],
+      });
+      expect(await schemasOf(SECOND)).toEqual([]);
+    } finally {
+      await client.query(
+        'drop table public.invoices; drop function public.total(); drop type public.mood',
+      );
+    }
+  });
+
+  test('someone else was granted the right to connect to it, and would lose nothing but is in use', async () => {
+    const url = installation.urlOf(`${NAME}_deploy`, SECOND);
+    await installation.createLoginUser('tenant');
+    const client = await installation.connect(url);
+    await client.query(`grant connect on database "${SECOND}" to "${NAME}_tenant"`);
+    try {
+      const error = await failureOf(
+        bootstrapDatabase({ connectionString: url, rolePrefix: 'skelatest_boot_used' }),
+      );
+
+      expect(error.code).toBe('DB_BOOTSTRAP_CONFLICT');
+      expect(error.details).toEqual({ found: [`CONNECT granted to ${NAME}_tenant`] });
+      expect(await schemasOf(SECOND)).toEqual([]);
+    } finally {
+      await client.query(`revoke connect on database "${SECOND}" from "${NAME}_tenant"`);
+    }
+  });
+
+  test('what belongs to an extension does not count: managed services install some themselves', async () => {
+    const url = installation.urlOf(`${NAME}_deploy`, EXTENDED);
+    await installation.createDatabase(EXTENDED, `${NAME}_deploy`);
+    await installation.asSuperuserIn(EXTENDED, 'create extension citext schema public');
+
+    const result = await bootstrapDatabase({
+      connectionString: url,
+      rolePrefix: 'skelatest_boot_ext',
+    });
+
+    expect(result.alreadyDone).toBe(false);
+  });
+
+  test('the role names are taken by another installation in the same cluster', async () => {
     const url = installation.urlOf(`${NAME}_deploy`, SECOND);
 
     // The prefix of the first installation, asked for in a second database.

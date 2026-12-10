@@ -33,6 +33,11 @@ export interface TestInstallation {
   readonly createLoginUser: (suffix: string, memberOf?: readonly string[]) => Promise<string>;
   /** The connection string of another database in this test, made by `createDatabase`. */
   readonly urlOf: (user: string, database?: string) => string;
+  /** Runs SQL in another database of this test as the development superuser. */
+  readonly asSuperuserIn: <Row extends object = Record<string, unknown>>(
+    database: string,
+    sql: string,
+  ) => Promise<Row[]>;
   /** Creates one more database, owned by the given user. */
   readonly createDatabase: (database: string, owner: string) => Promise<void>;
   /** Opens a connection that is closed when the installation is disposed of. */
@@ -45,8 +50,10 @@ export interface TestInstallation {
 const TEST_PASSWORD = 'skelacms-test';
 
 /**
- * @param name lowercase letters, digits and underscores. It must be unique
- *   among the integration test files, because roles are shared by the cluster.
+ * @param name `skelatest_` and then lowercase letters and digits, without a
+ *   further underscore. It must be unique among the integration test files,
+ *   because roles are shared by the cluster. Every role and database of the
+ *   test is named `<name>_...`, so the names of two tests never overlap.
  * @param otherDatabases names of further databases the test will create, so
  *   that what an interrupted run left behind is cleaned up first
  */
@@ -58,7 +65,13 @@ export async function createTestInstallation(
   if (superuserUrl === undefined || superuserUrl === '') {
     throw new Error('DATABASE_URL is not set. Integration tests need a real PostgreSQL database.');
   }
-  if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new Error(`Not a usable test name: ${name}`);
+  // No underscore after the prefix: then no test name is the start of another
+  // one's role names, and cleaning up by pattern removes this test's roles only.
+  if (!/^skelatest_[a-z0-9]+$/.test(name)) {
+    throw new Error(
+      `Not a usable test name: ${name}. It is "skelatest_" and then lowercase letters and digits only.`,
+    );
+  }
 
   const deployUser = `${name}_deploy`;
   const databases = [name, ...otherDatabases];
@@ -110,16 +123,19 @@ export async function createTestInstallation(
     `create database ${escapeIdentifier(name)} owner ${escapeIdentifier(deployUser)}`,
   );
 
+  const inDatabase = <Row extends object>(database: string, sql: string): Promise<Row[]> => {
+    const url = new URL(superuserUrl);
+    url.pathname = `/${encodeURIComponent(database)}`;
+    return run<Row>(url.toString(), sql);
+  };
+
   const deployUrl = urlOf(deployUser);
   return {
     name,
     deployUrl,
     urlOf,
-    asSuperuser: (sql) => {
-      const url = new URL(superuserUrl);
-      url.pathname = `/${encodeURIComponent(name)}`;
-      return run(url.toString(), sql);
-    },
+    asSuperuser: (sql) => inDatabase(name, sql),
+    asSuperuserIn: inDatabase,
     asDeployUser: (sql) => run(deployUrl, sql),
     createLoginUser: async (suffix, memberOf = []) => {
       const user = `${name}_${suffix}`;
