@@ -11,8 +11,8 @@ const refused = (sql: string): string[] =>
 describe('splitting a file into statements', () => {
   test('one statement per semicolon, with the line it starts on', () => {
     expect(splitStatements('CREATE TABLE a (x int);\n\n  ALTER TABLE a ADD y int;\n')).toEqual([
-      { line: 1, words: ['CREATE', 'TABLE', 'A'] },
-      { line: 3, words: ['ALTER', 'TABLE', 'A', 'ADD', 'Y'] },
+      { line: 1, words: ['CREATE', 'TABLE', 'A'], contains: [] },
+      { line: 3, words: ['ALTER', 'TABLE', 'A', 'ADD', 'Y'], contains: [] },
     ]);
   });
 
@@ -198,14 +198,58 @@ describe('statements a migration may not contain', () => {
     expect(refused(sql)).toEqual(['0002_x.sql:1']);
   });
 
+  test.each([
+    "SELECT pg_catalog.set_config('role', 'other', false)",
+    "SELECT set_config('search_path', 'content', true)",
+    "SELECT SET_CONFIG('role', 'other', false)",
+    "SELECT \"set_config\"('role', 'other', false)",
+    "SELECT pg_catalog . \"set_config\" ('role', 'other', false)",
+    "SELECT 1 WHERE 'x' = /* c */ set_config('role', 'other', false)",
+    "CREATE VIEW published.v AS SELECT set_config('role', 'other', false)",
+  ])('set_config, wherever it stands in a statement: %s', (statement) => {
+    const issues = findRefusedStatements('0002_x.sql', 'SELECT 1;\n' + statement + ';');
+    expect(issues.map((issue) => issue.subject)).toEqual(['0002_x.sql:2']);
+    expect(issues[0]?.message).toContain('set_config');
+  });
+
+  test.each([
+    'SET LOCAL U&"\\0072ole" = \'other\'',
+    'SET LOCAL u&"\\0072ole" = \'other\'',
+    "SELECT U&\"\\0073et_config\"('role', 'other', false)",
+    "SELECT U&'\\0061'",
+    'CREATE TABLE content.x (U&"d\\0061ta" text)',
+    'SELECT U&"a" UESCAPE \'!\'',
+  ])('a Unicode escape, which is never decoded and so never allowed: %s', (statement) => {
+    const issues = findRefusedStatements('0002_x.sql', statement + ';');
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.message).toContain('Unicode escapes');
+  });
+
+  test.each([
+    "SELECT 'set_config(1)', 'U&\"x\"'",
+    'SELECT 1 -- set_config U&"x"',
+    "SELECT 1 /* set_config( U&'x' */",
+    'SELECT u & 1 FROM content.t',
+    'SELECT "U" FROM content.t',
+    'SELECT "SET_CONFIG"()',
+    'SELECT my_set_config(), set_configuration FROM content.t',
+    "COMMENT ON TABLE content.t IS 'see set_config'",
+  ])('neither, where it only looks like one: %s', (statement) => {
+    expect(refused(statement + ';')).toEqual([]);
+  });
+
+  test('a statement refused for its first words is reported once', () => {
+    expect(
+      refused("RESET ROLE; SET ROLE U&\"x\"; SELECT set_config('a', 'b', true), U&'c';"),
+    ).toHaveLength(3);
+  });
+
   // The limit of this check, written down as tests: it reads the first
   // words of statements and nothing inside them (ADR 0050).
   test.each([
     "DO $$ BEGIN EXECUTE 'reset role'; END $$",
-    "SELECT pg_catalog.set_config('role', 'other', false)",
-    "SELECT pg_catalog.set_config('search_path', 'content', false)",
-    // A Unicode-escaped identifier is not decoded: this is SET LOCAL role.
-    'SET LOCAL U&"\\0072ole" = \'other\'',
+    "DO $$ BEGIN PERFORM set_config('role', 'other', false); END $$",
+    "DO $$ BEGIN EXECUTE 'select set_config(''role'', ''other'', false)'; END $$",
   ])('not caught, and known: %s', (statement) => {
     expect(refused(statement + ';')).toEqual([]);
   });

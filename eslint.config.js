@@ -176,7 +176,9 @@ export default defineConfig(
     rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL),
   },
   {
-    // Refuses search_path in migration files, and has to name it to do so.
+    // The one exemption from the search_path rule (ADR 0026). This file enforces
+    // the same invariant: it refuses search_path in migration files, and has to
+    // name it to do so. Every other rule applies to it. Do not add a second file.
     files: ['packages/core/src/data/migrations/sql-statements.ts'],
     rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL),
   },

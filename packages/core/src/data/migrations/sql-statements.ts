@@ -10,9 +10,9 @@ import type { MigrationIssue } from './diff-storage.ts';
 // anything runs.
 //
 // THIS GUARDS REVIEWED CODE AGAINST AN ACCIDENT. IT DOES NOT STOP INTENT.
-// A DO block that EXECUTEs 'reset role', or SELECT set_config('role', ...),
-// does the same and passes: only the first words of each statement are
-// looked at. Whoever writes a migration is the owner already.
+// A DO block that EXECUTEs 'reset role' does the same and passes: the first
+// words of each statement are looked at, and two things anywhere in it
+// (set_config, a Unicode escape), but never the inside of a string. Whoever writes a migration is the owner already.
 //
 // The file is split by a small lexer, not by regular expressions over the
 // text: a keyword in a comment or a string is not a statement, and a
@@ -27,9 +27,28 @@ export interface SqlStatement {
    * word. A quoted identifier counts as a word: SET "role" is SET ROLE.
    */
   readonly words: readonly string[];
+  /**
+   * What it contains, anywhere outside a comment or a string, that a
+   * migration may not: a Unicode-escaped identifier or string (U&"..."),
+   * or the name of the function set_config.
+   */
+  readonly contains: readonly ('unicodeEscape' | 'setConfig')[];
 }
 
 const MAX_WORDS = 5;
+
+interface OpenStatement {
+  line: number;
+  words: string[];
+  isCollecting: boolean;
+  contains: Set<'unicodeEscape' | 'setConfig'>;
+}
+
+const closed = (statement: OpenStatement): SqlStatement => ({
+  line: statement.line,
+  words: statement.words,
+  contains: [...statement.contains].sort(),
+});
 
 /**
  * The opening of a dollar-quoted string at an index, or undefined when the
@@ -71,7 +90,7 @@ export function splitStatements(sql: string): SqlStatement[] {
   const statements: SqlStatement[] = [];
   let line = 1;
   let index = 0;
-  let current: { line: number; words: string[]; isCollecting: boolean } | undefined;
+  let current: OpenStatement | undefined;
 
   const advance = (to: number): void => {
     for (let position = index; position < to && position < sql.length; position += 1) {
@@ -79,8 +98,8 @@ export function splitStatements(sql: string): SqlStatement[] {
     }
     index = Math.min(to, sql.length);
   };
-  const start = (): { line: number; words: string[]; isCollecting: boolean } => {
-    current ??= { line, words: [], isCollecting: true };
+  const start = (): OpenStatement => {
+    current ??= { line, words: [], isCollecting: true, contains: new Set() };
     return current;
   };
   const addWord = (word: string): void => {
@@ -133,7 +152,7 @@ export function splitStatements(sql: string): SqlStatement[] {
       }
       advance(position);
     } else if (character === ';') {
-      if (current !== undefined) statements.push({ line: current.line, words: current.words });
+      if (current !== undefined) statements.push(closed(current));
       current = undefined;
       advance(index + 1);
     } else if (character === "'") {
@@ -141,7 +160,9 @@ export function splitStatements(sql: string): SqlStatement[] {
       advance(endOfQuoted(index, "'", false));
     } else if (character === '"') {
       const end = endOfQuoted(index, '"', false);
-      addWord(sql.slice(index + 1, end - 1).replaceAll('""', '"'));
+      const identifier = sql.slice(index + 1, end - 1).replaceAll('""', '"');
+      if (identifier === 'set_config') start().contains.add('setConfig');
+      addWord(identifier);
       advance(end);
     } else if (character === '$') {
       const tag = dollarTag(sql, index);
@@ -161,6 +182,10 @@ export function splitStatements(sql: string): SqlStatement[] {
         stopCollecting();
         advance(endOfQuoted(end, "'", /^[eE]$/.test(word)));
       } else {
+        if (word.toLowerCase() === 'set_config') start().contains.add('setConfig');
+        // U&"..." and U&'...': an identifier or a string with Unicode escapes.
+        const opensEscape = sql[end] === '&' && (sql[end + 1] === '"' || sql[end + 1] === "'");
+        if (/^[uU]$/.test(word) && opensEscape) start().contains.add('unicodeEscape');
         addWord(word);
         advance(end);
       }
@@ -169,7 +194,7 @@ export function splitStatements(sql: string): SqlStatement[] {
       advance(index + 1);
     }
   }
-  if (current !== undefined) statements.push({ line: current.line, words: current.words });
+  if (current !== undefined) statements.push(closed(current));
   return statements;
 }
 
@@ -192,6 +217,11 @@ const CHANGES_THE_SEARCH_PATH =
   'it changes search_path. A migration runs with an empty one and writes its schemas out';
 const OUTLIVES_THE_TRANSACTION =
   'it changes a setting beyond this transaction, and with it the migrations that follow. Use SET LOCAL';
+
+const USES_A_UNICODE_ESCAPE =
+  'it has an identifier or a string with Unicode escapes (U&"..." or U&\'...\'), which this check cannot read. Write it without the escapes';
+const CALLS_SET_CONFIG =
+  'it names set_config, which changes a setting, the role and search_path among them, as SET does. Use SET LOCAL';
 
 /** Why a statement that starts with these words is refused, or undefined when it is not. */
 function reasonToRefuse(words: readonly string[]): string | undefined {
@@ -234,7 +264,13 @@ function reasonToRefuse(words: readonly string[]): string | undefined {
 export function findRefusedStatements(fileName: string, sql: string): MigrationIssue[] {
   const issues: MigrationIssue[] = [];
   for (const statement of splitStatements(sql)) {
-    const reason = reasonToRefuse(statement.words);
+    const reason =
+      reasonToRefuse(statement.words) ??
+      (statement.contains.includes('unicodeEscape')
+        ? USES_A_UNICODE_ESCAPE
+        : statement.contains.includes('setConfig')
+          ? CALLS_SET_CONFIG
+          : undefined);
     if (reason === undefined) continue;
     const shown = statement.words.slice(0, 3).join(' ');
     issues.push({

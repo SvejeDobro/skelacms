@@ -2,7 +2,7 @@ import { escapeIdentifier } from 'pg';
 
 import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
-import { type InstallationRoles, isRoleName } from '../role-names.ts';
+import { areInstallationRoles, type InstallationRoles } from '../role-names.ts';
 import type { MigrationIssue } from './diff-storage.ts';
 
 // The placeholders for roles in a migration file (plan repository, ADR 0051).
@@ -44,9 +44,9 @@ export function findUnknownPlaceholders(fileName: string, sql: string): Migratio
 /**
  * Puts the role names of the installation in the place of the placeholders.
  *
- * The names come from `cms.installation`, which is data. Each must have
- * the shape of a role name, or nothing is replaced: a row that fails was
- * tampered with. A name that passes is still inserted only through
+ * The names come from `cms.installation`, which is data. Together they must
+ * be the three names of one prefix, or nothing is replaced: a row that fails
+ * was tampered with. A name that passes is still inserted only through
  * `escapeIdentifier`. Nothing else is ever put into the text of a migration.
  *
  * The replacement is textual and does not know SQL: a placeholder inside a
@@ -59,14 +59,12 @@ export function fillRolePlaceholders(
   sql: string,
   roles: InstallationRoles,
 ): string {
-  for (const kind of ['owner', 'admin', 'delivery'] as const) {
-    if (!isRoleName(roles[kind])) {
-      throw new CmsError(
-        ERROR_CODES.DB_INSTALLATION_ROLES_INVALID,
-        `cms.installation records a name for the ${kind} role that cannot be a role name of this tool. The table was changed by something else. Nothing was run.`,
-        { details: { role: kind } },
-      );
-    }
+  if (!areInstallationRoles(roles)) {
+    // The names are not repeated: they are whatever someone put there.
+    throw new CmsError(
+      ERROR_CODES.DB_INSTALLATION_ROLES_INVALID,
+      'cms.installation does not record the three role names of one prefix (<prefix>_owner, <prefix>_admin, <prefix>_delivery), as "skelacms db bootstrap" writes them. The table was changed by something else. Nothing was run.',
+    );
   }
   const unknown = findUnknownPlaceholders(fileName, sql);
   if (unknown[0] !== undefined) {

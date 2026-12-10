@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
-import { isRoleName } from '../role-names.ts';
+import { areInstallationRoles } from '../role-names.ts';
 import { fillRolePlaceholders, findUnknownPlaceholders } from './role-placeholders.ts';
 
 const ROLES = { owner: 'acme_owner', admin: 'acme_admin', delivery: 'acme_delivery' };
@@ -81,14 +81,47 @@ describe('a role name in cms.installation is data', () => {
       expect.unreachable();
     } catch (error) {
       expect(String(error)).not.toContain('DROP');
-      expect(JSON.stringify((error as CmsError).details)).not.toContain('DROP');
+      expect(JSON.stringify((error as CmsError).details ?? {})).not.toContain('DROP');
     }
   });
 
-  test('isRoleName accepts what the bootstrap writes', () => {
-    expect(isRoleName('acme_admin')).toBe(true);
-    expect(isRoleName('shop2_delivery')).toBe(true);
-    expect(isRoleName('a'.repeat(63))).toBe(true);
+  test('three well-formed names that are not the names of one prefix are refused', () => {
+    const swapped = { owner: 'acme_owner', admin: 'acme_delivery', delivery: 'acme_admin' };
+    const inconsistent = [
+      swapped,
+      { owner: 'acme_admin', admin: 'acme_owner', delivery: 'acme_delivery' },
+      { owner: 'acme_owner', admin: 'acme_admin', delivery: 'acme_admin' },
+      { owner: 'acme_owner', admin: 'other_admin', delivery: 'acme_delivery' },
+      { owner: 'acme_owner', admin: 'acme_admin', delivery: 'other_delivery' },
+      { owner: 'acme', admin: 'acme_admin', delivery: 'acme_delivery' },
+      { owner: '_owner', admin: '_admin', delivery: '_delivery' },
+      { owner: 'pg_x_owner', admin: 'pg_x_admin', delivery: 'pg_x_delivery' },
+    ];
+    for (const roles of inconsistent) {
+      expect(areInstallationRoles(roles)).toBe(false);
+      expect(codeOf(() => fillRolePlaceholders('0001_x.sql', GRANTS, roles))).toBe(
+        ERROR_CODES.DB_INSTALLATION_ROLES_INVALID,
+      );
+    }
+  });
+
+  test('what the bootstrap writes is accepted', () => {
+    expect(areInstallationRoles(ROLES)).toBe(true);
+    expect(
+      areInstallationRoles({
+        owner: 'shop_2_owner',
+        admin: 'shop_2_admin',
+        delivery: 'shop_2_delivery',
+      }),
+    ).toBe(true);
+    const longest = 'a'.repeat(54);
+    expect(
+      areInstallationRoles({
+        owner: longest + '_owner',
+        admin: longest + '_admin',
+        delivery: longest + '_delivery',
+      }),
+    ).toBe(true);
   });
 });
 

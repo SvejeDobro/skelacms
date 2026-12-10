@@ -49,10 +49,26 @@ export function roleNamesFor(prefix: string): InstallationRoles {
 }
 
 /**
- * Whether a name read from `cms.installation` could have been written by
- * the bootstrap: the shape of a prefix with a suffix. The names in that table
- * are data, and are checked before they come near SQL (ADR 0051).
+ * Whether three names read from `cms.installation` are what the bootstrap
+ * writes: the names of one prefix, each in its own place. The names in that
+ * table are data, and are checked before they come near SQL (ADR 0051).
+ *
+ * Together, not one by one: a row with the admin and the delivery name
+ * swapped has three well-formed names, and would hand the delivery role the
+ * grants of the admin.
  */
-export function isRoleName(name: string): boolean {
-  return PREFIX.test(name) && name.length <= MAX_NAME_LENGTH && !name.startsWith('pg_');
+export function areInstallationRoles(roles: InstallationRoles): boolean {
+  const suffix = '_owner';
+  if (!roles.owner.endsWith(suffix)) return false;
+  let expected: InstallationRoles;
+  try {
+    expected = roleNamesFor(roles.owner.slice(0, -suffix.length));
+  } catch {
+    return false;
+  }
+  return (
+    roles.owner === expected.owner &&
+    roles.admin === expected.admin &&
+    roles.delivery === expected.delivery
+  );
 }
