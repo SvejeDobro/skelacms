@@ -1,4 +1,4 @@
-import { defineCollection } from '../../../schema/collection-definition.ts';
+import { defineCollection } from '@skelacms/core';
 
 /**
  * The collection the vertical prototype is built around

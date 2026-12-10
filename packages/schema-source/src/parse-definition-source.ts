@@ -3,6 +3,14 @@ import ts from 'typescript';
 /** The name of the function a definition file calls. */
 export const DEFINE = 'defineCollection';
 
+/**
+ * The one module a definition file may import it from (plan repository,
+ * ADR 0045). Tools read a definition from its text and take `defineCollection`
+ * to return its argument unchanged. That holds for this module and cannot
+ * be known for any other.
+ */
+export const DEFINE_MODULE = '@skelacms/core';
+
 export interface ParsedDefinitionSource {
   readonly sourceFile: ts.SourceFile;
   /** Syntax errors only. No types are checked. */

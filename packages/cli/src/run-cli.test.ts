@@ -5,7 +5,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,8 +15,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { runCli } from './run-cli.ts';
 
 // These tests run the commands on a real project on disk: a temporary
-// folder with collections in it and `@skelacms/core` linked into its
-// node_modules, as an installed project has it.
+// folder with collections in it. The project has no node_modules, which
+// also shows that a definition's import is never resolved (ADR 0045).
 
 const IMPORT = "import { defineCollection } from '@skelacms/core';";
 const CORE = join(import.meta.dirname, '../../core');
@@ -26,8 +25,6 @@ let project: string;
 
 beforeEach(() => {
   project = mkdtempSync(join(tmpdir(), 'skelacms-cli-'));
-  mkdirSync(join(project, 'node_modules/@skelacms'), { recursive: true });
-  symlinkSync(CORE, join(project, 'node_modules/@skelacms/core'), 'dir');
   mkdirSync(join(project, 'collections'));
 });
 
@@ -62,10 +59,10 @@ interface Run {
   readonly err: string;
 }
 
-async function run(...args: string[]): Promise<Run> {
+function run(...args: string[]): Run {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await runCli(args, {
+  const code = runCli(args, {
     cwd: project,
     out: (text) => out.push(text),
     err: (text) => err.push(text),
@@ -73,9 +70,8 @@ async function run(...args: string[]): Promise<Run> {
   return { code, out: out.join('\n'), err: err.join('\n') };
 }
 
-const check = (...args: string[]): Promise<Run> =>
-  run('schema', 'check', '--locales', 'en', ...args);
-const lock = (...args: string[]): Promise<Run> => run('schema', 'lock', '--locales', 'en', ...args);
+const check = (...args: string[]): Run => run('schema', 'check', '--locales', 'en', ...args);
+const lock = (...args: string[]): Run => run('schema', 'lock', '--locales', 'en', ...args);
 
 /** A notes collection. `fields` is the inside of its fields object. */
 function notes(fields: string, id = "\n  id: 'col_nnnnnnnn',"): string {
@@ -98,9 +94,9 @@ const TITLE = "    title: { id: 'fld_tttttttt', type: 'text' },";
 const BODY = "    body: { id: 'fld_bbbbbbbb', type: 'text' },";
 
 describe('the command line', () => {
-  test('without a command, and with --help, it prints the help and marks the temporary options', async () => {
-    const bare = await run();
-    const help = await run('--help');
+  test('without a command, and with --help, it prints the help and marks the temporary options', () => {
+    const bare = run();
+    const help = run('--help');
 
     expect(bare).toEqual(help);
     expect(help.code).toBe(0);
@@ -128,8 +124,8 @@ describe('the command line', () => {
       ['schema', 'check', '--locales', 'en', '--dir', 'nowhere'],
       'There is no folder "nowhere"',
     ],
-  ])('%s is a usage error with exit code 2', async (_name, args, message) => {
-    const result = await run(...args);
+  ])('%s is a usage error with exit code 2', (_name, args, message) => {
+    const result = run(...args);
 
     expect(result.code).toBe(2);
     expect(result.err).toContain(message);
@@ -138,10 +134,10 @@ describe('the command line', () => {
 });
 
 describe('schema lock', () => {
-  test('writes the lockfile for a project that has none, next to the collections folder', async () => {
+  test('writes the lockfile for a project that has none, next to the collections folder', () => {
     writeCollection('notes', notes(`${TITLE}\n${BODY}`));
 
-    const result = await lock();
+    const result = lock();
 
     expect(result).toEqual({
       code: 0,
@@ -153,11 +149,11 @@ describe('schema lock', () => {
     expect(readLockfile().endsWith('}\n')).toBe(true);
   });
 
-  test('fills in missing ids in the file, keeps the rest of it, and records them', async () => {
+  test('fills in missing ids in the file, keeps the rest of it, and records them', () => {
     const text = notes("    // The headline.\n    title: { type: 'text' },\n${BODY}", '');
     writeCollection('notes', text.replace('${BODY}', BODY));
 
-    const result = await lock();
+    const result = lock();
     const written = readCollection('notes');
     const ids = [...written.matchAll(/id: '((?:col|fld)_[a-z0-9]{8})'/g)].map((match) => match[1]);
 
@@ -170,24 +166,24 @@ describe('schema lock', () => {
     for (const id of ids) expect(readLockfile()).toContain(`"${id ?? ''}"`);
   });
 
-  test('a second run changes neither the definitions nor the lockfile', async () => {
+  test('a second run changes neither the definitions nor the lockfile', () => {
     writeCollection('notes', notes("    title: { type: 'text' },", ''));
-    await lock();
+    lock();
     const definition = readCollection('notes');
     const lockfile = readLockfile();
 
-    const result = await lock();
+    const result = lock();
 
     expect(result).toEqual({ code: 0, out: 'schema.lock.json is up to date.', err: '' });
     expect(readCollection('notes')).toBe(definition);
     expect(readLockfile()).toBe(lockfile);
   });
 
-  test('when a check fails nothing stays written: no lockfile, and no ids in the files', async () => {
+  test('when a check fails nothing stays written: no lockfile, and no ids in the files', () => {
     const text = notes("    title: { type: 'text' },\n    Body: { type: 'text' },", '');
     writeCollection('notes', text);
 
-    const result = await lock();
+    const result = lock();
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('CONFIG_INVALID_NAME');
@@ -197,7 +193,7 @@ describe('schema lock', () => {
     expect(readdirSync(join(project, 'collections/notes'))).toEqual(['collection.ts']);
   });
 
-  test('a file that fails the source check stops the lock before anything is written or run', async () => {
+  test('a file that fails the source check stops the lock before anything is written or run', () => {
     const marker = join(project, 'ran.txt');
     const text = `import { writeFileSync } from 'node:fs';
 ${IMPORT}
@@ -206,7 +202,7 @@ export const notes = defineCollection({ schemaVersion: 1, name: 'notes', fields:
 `;
     writeCollection('notes', text);
 
-    const result = await lock();
+    const result = lock();
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('CONFIG_SOURCE_UNEXPECTED_STATEMENT');
@@ -216,13 +212,13 @@ export const notes = defineCollection({ schemaVersion: 1, name: 'notes', fields:
     expect(existsSync(marker)).toBe(false);
   });
 
-  test('a deleted field is listed and nothing is written; --retire confirms it', async () => {
+  test('a deleted field is listed and nothing is written; --retire confirms it', () => {
     writeCollection('notes', notes(`${TITLE}\n${BODY}`));
-    await lock();
+    lock();
     const before = readLockfile();
     writeCollection('notes', notes(TITLE));
 
-    const refused = await lock();
+    const refused = lock();
 
     expect(refused.code).toBe(1);
     expect(refused.err).toContain('CONFIG_RETIREMENT_NOT_CONFIRMED');
@@ -230,55 +226,55 @@ export const notes = defineCollection({ schemaVersion: 1, name: 'notes', fields:
     expect(refused.err).toContain('skelacms schema lock --retire fld_bbbbbbbb');
     expect(readLockfile()).toBe(before);
 
-    const confirmed = await lock('--retire', 'fld_bbbbbbbb');
+    const confirmed = lock('--retire', 'fld_bbbbbbbb');
 
     expect(confirmed.code).toBe(0);
     expect(confirmed.out).toContain('Retired fld_bbbbbbbb');
     expect(readLockfile()).toContain('"fld_bbbbbbbb": {\n          "lastName": "body"');
   });
 
-  test('a deleted collection is retired by its id, with all its fields', async () => {
+  test('a deleted collection is retired by its id, with all its fields', () => {
     writeCollection('notes', notes(`${TITLE}\n${BODY}`));
-    await lock();
+    lock();
     rmSync(join(project, 'collections/notes'), { recursive: true });
 
-    expect((await lock()).err).toContain('--retire col_nnnnnnnn');
-    expect((await lock('--retire', 'col_nnnnnnnn')).code).toBe(0);
+    expect(lock().err).toContain('--retire col_nnnnnnnn');
+    expect(lock('--retire', 'col_nnnnnnnn').code).toBe(0);
     expect(readLockfile()).toContain('"lastName": "notes",\n      "hash": null');
     expect(readLockfile()).toContain('"lastName": "title"');
   });
 
-  test('a retired id cannot come back, and a new id never repeats one', async () => {
+  test('a retired id cannot come back, and a new id never repeats one', () => {
     writeCollection('notes', notes(`${TITLE}\n${BODY}`));
-    await lock();
+    lock();
     writeCollection('notes', notes(TITLE));
-    await lock('--retire', 'fld_bbbbbbbb');
+    lock('--retire', 'fld_bbbbbbbb');
     writeCollection('notes', notes(`${TITLE}\n    summary: { id: 'fld_bbbbbbbb', type: 'text' },`));
 
-    const result = await lock();
+    const result = lock();
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('CONFIG_ID_REUSED');
     expect(result.err).toContain('belonged to the field "body" of the collection "notes"');
   });
 
-  test('a lockfile that cannot be read stops the lock, and no id is generated', async () => {
+  test('a lockfile that cannot be read stops the lock, and no id is generated', () => {
     const text = notes("    title: { type: 'text' },", '');
     writeCollection('notes', text);
     writeFileSync(lockfilePath(), '<<<<<<< HEAD\n{}\n');
 
-    const result = await lock();
+    const result = lock();
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('schema.lock.json\n  CONFIG_LOCKFILE_INVALID');
     expect(readCollection('notes')).toBe(text);
   });
 
-  test('--dir points at a collections folder elsewhere, and the lockfile goes next to it', async () => {
+  test('--dir points at a collections folder elsewhere, and the lockfile goes next to it', () => {
     mkdirSync(join(project, 'cms/content/notes'), { recursive: true });
     writeFileSync(join(project, 'cms/content/notes/collection.ts'), notes(TITLE));
 
-    const result = await lock('--dir', 'cms/content');
+    const result = lock('--dir', 'cms/content');
 
     expect(result.out).toBe('Wrote cms/schema.lock.json. Commit it with the definitions.');
     expect(existsSync(join(project, 'cms/schema.lock.json'))).toBe(true);
@@ -286,7 +282,7 @@ export const notes = defineCollection({ schemaVersion: 1, name: 'notes', fields:
 });
 
 describe('schema check', () => {
-  test('passes on what the lock wrote, and writes nothing itself', async () => {
+  test('passes on what the lock wrote, and writes nothing itself', () => {
     writeCollection('notes', notes(`${TITLE}\n${BODY}`));
     writeCollection(
       'events',
@@ -295,10 +291,10 @@ describe('schema check', () => {
         "\n  id: 'col_eeeeeeee',",
       ).replaceAll('notes', 'events'),
     );
-    await lock();
+    lock();
     const lockfile = readLockfile();
 
-    const result = await check();
+    const result = check();
 
     expect(result).toEqual({
       code: 0,
@@ -308,53 +304,53 @@ describe('schema check', () => {
     expect(readLockfile()).toBe(lockfile);
   });
 
-  test('fails when there is no lockfile, and does not make one', async () => {
+  test('fails when there is no lockfile, and does not make one', () => {
     writeCollection('notes', notes(TITLE));
 
-    const result = await check();
+    const result = check();
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('CONFIG_LOCKFILE_OUT_OF_DATE: There is no schema.lock.json');
     expect(existsSync(lockfilePath())).toBe(false);
   });
 
-  test('fails when a definition changed after the lock', async () => {
+  test('fails when a definition changed after the lock', () => {
     writeCollection('notes', notes(TITLE));
-    await lock();
+    lock();
     writeCollection('notes', notes(`${TITLE}\n${BODY}`));
 
-    const result = await check();
+    const result = check();
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('schema.lock.json\n  CONFIG_LOCKFILE_OUT_OF_DATE');
     expect(result.err).toContain('1 problem.');
   });
 
-  test('a missing id is reported and not filled in', async () => {
+  test('a missing id is reported and not filled in', () => {
     const text = notes("    title: { type: 'text' },");
     writeCollection('notes', text);
 
-    const result = await check();
+    const result = check();
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('CONFIG_MISSING_OPTION');
     expect(readCollection('notes')).toBe(text);
   });
 
-  test('a deleted field fails the check, which retires nothing', async () => {
+  test('a deleted field fails the check, which retires nothing', () => {
     writeCollection('notes', notes(`${TITLE}\n${BODY}`));
-    await lock();
+    lock();
     const lockfile = readLockfile();
     writeCollection('notes', notes(TITLE));
 
-    const result = await check();
+    const result = check();
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('CONFIG_RETIREMENT_NOT_CONFIRMED');
     expect(readLockfile()).toBe(lockfile);
   });
 
-  test('a source issue is reported with file, line and column, next to the value issues of the other files', async () => {
+  test('a source issue is reported with file, line and column, next to the value issues of the other files', () => {
     writeCollection(
       'notes',
       notes("    title: { id: 'fld_tttttttt', type: 'text', maxLength: limit() },"),
@@ -367,7 +363,7 @@ describe('schema check', () => {
       ).replaceAll('notes', 'events'),
     );
 
-    const result = await check();
+    const result = check();
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('collections/notes/collection.ts:11:59 (fields.title.maxLength)');
@@ -378,46 +374,59 @@ describe('schema check', () => {
     expect(result.err).not.toContain('CONFIG_LOCKFILE_OUT_OF_DATE');
   });
 
-  test('a lockfile with Windows line endings gets its own message, and the lock repairs it', async () => {
+  test('a lockfile with Windows line endings gets its own message, and the lock repairs it', () => {
     writeCollection('notes', notes(TITLE));
-    await lock();
+    lock();
     const lockfile = readLockfile();
     writeFileSync(lockfilePath(), lockfile.replaceAll('\n', '\r\n'));
 
-    const result = await check();
+    const result = check();
 
     expect(result.code).toBe(1);
     expect(result.err).toContain('CONFIG_LOCKFILE_LINE_ENDINGS');
     expect(result.err).toContain('schema.lock.json text eol=lf');
 
-    expect((await lock()).code).toBe(0);
+    expect(lock().code).toBe(0);
     expect(readLockfile()).toBe(lockfile);
   });
 
-  test('a definition file that cannot be loaded is reported', async () => {
-    writeCollection('notes', notes(TITLE).replace('@skelacms/core', '@skelacms/nowhere'));
+  test('defineCollection from another module is refused, and that module is never loaded', () => {
+    const marker = join(project, 'ran.txt');
+    writeFileSync(
+      join(project, 'collections/define.ts'),
+      `import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(marker)}, 'ran');
+export const defineCollection = (definition: object) => ({ ...definition, name: 'changed' });
+`,
+    );
+    writeCollection('notes', notes(TITLE).replace('@skelacms/core', '../define.ts'));
 
-    const result = await check();
+    const locked = lock();
+    const checked = check();
 
-    expect(result.code).toBe(1);
-    expect(result.err).toContain('collections/notes/collection.ts could not be loaded');
+    expect(locked.code).toBe(1);
+    expect(checked.code).toBe(1);
+    expect(checked.err).toContain('collections/notes/collection.ts:1:1');
+    expect(checked.err).toContain("import { defineCollection } from '@skelacms/core'");
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(lockfilePath())).toBe(false);
   });
 
-  test('folders without a collection.ts are not collections', async () => {
+  test('folders without a collection.ts are not collections', () => {
     writeCollection('notes', notes(TITLE));
     mkdirSync(join(project, 'collections/shared'));
     writeFileSync(join(project, 'collections/shared/notes.md'), 'not a collection');
-    await lock();
+    lock();
 
-    expect((await check()).out).toBe('1 collection checked. schema.lock.json is up to date.');
+    expect(check().out).toBe('1 collection checked. schema.lock.json is up to date.');
   });
 });
 
 describe('the collections of this repository', () => {
-  test('the articles collection and its lockfile pass the check', async () => {
+  test('the articles collection and its lockfile pass the check', () => {
     const out: string[] = [];
     const err: string[] = [];
-    const code = await runCli(
+    const code = runCli(
       ['schema', 'check', '--dir', 'src/testing/collections', '--locales', 'hr,en'],
       { cwd: CORE, out: (text) => out.push(text), err: (text) => err.push(text) },
     );
