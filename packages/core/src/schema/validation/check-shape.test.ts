@@ -35,9 +35,9 @@ describe('options of a collection', () => {
       code: 'CONFIG_UNKNOWN_OPTION',
     });
     expect(issues[0]?.message).toContain(
-      '"titelField" is not an option of a collection. Options: ',
+      '"titelField" is not an option of a collection. Did you mean "titleField"? Options: ',
     );
-    expect(issues[0]?.message).toContain('"titleField"');
+    expect(issues[0]?.message).toContain('"drafts"');
   });
 
   test('a missing option', () => {
@@ -107,8 +107,22 @@ describe('options of a field', () => {
       path: 'fields.title.requried',
       code: 'CONFIG_UNKNOWN_OPTION',
     });
-    expect(issues[0]?.message).toContain('is not an option of a field of type "text". Options: ');
-    expect(issues[0]?.message).toContain('"required"');
+    expect(issues[0]?.message).toContain(
+      '"requried" is not an option of a field of type "text". Did you mean "required"? Options: ',
+    );
+    expect(issues[0]?.message).toContain('"maxLength"');
+  });
+
+  test('an unknown option that is close to nothing gets no suggestion', () => {
+    const issues = validateCollections(
+      [collection({ fields: { title: { id: 'fld_aaaaaaab', type: 'text', placeholder: 'x' } } })],
+      options,
+    );
+
+    expect(issues[0]?.message).toContain(
+      '"placeholder" is not an option of a field of type "text". Options: ',
+    );
+    expect(issues[0]?.message).not.toContain('Did you mean');
   });
 
   test('an option of another field type is unknown here', () => {
