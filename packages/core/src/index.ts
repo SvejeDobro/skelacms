@@ -26,13 +26,10 @@ export type { InferDocument, Perspective } from './schema/infer-document.ts';
 export { SCHEMA_VERSION } from './schema/schema-version.ts';
 export type { ConfigIssue, SourcePosition } from './schema/validation/config-issue.ts';
 export type { IdPrefix } from './schema/validation/identifiers.ts';
-export { checkSchemaLock } from './schema/validation/lockfile/check-schema-lock.ts';
-export { LOCKFILE_NAME, readLockedIds } from './schema/validation/lockfile/schema-lockfile.ts';
-export type { LockedIds } from './schema/validation/lockfile/schema-lockfile.ts';
-export { updateSchemaLock } from './schema/validation/lockfile/update-schema-lock.ts';
-export type {
-  SchemaLockInput,
-  SchemaLockResult,
-} from './schema/validation/lockfile/update-schema-lock.ts';
+export { checkSchemaLock } from './schema/lockfile/check-schema-lock.ts';
+export { LOCKFILE_NAME, readLockedIds } from './schema/lockfile/schema-lockfile.ts';
+export type { LockedIds } from './schema/lockfile/schema-lockfile.ts';
+export { updateSchemaLock } from './schema/lockfile/update-schema-lock.ts';
+export type { SchemaLockInput, SchemaLockResult } from './schema/lockfile/update-schema-lock.ts';
 export { validateCollections } from './schema/validation/validate-collections.ts';
 export type { ValidationOptions } from './schema/validation/validate-collections.ts';

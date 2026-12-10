@@ -1,9 +1,14 @@
-import { Ajv } from 'ajv';
-import Type from 'typebox';
-
-import { ERROR_CODES, type ErrorCode } from '../../../errors/error-codes.ts';
-import type { ConfigIssue } from '../config-issue.ts';
-import { isValidId } from '../identifiers.ts';
+import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
+import type { ConfigIssue } from '../validation/config-issue.ts';
+import {
+  checkLockfileShape,
+  type CollectionOnDisk,
+  type FieldsOnDisk,
+  type LockfileOnDisk,
+  type RetiredFieldsOnDisk,
+} from '../validation/check-lockfile-shape.ts';
+import { isValidId } from '../validation/identifiers.ts';
+import { LOCKFILE_VERSION } from './lockfile-version.ts';
 
 // The schema lockfile (plan repository, ADR 0044): every id ever used, and
 // one hash per collection. This file knows its format: the model the rest of
@@ -14,7 +19,6 @@ import { isValidId } from '../identifiers.ts';
 // comparison of two strings.
 
 export const LOCKFILE_NAME = 'schema.lock.json';
-export const LOCKFILE_VERSION = 1;
 
 /** Issues about the lockfile itself are reported under this name, as a collection has none. */
 export const LOCKFILE_OWNER = `(${LOCKFILE_NAME})`;
@@ -34,60 +38,6 @@ export interface SchemaLockfile {
   /** Keyed by collection id. */
   readonly collections: ReadonlyMap<string, LockedCollection>;
 }
-
-// --- The shape on disk ---
-
-const strict = { additionalProperties: false } as const;
-const ActiveFields = Type.Record(Type.String(), Type.Object({ name: Type.String() }, strict));
-const RetiredFields = Type.Record(Type.String(), Type.Object({ lastName: Type.String() }, strict));
-
-const LockfileSchema = Type.Object(
-  {
-    lockfileVersion: Type.Literal(LOCKFILE_VERSION),
-    collections: Type.Record(
-      Type.String(),
-      Type.Union([
-        Type.Object(
-          {
-            name: Type.String(),
-            hash: Type.String(),
-            fields: ActiveFields,
-            retiredFields: RetiredFields,
-          },
-          strict,
-        ),
-        Type.Object(
-          {
-            lastName: Type.String(),
-            hash: Type.Null(),
-            fields: Type.Object({}, strict),
-            retiredFields: RetiredFields,
-          },
-          strict,
-        ),
-      ]),
-    ),
-  },
-  strict,
-);
-
-type FieldsOnDisk = Record<string, { name: string }>;
-type RetiredFieldsOnDisk = Record<string, { lastName: string }>;
-type CollectionOnDisk =
-  | { name: string; hash: string; fields: FieldsOnDisk; retiredFields: RetiredFieldsOnDisk }
-  | {
-      lastName: string;
-      hash: null;
-      fields: Record<string, never>;
-      retiredFields: RetiredFieldsOnDisk;
-    };
-interface LockfileOnDisk {
-  lockfileVersion: typeof LOCKFILE_VERSION;
-  collections: Record<string, CollectionOnDisk>;
-}
-
-const ajv = new Ajv({ allErrors: false, strict: true });
-const hasLockfileShape = ajv.compile(LockfileSchema);
 
 function issue(code: ErrorCode, message: string): ConfigIssue {
   return { collection: LOCKFILE_OWNER, path: '', code, message };
@@ -150,16 +100,15 @@ export function parseLockfile(text: string | undefined): ParsedLockfile {
     };
   }
 
-  if (!hasLockfileShape(parsed)) {
-    const first = hasLockfileShape.errors?.[0];
-    const where =
-      first === undefined || first.instancePath === '' ? '' : ` at "${first.instancePath}"`;
+  const shape = checkLockfileShape(parsed);
+  if (!shape.isValid) {
+    const where = shape.at === '' ? '' : ` at "${shape.at}"`;
     return {
       lockfile: undefined,
       issues: [invalid(`it does not have the shape of a schema lockfile${where}`)],
     };
   }
-  const onDisk: LockfileOnDisk = parsed;
+  const onDisk = shape.lockfile;
 
   // Every id is recorded once. A second record would make "who owned this
   // id" ambiguous, and the tooling never writes one.

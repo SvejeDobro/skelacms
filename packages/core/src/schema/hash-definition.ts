@@ -11,6 +11,11 @@ import type { CollectionDefinition } from './collection-definition.ts';
 // JSON.stringify for anything but strings: JSON.stringify silently drops a
 // function and turns NaN into null, and a hash must never agree by accident.
 
+// The order of keys is part of the hash everywhere, also where it carries
+// no meaning: { en, hr } and { hr, en } in a label give different hashes, so
+// reordering the locales of a label makes the lockfile out of date. That is
+// consistent and harmless; running the lock again brings it up to date.
+
 /** Version 1 of the serialization, and the algorithm. Stored in front of every hash. */
 const HASH_PREFIX = 'v1:sha256:';
 

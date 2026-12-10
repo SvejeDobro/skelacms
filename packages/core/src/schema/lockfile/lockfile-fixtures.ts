@@ -1,4 +1,4 @@
-import { defineCollection } from '../../collection-definition.ts';
+import { defineCollection } from '../collection-definition.ts';
 
 // Small collections for the lockfile tests. The ids are fixed so that the
 // expected lockfiles can be written out.

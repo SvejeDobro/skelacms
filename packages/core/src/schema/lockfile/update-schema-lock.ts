@@ -1,9 +1,9 @@
-import { ERROR_CODES } from '../../../errors/error-codes.ts';
-import type { CollectionDefinition } from '../../collection-definition.ts';
-import { hashDefinition } from '../../hash-definition.ts';
-import { checkShape } from '../check-shape.ts';
-import type { ConfigIssue } from '../config-issue.ts';
-import { validateCollections } from '../validate-collections.ts';
+import { ERROR_CODES } from '../../errors/error-codes.ts';
+import type { CollectionDefinition } from '../collection-definition.ts';
+import { hashDefinition } from '../hash-definition.ts';
+import { checkShape } from '../validation/check-shape.ts';
+import type { ConfigIssue } from '../validation/config-issue.ts';
+import { validateCollections } from '../validation/validate-collections.ts';
 import {
   type LockedCollection,
   LOCKFILE_NAME,

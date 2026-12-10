@@ -1,5 +1,5 @@
-import { ERROR_CODES } from '../../../errors/error-codes.ts';
-import type { ConfigIssue } from '../config-issue.ts';
+import { ERROR_CODES } from '../../errors/error-codes.ts';
+import type { ConfigIssue } from '../validation/config-issue.ts';
 import { LOCKFILE_NAME, LOCKFILE_OWNER } from './schema-lockfile.ts';
 import { type SchemaLockInput, updateSchemaLock } from './update-schema-lock.ts';
 
