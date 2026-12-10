@@ -7,13 +7,19 @@ An open-source headless CMS for small teams, agencies and smaller shops. Early d
 
 ## Development
 
-Requirements: Node 24.7 or newer, pnpm, and PostgreSQL 18 or newer for the integration tests.
+On Ubuntu 24.04, including WSL2, one script installs everything and runs the tests:
+
+```sh
+./scripts/setup-dev.sh
+```
+
+See "Development setup" in [CONTRIBUTING.md](CONTRIBUTING.md). On another system you need Node 24.7 or newer, pnpm, and PostgreSQL 18 or newer:
 
 ```sh
 pnpm install
-pnpm check              # format, lint, types, module boundaries, unit tests
-cp .env.example .env    # then set DATABASE_URL
-pnpm test:integration   # runs against real PostgreSQL
+pnpm check                    # format, lint, types, module boundaries, licences, unit tests
+cp .env.example .env.local    # then set DATABASE_URL
+pnpm test:integration         # runs against real PostgreSQL
 ```
 
 ## Layout

@@ -4,6 +4,28 @@ These are the base conventions: the rules that hold before any feature exists. C
 
 Decisions and their reasons live in the plan repository, [`SvejeDobro/headless-cms-plan`](https://github.com/SvejeDobro/headless-cms-plan), as ADRs. This file says how those decisions are applied here.
 
+## Development setup
+
+The supported development machine is Ubuntu 24.04, on its own or under WSL2 on Windows.
+
+1. **On Windows, install WSL2 with Ubuntu 24.04:** `wsl --install -d Ubuntu-24.04` in PowerShell, then restart.
+2. **Clone inside WSL,** not on the Windows drive: `mkdir -p ~/code && cd ~/code && git clone https://github.com/SvejeDobro/skelacms.git`. A repository under `/mnt/c` is several times slower, and the script refuses to run there.
+3. **Run the script:** `cd skelacms && ./scripts/setup-dev.sh`. It asks for your password once, for system packages and PostgreSQL.
+4. **Open the folder in VS Code** with the WSL extension: `code .` from the WSL terminal.
+
+What the script does:
+
+- Installs Node through fnm, at the version in `.nvmrc`, and pnpm through Corepack, at the version pinned in `package.json`. Neither uses `sudo`.
+- Installs PostgreSQL 18 from the official PostgreSQL apt repository and creates the role `skelacms` and the database `skelacms_test`, the same names CI uses.
+- Writes `DATABASE_URL` to `.env.local`, which git ignores. The integration tests read it.
+- Runs `pnpm install`, `pnpm check` and `pnpm test:integration`, the same checks as CI.
+
+The script is safe to run again. It is the way to repair a setup or to pick up a new Node or pnpm version after pulling.
+
+The database role and its password are the same on every machine and in CI. They are not secrets: the database holds test data and listens on your machine only. Do not reuse them for anything else.
+
+Under WSL without systemd, PostgreSQL does not start by itself after a restart: `sudo pg_ctlcluster 18 main start`.
+
 ## The second-way rule
 
 As soon as the code contains two ways of solving the same thing, work stops. One way is chosen and written down here, and the other is refactored. This applies to people and to Claude Code alike.
@@ -96,7 +118,7 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 ## Tests
 
 - A unit test sits next to its source: `price.ts` and `price.test.ts`.
-- An integration test ends in `.integration.test.ts` and needs `DATABASE_URL` (see `.env.example`).
+- An integration test ends in `.integration.test.ts` and needs `DATABASE_URL`. It is read from the environment, or from `.env.local` when the variable is not set.
 - **Anything about transactions, row locking, schemas or migrations is tested on real PostgreSQL.** PGlite is for fast unit tests only and proves nothing about concurrency.
 - A test name states behaviour in plain words: `'a rolled back transaction leaves nothing behind'`.
 - A bug fix starts with a test that fails.

@@ -1,0 +1,284 @@
+#!/usr/bin/env bash
+#
+# Sets up a development machine for this repository.
+#
+# For Ubuntu 24.04, on WSL2 or on its own. Safe to run again: every step
+# checks what is already there and changes nothing that is already right.
+#
+#   ./scripts/setup-dev.sh
+#
+# sudo is used only for system packages and PostgreSQL. Node and pnpm are
+# installed for the current user.
+
+set -euo pipefail
+
+# The development database. CI uses the same names (.github/workflows/ci.yml),
+# so integration tests run the same way in both places. These are not secrets:
+# the database holds test data and listens on this machine only.
+readonly DB_ROLE='skelacms'
+readonly DB_PASSWORD='skelacms'
+readonly DB_NAME='skelacms_test'
+readonly PG_MAJOR='18'
+readonly PGDG_KEY_FINGERPRINT='B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8'
+readonly PGDG_KEY_FILE='/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc'
+readonly PGDG_LIST_FILE='/etc/apt/sources.list.d/pgdg.list'
+readonly ENV_FILE='.env.local'
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+readonly REPO_ROOT
+readonly FNM_DIR="${FNM_DIR:-$HOME/.local/share/fnm}"
+
+step() { printf '\n==> %s\n' "$1"; }
+info() { printf '    %s\n' "$1"; }
+fail() {
+  printf '\nSetup stopped: %s\n' "$1" >&2
+  exit 1
+}
+
+# --- Checks that must pass before anything is changed -----------------------
+
+check_environment() {
+  step 'Checking this machine'
+
+  if [[ "$(id -u)" -eq 0 ]]; then
+    fail 'Run this script as your own user, not as root. It asks for sudo where it needs it.'
+  fi
+
+  local id='' version=''
+  if [[ -r /etc/os-release ]]; then
+    # shellcheck disable=SC1091
+    id="$(. /etc/os-release && printf '%s' "${ID:-}")"
+    # shellcheck disable=SC1091
+    version="$(. /etc/os-release && printf '%s' "${VERSION_ID:-}")"
+  fi
+  if [[ "$id" != 'ubuntu' || "$version" != '24.04' ]]; then
+    fail "This script supports Ubuntu 24.04 only. This machine reports \"${id:-unknown} ${version:-unknown}\"."
+  fi
+  info 'Ubuntu 24.04'
+
+  if grep -qi 'microsoft' /proc/version 2>/dev/null; then
+    if [[ "$REPO_ROOT" == /mnt/* ]]; then
+      fail "The repository is at $REPO_ROOT, on the Windows drive. File access there is several times slower. Clone it inside WSL, for example into ~/code, and run the script from there."
+    fi
+    info 'WSL, with the repository on the Linux file system'
+  fi
+
+  if ! command -v sudo >/dev/null; then
+    fail 'sudo is not installed. It is needed for system packages and PostgreSQL.'
+  fi
+}
+
+# --- System packages ---------------------------------------------------------
+
+apt_install_missing() {
+  local missing=()
+  local package
+  for package in "$@"; do
+    if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed'; then
+      missing+=("$package")
+    fi
+  done
+  if [[ "${#missing[@]}" -eq 0 ]]; then
+    return 0
+  fi
+  info "Installing: ${missing[*]}"
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}"
+}
+
+install_system_packages() {
+  step 'System packages'
+  apt_install_missing ca-certificates curl git gnupg unzip
+  info 'Present'
+}
+
+# --- Node, through fnm -------------------------------------------------------
+
+install_node() {
+  step 'Node'
+
+  if [[ ! -x "$FNM_DIR/fnm" ]]; then
+    info "Installing fnm into $FNM_DIR"
+    curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir "$FNM_DIR" --skip-shell
+  fi
+  export PATH="$FNM_DIR:$PATH"
+  eval "$(fnm env --shell bash)"
+
+  # New shells need fnm too. The line is added once.
+  local bashrc="$HOME/.bashrc"
+  local marker='# fnm (added by skelacms scripts/setup-dev.sh)'
+  if ! grep -qF "$marker" "$bashrc" 2>/dev/null; then
+    {
+      printf '\n%s\n' "$marker"
+      # shellcheck disable=SC2016
+      printf 'export PATH="%s:$PATH"\n' "$FNM_DIR"
+      # shellcheck disable=SC2016
+      printf 'eval "$(fnm env --use-on-cd --shell bash)"\n'
+    } >>"$bashrc"
+    info "Added fnm to $bashrc"
+  fi
+
+  # Reads .nvmrc. Installs that version only when no installed one satisfies it.
+  (cd "$REPO_ROOT" && fnm use --install-if-missing --silent-if-unchanged)
+
+  (cd "$REPO_ROOT" && node scripts/check-node-version.ts | sed 's/^/    /')
+}
+
+# --- pnpm, through Corepack --------------------------------------------------
+
+install_pnpm() {
+  step 'pnpm'
+  export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+  corepack enable pnpm
+
+  local wanted actual
+  wanted="$(cd "$REPO_ROOT" && node -p "require('./package.json').packageManager.replace(/^pnpm@/, '')")"
+  actual="$(cd "$REPO_ROOT" && pnpm --version)"
+  if [[ "$actual" != "$wanted" ]]; then
+    fail "pnpm is $actual, but package.json pins $wanted. Corepack should have selected the pinned version."
+  fi
+  info "pnpm $actual, as pinned in package.json"
+}
+
+# --- PostgreSQL --------------------------------------------------------------
+
+install_postgresql() {
+  step "PostgreSQL $PG_MAJOR"
+
+  # A machine that already uses the PostgreSQL apt repository keeps its own
+  # configuration. A second entry for the same repository would make apt fail.
+  if grep -rqs 'apt\.postgresql\.org' /etc/apt/sources.list /etc/apt/sources.list.d/; then
+    info 'The PostgreSQL apt repository is already configured'
+  else
+    add_pgdg_repository
+  fi
+
+  apt_install_missing "postgresql-$PG_MAJOR"
+  start_cluster_and_find_port
+}
+
+add_pgdg_repository() {
+  if [[ ! -f "$PGDG_KEY_FILE" ]]; then
+    info 'Adding the signing key of the PostgreSQL apt repository'
+    local downloaded
+    downloaded="$(mktemp)"
+    curl -fsSL -o "$downloaded" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+    local fingerprint
+    fingerprint="$(gpg --show-keys --with-colons "$downloaded" | awk -F: '$1 == "fpr" { print $10; exit }')"
+    if [[ "$fingerprint" != "$PGDG_KEY_FINGERPRINT" ]]; then
+      rm -f "$downloaded"
+      fail "The downloaded PostgreSQL signing key has fingerprint ${fingerprint:-none}, not the expected $PGDG_KEY_FINGERPRINT."
+    fi
+    sudo install -d -m 0755 "$(dirname "$PGDG_KEY_FILE")"
+    sudo install -m 0644 "$downloaded" "$PGDG_KEY_FILE"
+    rm -f "$downloaded"
+  fi
+
+  info 'Adding the PostgreSQL apt repository'
+  printf 'deb [signed-by=%s] https://apt.postgresql.org/pub/repos/apt noble-pgdg main\n' "$PGDG_KEY_FILE" |
+    sudo tee "$PGDG_LIST_FILE" >/dev/null
+  sudo apt-get update -qq
+}
+
+start_cluster_and_find_port() {
+  # WSL may run without systemd, so the cluster is started directly.
+  if ! pg_lsclusters --no-header | awk -v major="$PG_MAJOR" '$1 == major && $2 == "main" { print $4 }' | grep -q '^online'; then
+    info 'Starting the database server'
+    sudo pg_ctlcluster "$PG_MAJOR" main start
+  fi
+
+  PG_PORT="$(pg_lsclusters --no-header | awk -v major="$PG_MAJOR" '$1 == major && $2 == "main" { print $3 }')"
+  if [[ -z "$PG_PORT" ]]; then
+    fail "Cannot find the PostgreSQL $PG_MAJOR cluster. Check the output of pg_lsclusters."
+  fi
+  info "Running on port $PG_PORT"
+  if [[ "$PG_PORT" != '5432' ]]; then
+    info 'Port 5432 is taken by another PostgreSQL version on this machine.'
+  fi
+}
+
+run_as_postgres() {
+  sudo -u postgres psql --port "$PG_PORT" --no-psqlrc --quiet --tuples-only --no-align "$@"
+}
+
+create_database() {
+  step 'Development database'
+
+  # The role is a superuser, like the user of the PostgreSQL image in CI.
+  # Tests create schemas and roles of their own.
+  if [[ "$(run_as_postgres -c "select 1 from pg_roles where rolname = '$DB_ROLE'")" != '1' ]]; then
+    run_as_postgres -c "create role $DB_ROLE login superuser password '$DB_PASSWORD'"
+    info "Created the role $DB_ROLE"
+  else
+    info "The role $DB_ROLE exists"
+  fi
+
+  if [[ "$(run_as_postgres -c "select 1 from pg_database where datname = '$DB_NAME'")" != '1' ]]; then
+    run_as_postgres -c "create database $DB_NAME owner $DB_ROLE"
+    info "Created the database $DB_NAME"
+  else
+    info "The database $DB_NAME exists"
+  fi
+}
+
+write_env_file() {
+  step "Local settings in $ENV_FILE"
+
+  local url="postgres://$DB_ROLE:$DB_PASSWORD@localhost:$PG_PORT/$DB_NAME"
+  local file="$REPO_ROOT/$ENV_FILE"
+  local line="DATABASE_URL=$url"
+
+  if [[ -f "$file" ]] && grep -qxF "$line" "$file"; then
+    info 'Already up to date'
+  elif [[ -f "$file" ]] && grep -q '^DATABASE_URL=' "$file"; then
+    info "DATABASE_URL in $ENV_FILE has another value. It is left as it is."
+    info "The value this script would write: $url"
+  else
+    printf '%s\n' "$line" >>"$file"
+    info "Wrote DATABASE_URL (the file is ignored by git)"
+  fi
+  DATABASE_URL_FOR_SUMMARY="$url"
+}
+
+# --- The same checks as CI ---------------------------------------------------
+
+install_and_check() {
+  cd "$REPO_ROOT"
+
+  step 'Dependencies'
+  pnpm install --frozen-lockfile
+
+  step 'Checks and unit tests, as in CI'
+  pnpm check
+
+  step 'Integration tests against the local database'
+  pnpm test:integration
+}
+
+print_summary() {
+  step 'Done'
+  info "Node        $(node --version)"
+  info "pnpm        $(pnpm --version)"
+  info "PostgreSQL  $(run_as_postgres -c 'show server_version') on port $PG_PORT"
+  info "Database    $DATABASE_URL_FOR_SUMMARY"
+  info 'Checks, unit tests and integration tests passed.'
+  printf '\n'
+  info 'Open a new terminal, or run "source ~/.bashrc", so that node and pnpm are on your PATH.'
+  if grep -qi 'microsoft' /proc/version 2>/dev/null && ! pidof systemd >/dev/null; then
+    info "WSL is running without systemd, so PostgreSQL does not start by itself."
+    info "After a restart of WSL: sudo pg_ctlcluster $PG_MAJOR main start"
+  fi
+}
+
+PG_PORT=''
+DATABASE_URL_FOR_SUMMARY=''
+
+check_environment
+install_system_packages
+install_node
+install_pnpm
+install_postgresql
+create_database
+write_env_file
+install_and_check
+print_summary

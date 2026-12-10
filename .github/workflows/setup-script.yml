@@ -1,0 +1,53 @@
+name: Setup script
+
+# Runs the development setup script on a clean Ubuntu 24.04 machine, twice,
+# whenever the script or something it reads changes.
+
+on:
+  pull_request:
+    paths:
+      - scripts/setup-dev.sh
+      - scripts/check-node-version.ts
+      - .nvmrc
+      - package.json
+      - .github/workflows/setup-script.yml
+  workflow_dispatch:
+
+concurrency:
+  group: setup-script-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    name: Run scripts/setup-dev.sh twice
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: First run
+        run: ./scripts/setup-dev.sh
+
+      - name: Record what the first run left behind
+        run: |
+          cp .env.local /tmp/env-after-first-run
+          cp ~/.bashrc /tmp/bashrc-after-first-run
+          sudo -u postgres psql --port "$(pg_lsclusters --no-header | awk '$1 == "18" { print $3 }')" \
+            --tuples-only --no-align -c "select count(*) from pg_roles where rolname = 'skelacms'" \
+            > /tmp/roles-after-first-run
+
+      - name: Second run
+        run: ./scripts/setup-dev.sh | tee /tmp/second-run.log
+
+      - name: The second run changed nothing
+        run: |
+          diff /tmp/env-after-first-run .env.local
+          diff /tmp/bashrc-after-first-run ~/.bashrc
+          test "$(cat /tmp/roles-after-first-run)" = "1"
+          grep -q 'The role skelacms exists' /tmp/second-run.log
+          grep -q 'The database skelacms_test exists' /tmp/second-run.log
+          grep -q 'Already up to date' /tmp/second-run.log
+          ! grep -q 'Installing' /tmp/second-run.log
+          ! grep -q 'Created' /tmp/second-run.log
