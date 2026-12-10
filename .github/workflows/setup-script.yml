@@ -27,6 +27,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: A wrong checksum stops the script before fnm is installed
+        run: |
+          sed "s/^readonly FNM_SHA256_X86_64=.*/readonly FNM_SHA256_X86_64='0000'/" scripts/setup-dev.sh > scripts/setup-tampered.sh
+          chmod +x scripts/setup-tampered.sh
+          if ./scripts/setup-tampered.sh; then
+            echo 'The script accepted a wrong checksum.'
+            exit 1
+          fi
+          test ! -e ~/.local/share/fnm/fnm
+          rm scripts/setup-tampered.sh
+
       - name: First run
         run: ./scripts/setup-dev.sh
 

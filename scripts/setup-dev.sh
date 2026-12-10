@@ -24,6 +24,14 @@ readonly PGDG_KEY_FILE='/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
 readonly PGDG_LIST_FILE='/etc/apt/sources.list.d/pgdg.list'
 readonly ENV_FILE='.env.local'
 
+# fnm is pinned to one release, and its binary is compared with a checksum
+# recorded here. fnm publishes no checksums of its own: these were computed
+# from the release files when the version was pinned. Upgrading fnm means
+# changing the version and both checksums in one reviewed change.
+readonly FNM_VERSION='1.39.0'
+readonly FNM_SHA256_X86_64='7807664f39d39fc518da1c35ba0181e4b3267603c4b1dedeb4b5fc6ae440a224'
+readonly FNM_SHA256_AARCH64='4eaff58b2c5bf30d0934027572dd0b5bbb60d2a1af309230b53662d4b1d45599'
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly REPO_ROOT
 readonly FNM_INSTALL_DIR="$HOME/.local/share/fnm"
@@ -94,12 +102,43 @@ install_system_packages() {
 
 # --- Node, through fnm -------------------------------------------------------
 
+install_fnm() {
+  local asset expected
+  case "$(uname -m)" in
+    x86_64)
+      asset='fnm-linux.zip'
+      expected="$FNM_SHA256_X86_64"
+      ;;
+    aarch64)
+      asset='fnm-arm64.zip'
+      expected="$FNM_SHA256_AARCH64"
+      ;;
+    *) fail "No fnm binary is pinned for the architecture $(uname -m)." ;;
+  esac
+
+  info "Installing fnm $FNM_VERSION into $FNM_INSTALL_DIR"
+  local download
+  download="$(mktemp --suffix=.zip)"
+  curl -fsSL -o "$download" "https://github.com/Schniz/fnm/releases/download/v$FNM_VERSION/$asset"
+
+  local actual
+  actual="$(sha256sum "$download" | cut -d' ' -f1)"
+  if [[ "$actual" != "$expected" ]]; then
+    rm -f "$download"
+    fail "The downloaded fnm $FNM_VERSION has checksum $actual, not the expected $expected. Nothing was installed."
+  fi
+
+  mkdir -p "$FNM_INSTALL_DIR"
+  unzip -q -o "$download" fnm -d "$FNM_INSTALL_DIR"
+  chmod +x "$FNM_INSTALL_DIR/fnm"
+  rm -f "$download"
+}
+
 install_node() {
   step 'Node'
 
-  if [[ ! -x "$FNM_INSTALL_DIR/fnm" ]]; then
-    info "Installing fnm into $FNM_INSTALL_DIR"
-    curl -fsSL https://fnm.vercel.app/install | bash -s -- --install-dir "$FNM_INSTALL_DIR" --skip-shell
+  if [[ "$("$FNM_INSTALL_DIR/fnm" --version 2>/dev/null || true)" != "fnm $FNM_VERSION" ]]; then
+    install_fnm
   fi
   export PATH="$FNM_INSTALL_DIR:$PATH"
   eval "$(fnm env --shell bash)"
@@ -129,6 +168,9 @@ install_node() {
 install_pnpm() {
   step 'pnpm'
   export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+  # Corepack ships with Node 24 but is no longer bundled from Node 25 on.
+  # When .nvmrc moves to a newer major, either install Corepack first
+  # (npm install -g corepack) or change how pnpm is installed here.
   corepack enable pnpm
 
   local wanted actual
