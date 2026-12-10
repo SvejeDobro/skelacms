@@ -1,0 +1,66 @@
+import { defineCollection } from '../schema/collection-definition.ts';
+
+/**
+ * The collection the vertical prototype is built around
+ * (plan repository, docs/prototype.md). Tests in every layer use it.
+ */
+export const articles = defineCollection({
+  schemaVersion: 1,
+  id: 'col_7d5ycgx6',
+  name: 'articles',
+  labels: {
+    singular: { en: 'Article', hr: 'Članak' },
+    plural: { en: 'Articles', hr: 'Članci' },
+  },
+  drafts: true,
+  titleField: 'title',
+  defaultSort: [{ field: 'publishedOn', direction: 'desc' }],
+  search: {
+    fields: [
+      { field: 'title', weight: 'A' },
+      { field: 'body', weight: 'C' },
+    ],
+  },
+  fields: {
+    title: {
+      id: 'fld_r5fm3mt5',
+      type: 'text',
+      label: { en: 'Title', hr: 'Naslov' },
+      required: 'always',
+      maxLength: 200,
+    },
+    slug: {
+      id: 'fld_tifuuzpi',
+      type: 'slug',
+      from: 'title',
+      required: true,
+      localized: true,
+      unique: { scope: ['locale'] },
+    },
+    body: {
+      id: 'fld_njp57ye3',
+      type: 'text',
+      label: { en: 'Body', hr: 'Tekst' },
+      localized: true,
+      multiline: true,
+    },
+    status: {
+      id: 'fld_5jgkfims',
+      type: 'enum',
+      label: { en: 'Status', hr: 'Status' },
+      required: 'always',
+      default: 'idea',
+      options: [
+        { value: 'idea', label: { en: 'Idea', hr: 'Ideja' } },
+        { value: 'writing', label: { en: 'Writing', hr: 'U pisanju' } },
+        { value: 'ready', label: { en: 'Ready', hr: 'Spremno' } },
+      ],
+    },
+    publishedOn: {
+      id: 'fld_y93kweyg',
+      type: 'date',
+      label: { en: 'Published on', hr: 'Datum objave' },
+      required: true,
+    },
+  },
+});
