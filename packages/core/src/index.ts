@@ -1,3 +1,10 @@
+export { bootstrapDatabase, OWNER_URL_VARIABLE } from './data/bootstrap-database.ts';
+export type { BootstrapInput, BootstrapResult } from './data/bootstrap-database.ts';
+export { loginUserSql } from './data/login-user-sql.ts';
+export type { LoginUserSql } from './data/login-user-sql.ts';
+export type { InstallationRoles } from './data/role-names.ts';
+export { CmsError } from './errors/cms-error.ts';
+export type { CmsErrorOptions } from './errors/cms-error.ts';
 export { ERROR_CODES } from './errors/error-codes.ts';
 export type { ErrorCode } from './errors/error-codes.ts';
 export { defineCollection } from './schema/collection-definition.ts';
