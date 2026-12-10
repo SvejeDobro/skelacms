@@ -1,0 +1,29 @@
+name: OSV-Scanner
+
+# Compares everything in pnpm-lock.yaml with the OSV database, once a week:
+# a vulnerability is usually published long after the version was installed,
+# so a check on pull requests alone would never see it.
+# Exceptions are in osv-scanner.toml, each with a reason and an end date.
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scan:
+    name: Scan the lockfile (OSV-Scanner)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --lockfile=pnpm-lock.yaml
+            --config=osv-scanner.toml

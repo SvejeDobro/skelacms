@@ -100,6 +100,30 @@ The Node ecosystem is a regular target of attacks through packages. These rules 
 - An upgrade is its own pull request, separate from feature work.
 - **Nothing is piped from the network into a shell.** A tool that a script downloads is pinned to a version and compared with a recorded checksum or a verified signing key before it is used, as `scripts/setup-dev.sh` does for fnm and for the PostgreSQL repository key.
 
+#### GitHub Actions
+
+Workflows run other people's code with a token of this repository, and this repository is public: anyone can open a pull request from a fork.
+
+- **An action is pinned to a full commit SHA,** with the version in a comment: `uses: actions/checkout@<sha> # v4.4.0`. A tag can be moved to other code; a commit cannot.
+- **Dependabot proposes updates of actions, and of nothing else,** once a week and never to a release younger than seven days (`.github/dependabot.yml`). npm dependencies stay out of Dependabot.
+- **Seven days for actions, three for npm packages (`minimumReleaseAge`), on purpose.** An action in CI runs with the widest privileges we have, and one day it will hold the token that publishes our packages. Compromised actions have so far been found within a few days, and every Dependabot pull request is reviewed anyway, so the longer wait costs nothing. It is also what zizmor asks for by default, so its configuration needs no exception.
+- **Every workflow starts with `permissions: {}`** and each job asks for what it needs, which for most is `contents: read`.
+- **No `pull_request_target`,** and no `${{ github.event.* }}` or other text from a pull request inside a `run:` step. Checkouts use `persist-credentials: false`.
+- **zizmor audits the workflows** on every pull request and on `main`, and fails on a finding. A finding is fixed, not silenced; if one must be ignored, the ignore is on the line, with the reason.
+
+#### What checks the dependencies
+
+| Check                                                       | When                                 | What it stops                                                                                                                                              |
+| ----------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm licenses:check`                                       | every pull request (in `pnpm check`) | a licence outside the policy, per scope (ADR 0039)                                                                                                         |
+| Dependency review                                           | every pull request                   | a new or changed dependency with a known vulnerability of severity high or critical, or with a licence that ADR 0039 allows nowhere                        |
+| OSV-Scanner                                                 | weekly, and by hand                  | a vulnerability published for something already in `pnpm-lock.yaml`                                                                                        |
+| OpenSSF Scorecard                                           | weekly, and by hand                  | nothing; it scores how the repository is run and reports to code scanning                                                                                  |
+| CodeQL, secret scanning, push protection, Dependabot alerts | always                               | switched on in the repository settings. They are not workflows here: CodeQL runs in its default setup, and a `codeql.yml` of our own would switch that off |
+
+- **An OSV-Scanner exception** is an entry in `osv-scanner.toml` with the id, a reason and an end date. When the date has passed the scan fails again.
+- **A vulnerability in this project is reported privately,** as [SECURITY.md](SECURITY.md) says, never in a public issue.
+
 ### Licences
 
 The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it on every installed dependency, transitive ones included.
