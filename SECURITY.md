@@ -4,7 +4,7 @@
 
 **Report it privately, never in a public issue, pull request or discussion.**
 
-Use GitHub's private vulnerability reporting: open the **Security** tab of this repository and choose **Report a vulnerability**. The report is visible only to the maintainers and to you.
+Use GitHub's private vulnerability reporting: **[report a vulnerability](https://github.com/SvejeDobro/skelacms/security/advisories/new)**, or open the **Security** tab of this repository and choose **Report a vulnerability**. The report is visible only to the maintainers and to you.
 
 Please include:
 
