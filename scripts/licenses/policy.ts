@@ -132,6 +132,21 @@ export function isAllowed(license: string | undefined, scope: Scope): boolean {
 }
 
 /**
+ * What is wrong with the licence that one of our own packages declares, if
+ * anything. Our packages are distributed code (ADR 0015: the core is MIT),
+ * and a package without a `license` field tells nobody what it is.
+ */
+export function workspaceLicenceProblem(license: unknown): string | undefined {
+  if (typeof license !== 'string' || license.trim() === '') {
+    return 'has no "license" field';
+  }
+  if (!isAllowed(license, 'distributed')) {
+    return `declares the licence "${license}", which is not allowed for distributed code`;
+  }
+  return undefined;
+}
+
+/**
  * Whether an entry in the exceptions file may cover this licence at all.
  * LGPL, for example, stays out of distributed code whatever the reason.
  */

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
+import * as policy from './policy.ts';
 import { canBeExcepted, isAllowed, parseExpression } from './policy.ts';
 
 describe('distributed code', () => {
@@ -115,4 +116,21 @@ describe('parsing', () => {
     // (GPL OR MIT) AND AGPL would not be.
     expect(isAllowed('(GPL-3.0-only OR MIT) AND AGPL-3.0-only', 'distributed')).toBe(false);
   });
+});
+
+describe('the licence of our own packages', () => {
+  test('MIT is in order', () => {
+    expect(policy.workspaceLicenceProblem('MIT')).toBeUndefined();
+  });
+
+  test.each([undefined, '', '  ', 42])('a missing "license" field is a problem: %j', (license) => {
+    expect(policy.workspaceLicenceProblem(license)).toBe('has no "license" field');
+  });
+
+  test.each(['GPL-3.0-only', 'UNLICENSED', 'MPL-2.0', 'not a licence!'])(
+    'a licence that distributed code may not have is a problem: %s',
+    (license) => {
+      expect(policy.workspaceLicenceProblem(license)).toContain('not allowed for distributed code');
+    },
+  );
 });

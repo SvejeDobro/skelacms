@@ -2,9 +2,15 @@
 // scripts/licenses/policy.ts. Run with: pnpm licenses:check
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-import { canBeExcepted, isAllowed, type Scope } from './licenses/policy.ts';
+import {
+  canBeExcepted,
+  isAllowed,
+  type Scope,
+  workspaceLicenceProblem,
+} from './licenses/policy.ts';
 
 const EXCEPTIONS_FILE = 'licenses.exceptions.json';
 
@@ -128,6 +134,23 @@ for (const scope of ['distributed', 'development'] as const) {
         `licence "${dependency.license ?? 'none declared'}" is not allowed.`,
     );
   }
+}
+
+// Our own packages: the root and every package of the workspace.
+const WORKSPACE_FOLDERS = ['packages', 'plugins'];
+const manifests = [
+  'package.json',
+  ...WORKSPACE_FOLDERS.filter((folder) => existsSync(folder)).flatMap((folder) =>
+    readdirSync(folder)
+      .map((name) => join(folder, name, 'package.json'))
+      .filter((manifest) => existsSync(manifest)),
+  ),
+];
+for (const manifest of manifests) {
+  const parsed: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
+  const problem = workspaceLicenceProblem(isRecord(parsed) ? parsed['license'] : undefined);
+  if (problem !== undefined)
+    problems.push(`${manifest} ${problem}. Our packages are MIT (ADR 0015).`);
 }
 
 for (const exception of exceptions) {
