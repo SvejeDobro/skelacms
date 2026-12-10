@@ -173,7 +173,11 @@ async function contentsOf(client: Client, database: string): Promise<string[]> {
          and ${notOfAnExtension('pg_namespace')}
      union all
      select 'the relation public.' || o.relname from pg_class o
-       where o.relnamespace = 'public'::regnamespace and o.relkind <> 'c' and ${notOfAnExtension('pg_class')}
+       -- Tables, views, sequences and foreign tables. Not indexes or TOAST
+       -- tables: those belong to their table, and one that an extension made
+       -- for its table (PostGIS: spatial_ref_sys_pkey) is not marked as the
+       -- extension's own in pg_depend. It depends on the table.
+       where o.relnamespace = 'public'::regnamespace and o.relkind in ('r', 'p', 'v', 'm', 'f', 'S') and ${notOfAnExtension('pg_class')}
      union all
      select 'the function public.' || o.proname from pg_proc o
        where o.pronamespace = 'public'::regnamespace and ${notOfAnExtension('pg_proc')}
