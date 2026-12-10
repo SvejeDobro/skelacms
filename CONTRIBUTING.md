@@ -140,7 +140,8 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 - **"Up to date" means byte for byte** what the lock would write now. The order of keys is part of the hash everywhere, also where it carries no meaning: swapping `{ en, hr }` to `{ hr, en }` in a label makes the lockfile out of date. Run the lock again.
 - **The lockfile always has LF line endings.** This repository's `.gitattributes` sees to it. A project of its own needs the line `schema.lock.json text eol=lf`; without it Git on Windows checks the file out with CRLF, and the check says so.
 - **`--dir` and `--locales` are temporary.** They stand in for the project configuration, which has no format yet.
-- **The CLI imports definition files as they are;** Node removes the types. That allows only erasable syntax and no `paths` from `tsconfig.json`. A definition file needs neither. It also means the CLI runs from source only inside this workspace: Node does not remove types from files under `node_modules`, so a published CLI will need a build step.
+- **The CLI never imports a definition file.** It reads the definition's value from the source text, which the source check has shown to be literals only (ADR 0045), so `schema check` and `schema lock` run no code of the project. The server imports the same file, and the hash in the lockfile is what shows that both arrive at the same value. For that reason `defineCollection` must always return its argument unchanged.
+- **The CLI itself runs from TypeScript source, inside this workspace only.** Node does not remove types from files under `node_modules`, so a published CLI will need a build step.
 
 ## Tests
 

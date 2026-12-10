@@ -27,7 +27,7 @@ Exit codes: 0 everything is in order, 1 problems were found, 2 the command was n
  * @param args the arguments after the command name
  * @returns the exit code
  */
-export async function runCli(args: readonly string[], io: CliIo): Promise<number> {
+export function runCli(args: readonly string[], io: CliIo): number {
   try {
     let parsed;
     try {
@@ -75,9 +75,9 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
           '--retire works only with "schema lock". The check never retires anything.',
         );
       }
-      return await schemaCheck({ directory: values.dir, locales }, io);
+      return schemaCheck({ directory: values.dir, locales }, io);
     }
-    return await schemaLock({ directory: values.dir, locales, retire: values.retire }, io);
+    return schemaLock({ directory: values.dir, locales, retire: values.retire }, io);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     io.err(error.message);
