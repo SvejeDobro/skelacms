@@ -34,6 +34,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm boundaries
       - run: pnpm licenses:check
+      - name: No package publishes test code
+        run: pnpm pack:check
       - name: Check the ASVS page
         run: pnpm asvs:check
       - name: Check the definitions and the schema lockfile

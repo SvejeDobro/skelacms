@@ -2,6 +2,10 @@
 // The rules are explained in CONTRIBUTING.md under "Repository structure".
 
 const TEST_FILE = '\\.test\\.ts$';
+// Helpers for tests: fixtures, generators, a test database. They live in a
+// directory named "testing", which no package publishes (pnpm pack:check).
+const TEST_HELPER = '/testing/';
+const TEST_CODE = [TEST_FILE, TEST_HELPER];
 
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
@@ -161,6 +165,14 @@ module.exports = {
       to: { path: TEST_FILE },
     },
     {
+      name: 'no-import-of-test-helpers-in-production-code',
+      comment:
+        'Only a test file or another test helper imports from a "testing" directory. Helpers may import development dependencies, and no package publishes them.',
+      severity: 'error',
+      from: { pathNot: TEST_CODE },
+      to: { path: TEST_HELPER },
+    },
+    {
       name: 'no-undeclared-dependencies',
       comment: 'Every import must be declared in the package that uses it.',
       severity: 'error',
@@ -181,9 +193,10 @@ module.exports = {
     },
     {
       name: 'no-dev-dependencies-in-production-code',
-      comment: 'Production code may not import a devDependency.',
+      comment:
+        'Production code may not import a devDependency. Test files and test helpers may: neither is published.',
       severity: 'error',
-      from: { path: '^(packages|plugins)/[^/]+/src/', pathNot: TEST_FILE },
+      from: { path: '^(packages|plugins)/[^/]+/src/', pathNot: TEST_CODE },
       to: { dependencyTypes: ['npm-dev'], dependencyTypesNot: ['type-only'] },
     },
   ],

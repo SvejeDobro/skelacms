@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import { diffStorageModels, type StorageOperation } from './diff-storage.ts';
 import { renderMigrationSql } from './migration-sql.ts';
-import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './storage-fixtures.ts';
+import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL } from './storage-model.ts';
 
 const { title, slug, body, status, publishedOn } = ARTICLE_FIELDS;

@@ -20,42 +20,8 @@ import {
   modelOf,
   OPTION_VALUES,
   QUIET,
-  withUniqueIds,
-} from './storage-specs.ts';
-
-// --- Generators ---
-// The same three are in compare-catalog.integration.test.ts. They cannot be
-// shared: only a test file may import fast-check, and no test file may be
-// imported.
-
-const fieldSpec = fc.record({
-  id: fc.integer({ min: 0, max: 40 }),
-  name: fc.constantFrom(...FIELD_NAMES),
-  type: fc.constantFrom('text' as const, 'slug' as const, 'enum' as const, 'date' as const),
-  isLocalized: fc.boolean(),
-  isPrivate: fc.boolean(),
-  unique: fc.constantFrom('no' as const, 'yes' as const, 'locale' as const),
-  maxLength: fc.option(fc.integer({ min: 1, max: 3 }), { nil: null }),
-  options: fc.uniqueArray(fc.constantFrom(...OPTION_VALUES), { minLength: 1, maxLength: 4 }),
-});
-
-const collectionSpecs = fc
-  .uniqueArray(
-    fc.record({
-      id: fc.integer({ min: 0, max: 3 }),
-      name: fc.constantFrom(...COLLECTION_NAMES),
-      fields: fc.uniqueArray(fieldSpec, { maxLength: 5, selector: (field) => field.name }),
-    }),
-    { maxLength: 3, selector: (collection) => collection.name },
-  )
-  .map(withUniqueIds);
-
-const noise = fc.record({
-  hasLabels: fc.boolean(),
-  required: fc.constantFrom(false, true, 'always' as const),
-  isMultiline: fc.boolean(),
-  isReversed: fc.boolean(),
-});
+} from './testing/storage-specs.ts';
+import { collectionSpecs, noise } from './testing/storage-arbitraries.ts';
 
 /** One small change to one field or one collection, chosen by numbers. */
 const mutation = fc.record({

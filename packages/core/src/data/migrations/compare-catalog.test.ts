@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { compareCatalog, readCheckDefinition } from './compare-catalog.ts';
 import { SLUG_PATTERN } from './migration-sql.ts';
 import type { CatalogRelation } from './read-catalog.ts';
-import { ARTICLES, modelOf } from './storage-fixtures.ts';
+import { ARTICLES, modelOf } from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL } from './storage-model.ts';
 
 // The forms below are what PostgreSQL 18 gives back for the SQL we

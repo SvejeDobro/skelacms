@@ -8,7 +8,7 @@ import {
   columnNamesOf,
   modelOf,
   tableOf,
-} from './storage-fixtures.ts';
+} from './testing/storage-fixtures.ts';
 import { buildStorageModel } from './storage-model.ts';
 
 describe('the storage model of articles', () => {
