@@ -290,3 +290,16 @@ export function findRefusedStatements(fileName: string, sql: string): MigrationI
   }
   return issues;
 }
+
+/**
+ * The session a migration runs in, as SQL for the runner (ADR 0026, 0050).
+ * Here, and not in the runner, because this is the one file that may name
+ * the setting: it holds both halves of one rule, "a migration runs with an
+ * empty search path" and "a migration may not change it".
+ */
+export const MIGRATION_SESSION = {
+  /** Empties the search path until the end of the transaction. */
+  emptySearchPath: "select pg_catalog.set_config('search_path', '', true)",
+  /** Reads the search path, as the column `path`. */
+  readSearchPath: "select pg_catalog.current_setting('search_path') as path",
+} as const;

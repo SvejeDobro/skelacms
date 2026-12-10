@@ -2,45 +2,16 @@ import { describe, expect, test } from 'vitest';
 
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import { hashBytes } from '../../schema/canonical-hash.ts';
-import { diffStorageModels } from './diff-storage.ts';
 import {
   formatMigration,
   formatSnapshot,
   migrationFileNames,
   readMigrations,
 } from './migration-file.ts';
-import { renderMigrationSql } from './migration-sql.ts';
 import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './testing/storage-fixtures.ts';
 import { hashStorageModel } from './storage-hash.ts';
+import { type File, migrationBetween } from './testing/migration-chain.ts';
 import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
-
-interface File {
-  name: string;
-  content: string;
-}
-
-/** The two files of a migration from one model to the next, as "db generate" will write them. */
-function migrationBetween(
-  number: number,
-  name: string,
-  before: StorageModel,
-  after: StorageModel,
-  retired: string[] = [],
-): [File, File] {
-  const { operations, issues } = diffStorageModels(before, after, { retired: new Set(retired) });
-  if (issues.length > 0) throw new Error(JSON.stringify(issues));
-  const names = migrationFileNames(number, name);
-  return [
-    {
-      name: names.sql,
-      content: formatMigration(
-        { number, from: hashStorageModel(before), to: hashStorageModel(after) },
-        renderMigrationSql(operations),
-      ),
-    },
-    { name: names.snapshot, content: formatSnapshot(after) },
-  ];
-}
 
 const first = modelOf(ARTICLES);
 const second = modelOf(

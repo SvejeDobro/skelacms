@@ -135,6 +135,18 @@ export const ERROR_CODES = {
   DB_MIGRATION_BROKEN_CHAIN: 'DB_MIGRATION_BROKEN_CHAIN',
   /** `cms.installation` records a role name that the bootstrap could not have written. */
   DB_INSTALLATION_ROLES_INVALID: 'DB_INSTALLATION_ROLES_INVALID',
+  /** The database has not been set up by the bootstrap: a schema or a table of `cms` is missing. */
+  DB_NOT_SET_UP: 'DB_NOT_SET_UP',
+  /** The connected user may not act as the owner role, so it cannot migrate. */
+  DB_MIGRATION_NOT_PERMITTED: 'DB_MIGRATION_NOT_PERMITTED',
+  /** What `cms.migrations` records is not what the migration files say: a file of an applied migration is missing or was changed, or the record has a gap. */
+  DB_MIGRATION_HISTORY_MISMATCH: 'DB_MIGRATION_HISTORY_MISMATCH',
+  /** Before a migration: the database is not in the state its snapshot says. It was changed by hand. */
+  DB_MIGRATION_DATABASE_DIFFERS: 'DB_MIGRATION_DATABASE_DIFFERS',
+  /** After the SQL of a migration: the database is not what the migration's own snapshot says. Rolled back. */
+  DB_MIGRATION_RESULT_DIFFERS: 'DB_MIGRATION_RESULT_DIFFERS',
+  /** The SQL of a migration failed, or left the transaction, the role or the search path it was given. Rolled back where that is still possible. */
+  DB_MIGRATION_FAILED: 'DB_MIGRATION_FAILED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

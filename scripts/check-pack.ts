@@ -25,7 +25,8 @@ function packedFiles(directory: string): string[] {
   const output = execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
     cwd: directory,
     encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
+    // The errors of npm are shown: a failure must say why.
+    stdio: ['ignore', 'pipe', 'inherit'],
   });
   const parsed: unknown = JSON.parse(output);
   const first: unknown = Array.isArray(parsed) ? parsed[0] : undefined;

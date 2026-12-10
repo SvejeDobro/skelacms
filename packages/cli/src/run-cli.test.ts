@@ -501,3 +501,89 @@ describe('db bootstrap', () => {
     expect(result.out + result.err).not.toContain(PASSWORD);
   });
 });
+
+describe('db migrate', () => {
+  const PASSWORD = 'hunter2-s3cret';
+  // Port 9 on this machine: nothing listens there.
+  const UNREACHABLE = `postgres://acme_deploy:${PASSWORD}@127.0.0.1:9/acme`;
+  const HEADER = '-- skelacms migration 0001\n-- from: v1:sha256:0\n-- to:   v1:sha256:1\n\n';
+
+  function writeMigration(name: string, content: string): void {
+    mkdirSync(join(project, 'migrations'), { recursive: true });
+    writeFileSync(join(project, 'migrations', name), content);
+  }
+
+  beforeEach(() => {
+    env = {};
+  });
+
+  test('is in the help, with the variable it reads and its option', async () => {
+    const help = (await run('--help')).out;
+
+    expect(help).toContain('skelacms db migrate');
+    expect(help).toContain('--print-sql');
+  });
+
+  test('needs DATABASE_OWNER_URL, and does not read DATABASE_URL', async () => {
+    env = { DATABASE_URL: 'postgres://dev:dev@localhost/dev' };
+
+    const result = await run('db', 'migrate');
+
+    expect(result.code).toBe(2);
+    expect(result.err).toContain('DATABASE_OWNER_URL');
+  });
+
+  test('refuses the options of other commands, and its own option elsewhere', async () => {
+    env = { DATABASE_OWNER_URL: UNREACHABLE };
+
+    expect((await run('db', 'migrate', '--role-prefix', 'acme')).code).toBe(2);
+    expect((await run('db', 'migrate', '--retire', 'fld_aaaaaaaa')).code).toBe(2);
+    expect((await run('db', 'migrate', '--locales', 'en')).code).toBe(2);
+    expect((await run('db', 'bootstrap', '--print-sql')).code).toBe(2);
+    expect((await run('schema', 'check', '--locales', 'en', '--print-sql')).code).toBe(2);
+  });
+
+  test('the files are checked before anything connects: a problem in them has a code', async () => {
+    env = { DATABASE_OWNER_URL: UNREACHABLE };
+    writeMigration('0001_create_articles.sql', `${HEADER}COMMIT;\n`);
+
+    const result = await run('db', 'migrate');
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('DB_MIGRATION_');
+    expect(result.err).not.toContain('DB_CONNECTION_FAILED');
+    expect(result.err).toContain('Nothing was changed.');
+  });
+
+  test('a file in the folder that is no migration is reported, not skipped', async () => {
+    env = { DATABASE_OWNER_URL: UNREACHABLE };
+    writeMigration('notes.txt', 'remember to migrate');
+
+    const result = await run('db', 'migrate');
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('DB_MIGRATION_INVALID_FILE');
+    expect(result.err).toContain('notes.txt');
+  });
+
+  test('the folder is looked for next to the collections folder', async () => {
+    env = { DATABASE_OWNER_URL: UNREACHABLE };
+    mkdirSync(join(project, 'src', 'collections'), { recursive: true });
+    mkdirSync(join(project, 'src', 'migrations'), { recursive: true });
+    writeFileSync(join(project, 'src', 'migrations', 'notes.txt'), '');
+
+    expect((await run('db', 'migrate', '--dir', 'src/collections')).err).toContain('notes.txt');
+    // Without the option the project has no migrations, so the database is asked.
+    expect((await run('db', 'migrate')).err).toContain('DB_CONNECTION_FAILED');
+  });
+
+  test('a database that cannot be reached is a problem with a code, and the password is not printed', async () => {
+    env = { DATABASE_OWNER_URL: UNREACHABLE };
+
+    const result = await run('db', 'migrate', '--print-sql');
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('DB_CONNECTION_FAILED');
+    expect(result.out + result.err).not.toContain(PASSWORD);
+  });
+});

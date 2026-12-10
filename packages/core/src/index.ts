@@ -7,6 +7,9 @@ export {
 } from './data/check-server-connections.ts';
 export type { ConnectionProblem, ServerConnections } from './data/check-server-connections.ts';
 export { loginUserSql } from './data/login-user-sql.ts';
+export { MIGRATIONS_DIRECTORY } from './data/migrations/migration-file.ts';
+export { runMigrations } from './data/migrations/run-migrations.ts';
+export type { MigrateInput, MigrateResult } from './data/migrations/run-migrations.ts';
 export type { LoginUserSql } from './data/login-user-sql.ts';
 export type { InstallationRoles } from './data/role-names.ts';
 export { CmsError } from './errors/cms-error.ts';
