@@ -377,3 +377,33 @@ describe('the name of the collection in an issue', () => {
     ]);
   });
 });
+
+describe('where defineCollection comes from (ADR 0045)', () => {
+  const definition = "export const notes = defineCollection({ name: 'notes' });\n";
+
+  test.each([
+    ['a relative path', "import { defineCollection } from './define.ts';"],
+    ['another package', "import { defineCollection } from 'my-plugin';"],
+    ['a path into the package', "import { defineCollection } from '@skelacms/core/src/index.ts';"],
+    ['a name that only looks the same', "import { defineCollection } from '@skelacms/Core';"],
+  ])(
+    '%s is refused: only @skelacms/core is known to return the definition unchanged',
+    (_name, line) => {
+      const issues = checkSourceText(`${line}\n${definition}`, 'notes/collection.ts');
+
+      expect(issues.map((issue) => `${issue.code} @${issue.position?.line ?? 0}`)).toEqual([
+        'CONFIG_SOURCE_UNEXPECTED_STATEMENT @1',
+      ]);
+      expect(issues[0]?.message).toContain("from '@skelacms/core'");
+    },
+  );
+
+  test('the module name may be written with either kind of quotes', () => {
+    expect(
+      checkSourceText(
+        `import { defineCollection } from "@skelacms/core";\n${definition}`,
+        'notes/collection.ts',
+      ),
+    ).toEqual([]);
+  });
+});

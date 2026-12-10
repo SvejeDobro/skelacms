@@ -390,20 +390,26 @@ describe('schema check', () => {
     expect(readLockfile()).toBe(lockfile);
   });
 
-  test('no code of the project runs: a module the definition imports from is never loaded', () => {
+  test('defineCollection from another module is refused, and that module is never loaded', () => {
     const marker = join(project, 'ran.txt');
     writeFileSync(
       join(project, 'collections/define.ts'),
       `import { writeFileSync } from 'node:fs';
 writeFileSync(${JSON.stringify(marker)}, 'ran');
-export const defineCollection = (definition: unknown) => definition;
+export const defineCollection = (definition: object) => ({ ...definition, name: 'changed' });
 `,
     );
     writeCollection('notes', notes(TITLE).replace('@skelacms/core', '../define.ts'));
 
-    expect(lock().code).toBe(0);
-    expect(check().code).toBe(0);
+    const locked = lock();
+    const checked = check();
+
+    expect(locked.code).toBe(1);
+    expect(checked.code).toBe(1);
+    expect(checked.err).toContain('collections/notes/collection.ts:1:1');
+    expect(checked.err).toContain("import { defineCollection } from '@skelacms/core'");
     expect(existsSync(marker)).toBe(false);
+    expect(existsSync(lockfilePath())).toBe(false);
   });
 
   test('folders without a collection.ts are not collections', () => {

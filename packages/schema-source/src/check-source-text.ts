@@ -1,7 +1,12 @@
 import { type ConfigIssue, ERROR_CODES, type ErrorCode } from '@skelacms/core';
 import ts from 'typescript';
 
-import { DEFINE, definitionsIn, parseDefinitionSource } from './parse-definition-source.ts';
+import {
+  DEFINE,
+  DEFINE_MODULE,
+  definitionsIn,
+  parseDefinitionSource,
+} from './parse-definition-source.ts';
 
 // The source check of the config validator (plan repository, ADR 0041).
 //
@@ -246,7 +251,9 @@ function checkImport(context: Context, statement: ts.ImportDeclaration): void {
     only !== undefined &&
     !only.isTypeOnly &&
     only.propertyName === undefined &&
-    only.name.text === DEFINE;
+    only.name.text === DEFINE &&
+    ts.isStringLiteral(statement.moduleSpecifier) &&
+    statement.moduleSpecifier.text === DEFINE_MODULE;
 
   if (!isTheOneImport) {
     report(
@@ -254,7 +261,7 @@ function checkImport(context: Context, statement: ts.ImportDeclaration): void {
       statement,
       '',
       ERROR_CODES.CONFIG_SOURCE_UNEXPECTED_STATEMENT,
-      `The only import a definition file may have is "import { ${DEFINE} } from '...'". A definition cannot use values from other files.`,
+      `The only import a definition file may have is "import { ${DEFINE} } from '${DEFINE_MODULE}'". A definition cannot use values from other files, and ${DEFINE} must be the one from ${DEFINE_MODULE}.`,
     );
   }
 }

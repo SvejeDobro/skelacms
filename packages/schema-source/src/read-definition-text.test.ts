@@ -152,13 +152,19 @@ describe('a file that fails the source check has no value', () => {
 });
 
 describe('nothing is resolved or run', () => {
-  test('the import may point at a module that does not exist', () => {
+  test('the value is read although nothing here can resolve the import', () => {
+    // No module is loaded: the reading knows what defineCollection from
+    // @skelacms/core does, and the source check allows no other module.
+    expect(read("{ name: 'notes' }")).toEqual({ name: 'notes' });
+  });
+
+  test('defineCollection from another module has no value: what it returns cannot be known', () => {
     const { issues, definition } = readDefinitionText(
-      "import { defineCollection } from './no-such-module.ts';\nexport const notes = defineCollection({ name: 'notes' });\n",
+      "import { defineCollection } from './my-define.ts';\nexport const notes = defineCollection({ name: 'notes' });\n",
       'notes/collection.ts',
     );
 
-    expect(issues).toEqual([]);
-    expect(definition).toEqual({ name: 'notes' });
+    expect(issues.map((issue) => issue.code)).toEqual(['CONFIG_SOURCE_UNEXPECTED_STATEMENT']);
+    expect(definition).toBeUndefined();
   });
 });
