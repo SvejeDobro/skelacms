@@ -31,9 +31,14 @@ describe('reading the page', () => {
   test('a file is text in backticks that looks like a path; a command and a job name are not', () => {
     expect(
       namedFiles(
-        'ADR 0046; `packages/a.test.ts`, `CONTRIBUTING.md`, `pnpm check`, the `Review new dependencies` job, `createHash`',
+        'ADR 0046; `packages/a.test.ts`, `CONTRIBUTING.md`, `pnpm check`, the `Review new dependencies` job, `createHash`, `eslint.config.js`, `.dependency-cruiser.cjs`',
       ),
-    ).toEqual(['packages/a.test.ts', 'CONTRIBUTING.md']);
+    ).toEqual([
+      'packages/a.test.ts',
+      'CONTRIBUTING.md',
+      'eslint.config.js',
+      '.dependency-cruiser.cjs',
+    ]);
   });
 
   test.each([

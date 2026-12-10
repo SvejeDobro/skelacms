@@ -1,0 +1,263 @@
+import { ESLint } from 'eslint';
+import { beforeAll, describe, expect, test } from 'vitest';
+
+// The invariants in eslint.config.js are selectors, and a selector that
+// matches nothing looks exactly like a rule that is kept. These tests lint
+// small pieces of text under the path of a real file, so the repository's
+// own configuration decides, with its exceptions.
+
+const PRODUCT = 'packages/core/src/data/role-names.ts';
+const TEST = 'packages/core/src/data/role-names.test.ts';
+const HELPER = 'packages/core/src/data/testing/test-installation.ts';
+const CONNECTION = 'packages/core/src/data/parse-connection-string.ts';
+const SCRIPT = 'scripts/check-licenses.ts';
+
+let eslint: ESLint;
+
+beforeAll(() => {
+  eslint = new ESLint();
+});
+
+/** The messages of the rules under test that the text gets when it stands in the given file. */
+async function problems(text: string, filePath: string): Promise<string[]> {
+  const results = await eslint.lintText(text, { filePath });
+  return results
+    .flatMap((result) => result.messages)
+    .filter((message) =>
+      ['no-restricted-syntax', 'no-eval', 'no-new-func', 'eqeqeq'].includes(message.ruleId ?? ''),
+    )
+    .map((message) => `${message.ruleId ?? ''}: ${message.message}`);
+}
+
+const CRYPTO = "import { createHash, createHmac } from 'node:crypto';\n";
+
+describe('hash algorithms', () => {
+  test.each(['sha256', 'sha384', 'sha512'])('%s is allowed', async (algorithm) => {
+    expect(
+      await problems(`${CRYPTO}export const a = createHash('${algorithm}');\n`, PRODUCT),
+    ).toEqual([]);
+    expect(
+      await problems(`${CRYPTO}export const a = createHmac('${algorithm}', 'key');\n`, PRODUCT),
+    ).toEqual([]);
+  });
+
+  test.each(['md5', 'sha1', 'SHA256', 'ripemd160'])('%s is refused', async (algorithm) => {
+    const found = await problems(
+      `${CRYPTO}export const a = createHash('${algorithm}');\nexport const b = createHmac('${algorithm}', 'key');\n`,
+      PRODUCT,
+    );
+    expect(found).toHaveLength(2);
+    expect(found[0]).toContain('names its digest as a literal from the allowlist');
+  });
+
+  test('an algorithm that is not a literal is refused, whatever it holds', async () => {
+    expect(
+      await problems(
+        `${CRYPTO}const algorithm = 'sha256';\nexport const a = createHash(algorithm);\nexport const b = createHash(\`sha256\`);\n`,
+        PRODUCT,
+      ),
+    ).toHaveLength(2);
+  });
+
+  test('through the namespace it is the same rule', async () => {
+    expect(
+      await problems(
+        "import * as crypto from 'node:crypto';\nexport const a = crypto.createHash('md5');\nexport const b = crypto.createHash('sha256');\n",
+        PRODUCT,
+      ),
+    ).toHaveLength(1);
+  });
+
+  test('importing either function under another name is refused', async () => {
+    const found = await problems(
+      "import { createHash as digest } from 'node:crypto';\nexport const a = digest('md5');\n",
+      PRODUCT,
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('under their own names');
+  });
+
+  test('the one-shot hash() is refused', async () => {
+    expect(
+      await problems(
+        "import { hash } from 'node:crypto';\nexport const a = hash('sha256', 'text');\n",
+        PRODUCT,
+      ),
+    ).toHaveLength(1);
+  });
+
+  test('key derivation names its digest from the allowlist', async () => {
+    const kdf = "import { hkdfSync, pbkdf2, pbkdf2Sync } from 'node:crypto';\n";
+    expect(
+      await problems(
+        `${kdf}export const a = pbkdf2Sync('p', 's', 600000, 32, 'sha256');\nexport const b = hkdfSync('sha512', 'k', 's', 'i', 32);\npbkdf2('p', 's', 600000, 32, 'sha384', () => undefined);\n`,
+        PRODUCT,
+      ),
+    ).toEqual([]);
+    expect(
+      await problems(
+        `${kdf}export const a = pbkdf2Sync('p', 's', 600000, 32, 'sha1');\nexport const b = hkdfSync('md5', 'k', 's', 'i', 32);\npbkdf2('p', 's', 1, 32, 'sha1', () => undefined);\nconst digest = 'sha256';\nexport const c = pbkdf2Sync('p', 's', 600000, 32, digest);\n`,
+        PRODUCT,
+      ),
+    ).toHaveLength(4);
+  });
+
+  test('signatures name their digest from the allowlist', async () => {
+    const sign = "import { createSign, createVerify } from 'node:crypto';\n";
+    expect(
+      await problems(
+        `${sign}export const a = createSign('sha256');\nexport const b = createVerify('sha512');\n`,
+        PRODUCT,
+      ),
+    ).toEqual([]);
+    expect(
+      await problems(
+        `${sign}export const a = createSign('RSA-SHA1');\nexport const b = createVerify('md5');\n`,
+        PRODUCT,
+      ),
+    ).toHaveLength(2);
+  });
+
+  test('the one-shot sign and verify are called on the namespace, with an allowed digest', async () => {
+    const namespace =
+      "import * as crypto from 'node:crypto';\ndeclare const key: crypto.KeyObject;\ndeclare const data: Buffer;\n";
+    expect(
+      await problems(
+        `${namespace}export const a = crypto.sign('sha256', data, key);\nexport const b = crypto.verify('sha256', data, key, data);\n`,
+        PRODUCT,
+      ),
+    ).toEqual([]);
+    expect(
+      await problems(
+        `${namespace}export const a = crypto.sign('sha1', data, key);\nexport const b = crypto.verify(null, data, key, data);\n`,
+        PRODUCT,
+      ),
+    ).toHaveLength(2);
+    const bare = await problems(
+      "import { sign, verify } from 'node:crypto';\nexport const a = [sign, verify];\n",
+      PRODUCT,
+    );
+    expect(bare).toHaveLength(2);
+    expect(bare[0]).toContain('crypto.sign()');
+  });
+
+  test('a function named verify that is not from node:crypto is left alone', async () => {
+    expect(
+      await problems(
+        'declare const token: { verify(a: string): boolean };\nexport const a = token.verify("x");\n',
+        PRODUCT,
+      ),
+    ).toEqual([]);
+  });
+
+  test('the namespace of node:crypto has one name', async () => {
+    const found = await problems(
+      "import * as c from 'node:crypto';\nexport const a = c.sign('sha1', Buffer.from(''), '');\n",
+      PRODUCT,
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('as "crypto"');
+  });
+
+  test('WebCrypto is refused in every form', async () => {
+    const found = await problems(
+      "import { subtle, webcrypto } from 'node:crypto';\nexport const a = crypto.subtle;\nexport const b = globalThis.crypto['subtle'];\nexport const { subtle: c } = globalThis.crypto;\nexport const d = [subtle, webcrypto];\n",
+      PRODUCT,
+    );
+    expect(found).toHaveLength(5);
+    expect(found[0]).toContain('WebCrypto');
+    expect(await problems('export const a = globalThis.crypto.subtle;\n', TEST)).toHaveLength(1);
+  });
+
+  test('tests and scripts are held to the same rule', async () => {
+    const text = `${CRYPTO}export const a = createHash('md5');\n`;
+    expect(await problems(text, TEST)).toHaveLength(1);
+    expect(await problems(text, SCRIPT)).toHaveLength(1);
+    expect(await problems(text, HELPER)).toHaveLength(1);
+  });
+});
+
+describe('search_path', () => {
+  const text =
+    "export const a = 'set search_path = content';\nexport const b = `SET LOCAL SEARCH_PATH TO x`;\n";
+
+  test('is refused in product code and in scripts', async () => {
+    expect(await problems(text, PRODUCT)).toHaveLength(2);
+    expect(await problems(text, SCRIPT)).toHaveLength(2);
+    expect(await problems(text, CONNECTION)).toHaveLength(2);
+    expect(await problems(text, HELPER)).toHaveLength(2);
+  });
+
+  test('a test may write it, to show what is refused', async () => {
+    expect(await problems(text, TEST)).toEqual([]);
+  });
+});
+
+describe('opening a database connection', () => {
+  const text =
+    "import pg, { Client, Pool } from 'pg';\nexport const a = new Client();\nexport const b = new Pool();\nexport const c = new pg.Client();\n";
+
+  test('is refused in product code, in tests and in scripts', async () => {
+    expect(await problems(text, PRODUCT)).toHaveLength(3);
+    expect(await problems(text, TEST)).toHaveLength(3);
+    expect(await problems(text, SCRIPT)).toHaveLength(3);
+  });
+
+  test('is allowed in parseConnectionString and in the test helpers, and nowhere else', async () => {
+    expect(await problems(text, CONNECTION)).toEqual([]);
+    expect(await problems(text, HELPER)).toEqual([]);
+  });
+});
+
+describe('DATABASE_URL', () => {
+  const text =
+    "export const a = process.env['DATABASE_URL'];\nexport const b = process.env.DATABASE_URL;\nexport const { DATABASE_URL } = process.env;\n";
+
+  test('is not read in product code, in tests or in scripts', async () => {
+    expect(await problems(text, PRODUCT)).toHaveLength(3);
+    expect(await problems(text, TEST)).toHaveLength(3);
+    expect(await problems(text, SCRIPT)).toHaveLength(3);
+    expect(await problems(text, CONNECTION)).toHaveLength(3);
+  });
+
+  test('is read by the test helpers', async () => {
+    expect(await problems(text, HELPER)).toEqual([]);
+  });
+
+  test('a test may still name it, to show that it is not read', async () => {
+    expect(
+      await problems(
+        "export const env = { DATABASE_URL: 'postgres://dev@localhost/dev' };\n",
+        TEST,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('code made from text, and loose comparisons', () => {
+  test('eval and new Function are refused', async () => {
+    const found = await problems(
+      "export const a: unknown = eval('1');\nexport const b = new Function('return 1');\n",
+      PRODUCT,
+    );
+    expect(found.map((message) => message.split(':')[0])).toEqual(['no-eval', 'no-new-func']);
+  });
+
+  test('== and != are refused, also against null', async () => {
+    const found = await problems(
+      'export const a = (x: unknown, y: unknown): boolean => x == y || x != null;\n',
+      PRODUCT,
+    );
+    expect(found.map((message) => message.split(':')[0])).toEqual(['eqeqeq', 'eqeqeq']);
+  });
+});
+
+describe('the rule that was there before', () => {
+  test('a re-export outside an entry point is still refused, in every kind of file', async () => {
+    const text = "export * from './role-names.ts';\n";
+    for (const file of [PRODUCT, TEST, HELPER, CONNECTION]) {
+      expect(await problems(text, file)).toHaveLength(1);
+    }
+    expect(await problems(text, 'packages/core/src/index.ts')).toEqual([]);
+  });
+});

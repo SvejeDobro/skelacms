@@ -19,6 +19,12 @@ export interface TestInstallation {
   readonly asDeployUser: <Row extends object = Record<string, unknown>>(
     sql: string,
   ) => Promise<Row[]>;
+  /**
+   * The connection string of the development superuser in the test database.
+   * Only for a test that shows what happens when a superuser is given where
+   * it must not be.
+   */
+  readonly superuserUrl: string;
   /** Runs SQL in the test database as the development superuser. For setup and for reading the catalog. */
   readonly asSuperuser: <Row extends object = Record<string, unknown>>(
     sql: string,
@@ -123,16 +129,19 @@ export async function createTestInstallation(
     `create database ${escapeIdentifier(name)} owner ${escapeIdentifier(deployUser)}`,
   );
 
-  const inDatabase = <Row extends object>(database: string, sql: string): Promise<Row[]> => {
+  const superuserUrlIn = (database: string): string => {
     const url = new URL(superuserUrl);
     url.pathname = `/${encodeURIComponent(database)}`;
-    return run<Row>(url.toString(), sql);
+    return url.toString();
   };
+  const inDatabase = <Row extends object>(database: string, sql: string): Promise<Row[]> =>
+    run<Row>(superuserUrlIn(database), sql);
 
   const deployUrl = urlOf(deployUser);
   return {
     name,
     deployUrl,
+    superuserUrl: superuserUrlIn(name),
     urlOf,
     asSuperuser: (sql) => inDatabase(name, sql),
     asSuperuserIn: inDatabase,

@@ -146,6 +146,14 @@ module.exports = {
       to: { path: 'node_modules/(ajv|typebox)/' },
     },
     {
+      name: 'product-code-starts-no-process',
+      comment:
+        'ASVS 1.2.5: nothing under packages or plugins starts an operating system process, so there is no command to inject into. Tests may.',
+      severity: 'error',
+      from: { path: '^(packages|plugins)/[^/]+/src/', pathNot: TEST_FILE },
+      to: { dependencyTypes: ['core'], path: '^(node:)?child_process$' },
+    },
+    {
       name: 'no-import-of-test-files',
       comment: 'Test code never ends up in production code.',
       severity: 'error',

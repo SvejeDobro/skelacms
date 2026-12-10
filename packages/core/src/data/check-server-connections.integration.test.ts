@@ -433,11 +433,8 @@ describe('what stops the check before it can say anything', () => {
   });
 
   test('a superuser given to the server is not stopped there, and is refused by the rules: it is a member of nothing, whatever pg_has_role says', async () => {
-    const superuserUrl = new URL(process.env['DATABASE_URL'] ?? '');
-    superuserUrl.pathname = `/${NAME}`;
-
     const problems = await checkServerConnections({
-      adminConnectionString: superuserUrl.toString(),
+      adminConnectionString: installation.superuserUrl,
       deliveryConnectionString: deliveryUrl,
     });
 
