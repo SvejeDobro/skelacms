@@ -4,6 +4,28 @@ These are the base conventions: the rules that hold before any feature exists. C
 
 Decisions and their reasons live in the plan repository, [`SvejeDobro/headless-cms-plan`](https://github.com/SvejeDobro/headless-cms-plan), as ADRs. This file says how those decisions are applied here.
 
+## Development setup
+
+The supported development machine is Ubuntu 24.04, on its own or under WSL2 on Windows.
+
+1. **On Windows, install WSL2 with Ubuntu 24.04:** `wsl --install -d Ubuntu-24.04` in PowerShell, then restart.
+2. **Clone inside WSL,** not on the Windows drive: `mkdir -p ~/code && cd ~/code && git clone https://github.com/SvejeDobro/skelacms.git`. A repository under `/mnt/c` is several times slower, and the script refuses to run there.
+3. **Run the script:** `cd skelacms && ./scripts/setup-dev.sh`. It asks for your password once, for system packages and PostgreSQL.
+4. **Open the folder in VS Code** with the WSL extension: `code .` from the WSL terminal.
+
+What the script does:
+
+- Installs Node through fnm, at the version in `.nvmrc`, and pnpm through Corepack, at the version pinned in `package.json`. Neither uses `sudo`. fnm itself is pinned to one release and checked against a recorded checksum.
+- Installs PostgreSQL 18 from the official PostgreSQL apt repository and creates the role `skelacms` and the database `skelacms_test`, the same names CI uses.
+- Writes `DATABASE_URL` to `.env.local`, which git ignores. The integration tests read it.
+- Runs `pnpm install`, `pnpm check` and `pnpm test:integration`, the same checks as CI.
+
+The script is safe to run again. It is the way to repair a setup or to pick up a new Node or pnpm version after pulling.
+
+The database role and its password are the same on every machine and in CI. They are not secrets: the database holds test data and listens on your machine only. Do not reuse them for anything else.
+
+Under WSL without systemd, PostgreSQL does not start by itself after a restart: `sudo pg_ctlcluster 18 main start`.
+
 ## The second-way rule
 
 As soon as the code contains two ways of solving the same thing, work stops. One way is chosen and written down here, and the other is refactored. This applies to people and to Claude Code alike.
@@ -64,6 +86,7 @@ The Node ecosystem is a regular target of attacks through packages. These rules 
 - **A new runtime dependency needs a reason in the pull request.** Prefer the platform and what is already installed. Look at what the package pulls in, not only at the package.
 - **Install scripts of dependencies do not run** unless the package is explicitly allowed. Allowing one is a reviewed change.
 - An upgrade is its own pull request, separate from feature work.
+- **Nothing is piped from the network into a shell.** A tool that a script downloads is pinned to a version and compared with a recorded checksum or a verified signing key before it is used, as `scripts/setup-dev.sh` does for fnm and for the PostgreSQL repository key.
 
 ### Licences
 
@@ -96,8 +119,9 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 ## Tests
 
 - A unit test sits next to its source: `price.ts` and `price.test.ts`.
-- An integration test ends in `.integration.test.ts` and needs `DATABASE_URL` (see `.env.example`).
+- An integration test ends in `.integration.test.ts` and needs `DATABASE_URL`. It is read from the environment, or from `.env.local` when the variable is not set.
 - **Anything about transactions, row locking, schemas or migrations is tested on real PostgreSQL.** PGlite is for fast unit tests only and proves nothing about concurrency.
+- **A test that proves a security property connects as the role it is about, never as the development role.** The delivery role cannot read `content`; a storefront session sees only its own rows; the credentials role sees only its table. The development role `skelacms` is a superuser, and a superuser bypasses row-level security and every grant. A security test run as a superuser passes for the wrong reason. The test helpers open role-specific connections by default; a superuser connection is for setup and teardown only and has to be asked for by name.
 - A test name states behaviour in plain words: `'a rolled back transaction leaves nothing behind'`.
 - A bug fix starts with a test that fails.
 

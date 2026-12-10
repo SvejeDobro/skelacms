@@ -1,4 +1,11 @@
+import { existsSync } from 'node:fs';
+
 import { defineConfig } from 'vitest/config';
+
+// Local settings, written by scripts/setup-dev.sh. CI sets the variables itself.
+if (process.env['DATABASE_URL'] === undefined && existsSync('.env.local')) {
+  process.loadEnvFile('.env.local');
+}
 
 const INTEGRATION = '**/*.integration.test.ts';
 
