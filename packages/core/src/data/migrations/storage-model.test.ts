@@ -1,0 +1,350 @@
+import { describe, expect, test } from 'vitest';
+
+import { ERROR_CODES } from '../../errors/error-codes.ts';
+import {
+  ARTICLE_FIELDS,
+  ARTICLES,
+  articlesWith,
+  columnNamesOf,
+  modelOf,
+  tableOf,
+} from './storage-fixtures.ts';
+import { buildStorageModel } from './storage-model.ts';
+
+describe('the storage model of articles', () => {
+  const model = modelOf(ARTICLES);
+
+  test('has a main table and a locale table, in both schemas', () => {
+    expect(model.tables.map((table) => `${table.schema}.${table.name}`)).toEqual([
+      'content.articles',
+      'content.articles__locales',
+      'published.articles',
+      'published.articles__locales',
+    ]);
+  });
+
+  test('the main table holds the system columns and the fields that are not localized', () => {
+    expect(columnNamesOf(tableOf(model, 'content', 'articles'))).toEqual([
+      'id',
+      '_created_at',
+      '_created_by',
+      '_updated_at',
+      '_updated_by',
+      '_version',
+      'published_on',
+      'status',
+    ]);
+  });
+
+  test('the locale table holds the localized fields', () => {
+    expect(columnNamesOf(tableOf(model, 'content', 'articles__locales'))).toEqual([
+      'id',
+      '_document_id',
+      '_locale',
+      'body',
+      'slug',
+      'title',
+    ]);
+  });
+
+  test('system columns are NOT NULL, except who did it; field columns are nullable for now', () => {
+    const nullable = tableOf(model, 'published', 'articles')
+      .columns.filter((column) => column.isNullable)
+      .map((column) => column.name);
+    expect(nullable).toEqual([
+      '_created_by',
+      '_published_by',
+      '_updated_by',
+      'published_on',
+      'status',
+    ]);
+  });
+
+  test('the id has the default uuidv7 in every table', () => {
+    for (const table of model.tables) {
+      expect(table.columns[0]).toEqual({
+        key: 'id',
+        name: 'id',
+        type: 'uuid',
+        isNullable: false,
+        default: 'uuidv7',
+      });
+    }
+  });
+
+  test('a field column is keyed by the id of its field', () => {
+    const title = tableOf(model, 'content', 'articles__locales').columns.find(
+      (column) => column.name === 'title',
+    );
+    expect(title?.key).toBe(ARTICLE_FIELDS.title.id);
+  });
+
+  test('constraints and indexes are named after ids, never after names', () => {
+    const names = model.tables.flatMap((table) => [
+      ...table.constraints.map((constraint) => constraint.name),
+      ...table.indexes.map((index) => index.name),
+    ]);
+    for (const name of names) {
+      expect(name.startsWith(ARTICLES.id)).toBe(true);
+      expect(name).not.toContain('articles');
+    }
+  });
+
+  test('a slug is checked for its format, and is unique per locale', () => {
+    const locales = tableOf(model, 'content', 'articles__locales');
+    expect(locales.constraints).toContainEqual({
+      kind: 'check',
+      name: 'col_7d5ycgx6_fld_tifuuzpi_format_check',
+      check: { rule: 'slugFormat', column: 'slug' },
+    });
+    expect(locales.indexes).toEqual([
+      { name: 'col_7d5ycgx6_fld_tifuuzpi_key', isUnique: true, columns: ['_locale', 'slug'] },
+    ]);
+  });
+
+  test('every unique index exists in both schemas', () => {
+    expect(tableOf(model, 'published', 'articles__locales').indexes).toEqual(
+      tableOf(model, 'content', 'articles__locales').indexes,
+    );
+  });
+
+  test('the locale table references its document in its own schema and has one row per locale', () => {
+    for (const schema of ['content', 'published']) {
+      const constraints = tableOf(model, schema, 'articles__locales').constraints;
+      expect(constraints).toContainEqual({
+        kind: 'foreignKey',
+        name: 'col_7d5ycgx6_locales_document_fk',
+        columns: ['_document_id'],
+        referencedTable: 'articles',
+        referencedColumns: ['id'],
+        onDelete: 'cascade',
+      });
+      expect(constraints).toContainEqual({
+        kind: 'unique',
+        name: 'col_7d5ycgx6_locales_document_locale_key',
+        columns: ['_document_id', '_locale'],
+      });
+    }
+  });
+
+  test('the admin role reads and writes every table; the delivery role reads "published" only', () => {
+    for (const table of model.tables) {
+      expect(table.grants).toEqual(
+        table.schema === 'content'
+          ? [{ role: 'admin', privileges: ['select', 'insert', 'update', 'delete'] }]
+          : [
+              { role: 'admin', privileges: ['select', 'insert', 'update', 'delete'] },
+              { role: 'delivery', privileges: ['select'] },
+            ],
+      );
+    }
+  });
+
+  test('a model is plain JSON: it survives being written and read', () => {
+    expect(JSON.parse(JSON.stringify(model))).toEqual(model);
+  });
+});
+
+describe('the twins differ in exactly the columns ADR 0053 names', () => {
+  const model = modelOf(
+    articlesWith({
+      ...ARTICLE_FIELDS,
+      internalNote: {
+        id: 'fld_aaaaaaaa',
+        type: 'text',
+        private: true,
+        maxLength: 50,
+        unique: true,
+      },
+      secretTeaser: { id: 'fld_bbbbbbbb', type: 'text', private: true, localized: true },
+    }),
+  );
+
+  test('the published main table has the three published columns, and no private field', () => {
+    const working = columnNamesOf(tableOf(model, 'content', 'articles'));
+    const published = columnNamesOf(tableOf(model, 'published', 'articles'));
+    expect(published.filter((name) => !working.includes(name))).toEqual([
+      '_published_at',
+      '_published_by',
+      '_published_version',
+    ]);
+    expect(working.filter((name) => !published.includes(name))).toEqual(['internal_note']);
+  });
+
+  test('the locale tables differ in the private field only', () => {
+    const working = columnNamesOf(tableOf(model, 'content', 'articles__locales'));
+    const published = columnNamesOf(tableOf(model, 'published', 'articles__locales'));
+    expect(working.filter((name) => !published.includes(name))).toEqual(['secret_teaser']);
+    expect(published.filter((name) => !working.includes(name))).toEqual([]);
+  });
+
+  test('nothing about a private field reaches "published": no constraint, no index', () => {
+    const published = tableOf(model, 'published', 'articles');
+    const text = JSON.stringify([published.constraints, published.indexes]);
+    expect(text).not.toContain('fld_aaaaaaaa');
+    expect(text).not.toContain('internal_note');
+  });
+
+  test('apart from those columns, the twins have the same columns, constraints and indexes', () => {
+    for (const name of ['articles', 'articles__locales']) {
+      const working = tableOf(model, 'content', name);
+      const published = tableOf(model, 'published', name);
+      const isPrivate = (text: string): boolean => /fld_aaaaaaaa|fld_bbbbbbbb/.test(text);
+      expect(published.columns.filter((column) => !column.name.startsWith('_published_'))).toEqual(
+        working.columns.filter((column) => !isPrivate(column.key)),
+      );
+      expect(published.constraints).toEqual(
+        working.constraints.filter((constraint) => !isPrivate(constraint.name)),
+      );
+      expect(published.indexes).toEqual(working.indexes.filter((index) => !isPrivate(index.name)));
+    }
+  });
+});
+
+describe('what a field means for storage', () => {
+  test('a collection without a localized field has no locale table', () => {
+    const model = modelOf(articlesWith({ status: ARTICLE_FIELDS.status }));
+    expect(model.tables.map((table) => table.name)).toEqual(['articles', 'articles']);
+  });
+
+  test('a camelCase name becomes snake_case', () => {
+    const model = modelOf(
+      articlesWith({ htmlUrl: { id: 'fld_aaaaaaaa', type: 'text' } }, { name: 'blogPosts' }),
+    );
+    expect(columnNamesOf(tableOf(model, 'content', 'blog_posts'))).toContain('html_url');
+  });
+
+  test('the options of an enum are a set: their order is not part of the model', () => {
+    const reversed = {
+      ...ARTICLE_FIELDS.status,
+      options: [...ARTICLE_FIELDS.status.options].reverse(),
+    };
+    expect(modelOf(articlesWith({ ...ARTICLE_FIELDS, status: reversed }))).toEqual(
+      modelOf(ARTICLES),
+    );
+  });
+
+  test('the order of the fields is not part of the model', () => {
+    const reordered = Object.fromEntries(Object.entries(ARTICLE_FIELDS).reverse());
+    expect(modelOf(articlesWith(reordered))).toEqual(modelOf(ARTICLES));
+  });
+
+  test('"unique: true" is an index on the column alone', () => {
+    const model = modelOf(
+      articlesWith({ code: { id: 'fld_aaaaaaaa', type: 'text', unique: true } }),
+    );
+    expect(tableOf(model, 'content', 'articles').indexes).toEqual([
+      { name: 'col_7d5ycgx6_fld_aaaaaaaa_key', isUnique: true, columns: ['code'] },
+    ]);
+  });
+
+  test('what does not reach the database changes nothing: labels, required, defaults, multiline', () => {
+    const plain = modelOf(
+      articlesWith({
+        title: { id: ARTICLE_FIELDS.title.id, type: 'text', localized: true, maxLength: 200 },
+        slug: { ...ARTICLE_FIELDS.slug },
+        body: { id: ARTICLE_FIELDS.body.id, type: 'text', localized: true },
+        status: {
+          id: ARTICLE_FIELDS.status.id,
+          type: 'enum',
+          options: [{ value: 'idea' }, { value: 'writing' }, { value: 'ready' }],
+        },
+        publishedOn: { id: ARTICLE_FIELDS.publishedOn.id, type: 'date', min: '2020-01-01' },
+      }),
+    );
+    expect(plain).toEqual(modelOf(ARTICLES));
+  });
+});
+
+describe('what the migration engine cannot express yet is refused by name', () => {
+  test('a collection without drafts', () => {
+    const { model, issues } = buildStorageModel([articlesWith(ARTICLE_FIELDS, { drafts: false })]);
+    expect(model).toBeUndefined();
+    expect(issues).toEqual([
+      expect.objectContaining({
+        collection: 'articles',
+        path: 'drafts',
+        code: ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED,
+      }),
+    ]);
+  });
+
+  test('an index on a field', () => {
+    const { model, issues } = buildStorageModel([
+      articlesWith({ code: { id: 'fld_aaaaaaaa', type: 'text', index: true } }),
+    ]);
+    expect(model).toBeUndefined();
+    expect(issues.map((issue) => [issue.path, issue.code])).toEqual([
+      ['fields.code.index', ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED],
+    ]);
+  });
+
+  test.each([
+    ['search', { search: { fields: [{ field: 'title', weight: 'A' }] } }],
+    ['versions', { versions: { keep: { count: 50 } } }],
+    ['branchable', { branchable: true }],
+  ] as const)('the option "%s" is refused, not ignored', (option, value) => {
+    const { model, issues } = buildStorageModel([{ ...ARTICLES, ...value }]);
+    expect(model).toBeUndefined();
+    expect(issues.map((issue) => [issue.path, issue.code])).toEqual([
+      [option, ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED],
+    ]);
+    expect(issues[0]?.message).toContain('yet');
+  });
+
+  test('saying no to versions or branches asks for nothing, and is accepted', () => {
+    const { issues } = buildStorageModel([{ ...ARTICLES, versions: false, branchable: false }]);
+    expect(issues).toEqual([]);
+  });
+
+  test('an option value PostgreSQL cannot store', () => {
+    const { issues } = buildStorageModel([
+      articlesWith({
+        status: { id: 'fld_aaaaaaaa', type: 'enum', options: [{ value: 'a\0b' }] },
+      }),
+    ]);
+    expect(issues.map((issue) => issue.path)).toEqual(['fields.status.options']);
+  });
+
+  test('one bad collection gives no model for any', () => {
+    const other = articlesWith(ARTICLE_FIELDS, {
+      name: 'orders',
+      id: 'col_bbbbbbbb',
+      drafts: false,
+    });
+    expect(buildStorageModel([ARTICLES, other]).model).toBeUndefined();
+  });
+});
+
+describe('a name longer than 63 bytes is refused, never cut', () => {
+  const long = (length: number): string => 'a'.repeat(length);
+
+  test('a table name', () => {
+    // 54 characters and "__locales" are 63 bytes; one more is too many.
+    const fields = { title: ARTICLE_FIELDS.title };
+    expect(buildStorageModel([articlesWith(fields, { name: long(54) })]).issues).toEqual([]);
+
+    const { model, issues } = buildStorageModel([articlesWith(fields, { name: long(55) })]);
+    expect(model).toBeUndefined();
+    expect(issues).toEqual([
+      expect.objectContaining({ code: ERROR_CODES.DB_MIGRATION_NAME_TOO_LONG }),
+    ]);
+    expect(issues[0]?.message).toContain('64 bytes');
+  });
+
+  test('a column name', () => {
+    const field = { id: 'fld_aaaaaaaa', type: 'text' } as const;
+    expect(buildStorageModel([articlesWith({ [long(63)]: field })]).issues).toEqual([]);
+    expect(
+      buildStorageModel([articlesWith({ [long(64)]: field })]).issues.map((issue) => issue.code),
+    ).toEqual([ERROR_CODES.DB_MIGRATION_NAME_TOO_LONG]);
+  });
+
+  test('uppercase letters count twice: each becomes an underscore and a letter', () => {
+    const name = `a${'Bc'.repeat(21)}`; // 43 characters, 64 bytes as a column
+    const { issues } = buildStorageModel([
+      articlesWith({ [name]: { id: 'fld_aaaaaaaa', type: 'text' } }),
+    ]);
+    expect(issues.map((issue) => issue.code)).toEqual([ERROR_CODES.DB_MIGRATION_NAME_TOO_LONG]);
+  });
+});

@@ -177,6 +177,10 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 - **No tool of ours creates a user that can log in or handles a database password.** SQL that we print for an operator has no password and no place for one.
 - Code that needs to own what it creates becomes the owner role first, with `SET LOCAL ROLE` inside its transaction. The user that deploys owns nothing.
 - A name that goes into DDL is quoted as an identifier, also when a pattern has already checked it.
+- **Migrations are computed, in three pure steps** (ADR 0050, 0052), in `packages/core/src/data/migrations`: definitions give a storage model, two models give a list of operations, operations give SQL. None of the three reads a file or a database.
+- **The storage model is the one description of the database.** A field option that reaches the database is added to the model, and from there it reaches the hash, the difference and the SQL. A property test generates definitions and fails when something reaches the SQL and not the hash.
+- **Generated SQL writes a name only through `escapeIdentifier` and a value only through `escapeLiteral`,** also in a comment, where a line break in a name would start a statement. Types, defaults and privileges come from fixed lists in the code, never from a model.
+- **What the migration engine cannot express is refused with an issue that names it,** never approximated. A column or a table is dropped only for a retired id.
 - A migration grants each table it creates. Nothing is granted by default, and `PUBLIC` has nothing: no `CONNECT`, no `TEMPORARY`, no `CREATE` in `public`, no `EXECUTE` on our functions.
 
 ## Invariants that lint enforces
@@ -248,6 +252,8 @@ The target is OWASP ASVS 5.0.0, level 2 (ADR 0049). [docs/security/asvs.md](docs
 - Schemas: `content` for the working state, `published` for the published snapshot, `cms` for system tables.
 - Tables are named after collections and fields, with `__` between parts: `products`, `products__locales`, `products__rel__category`, `products__arr__specifications`, `products__blk__hero`.
 - System columns start with `_`. The one exception is `id`. User-defined names cannot start with `_`, contain `__` or be `id` (ADR 0038).
+- **Constraints and indexes are named after ids, never after names** (ADR 0053), so renaming a field or a collection renames a column or a table and nothing else: `col_7d5ycgx6_pk`, `col_7d5ycgx6_locales_document_fk`, `col_7d5ycgx6_fld_r5fm3mt5_max_length_check`, `col_7d5ycgx6_fld_tifuuzpi_key`. The patterns are in `packages/core/src/data/migrations/database-names.ts` and are public: changing one is a migration for every installation.
+- **A name longer than 63 bytes is refused, never cut.** PostgreSQL would cut it without a word.
 - Schemas are always written explicitly in SQL. Never rely on `search_path`.
 
 **Events, hooks and permissions**

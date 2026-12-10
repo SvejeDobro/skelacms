@@ -1,3 +1,9 @@
+import {
+  columnName,
+  identifierBytes,
+  localeTableName,
+  MAX_IDENTIFIER_BYTES,
+} from '../../data/migrations/database-names.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import { SCHEMA_VERSION } from '../schema-version.ts';
 import { checkShape } from './check-shape.ts';
@@ -107,6 +113,12 @@ export function validateCollections(
         ERROR_CODES.CONFIG_INVALID_NAME,
         `"${collection.name}" is not a valid name: ${NAME_SHAPE}.`,
       );
+    } else if (identifierBytes(localeTableName(collection.name)) > MAX_IDENTIFIER_BYTES) {
+      report(
+        'name',
+        ERROR_CODES.CONFIG_NAME_TOO_LONG,
+        `"${collection.name}" is too long: its table "${localeTableName(collection.name)}" would have a name of ${identifierBytes(localeTableName(collection.name))} bytes, and PostgreSQL allows ${MAX_IDENTIFIER_BYTES}.`,
+      );
     } else if (collectionNames.has(collection.name)) {
       report(
         'name',
@@ -175,6 +187,12 @@ export function validateCollections(
           path,
           ERROR_CODES.CONFIG_INVALID_NAME,
           `"${name}" is not a valid name: ${NAME_SHAPE}.`,
+        );
+      } else if (identifierBytes(columnName(name)) > MAX_IDENTIFIER_BYTES) {
+        report(
+          path,
+          ERROR_CODES.CONFIG_NAME_TOO_LONG,
+          `"${name}" is too long: its column "${columnName(name)}" would have a name of ${identifierBytes(columnName(name))} bytes, and PostgreSQL allows ${MAX_IDENTIFIER_BYTES}.`,
         );
       }
 
