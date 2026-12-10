@@ -1,6 +1,8 @@
 import { type ConfigIssue, ERROR_CODES, type ErrorCode } from '@skelacms/core';
 import ts from 'typescript';
 
+import { DEFINE, definitionsIn, parseDefinitionSource } from './parse-definition-source.ts';
+
 // The source check of the config validator (plan repository, ADR 0041).
 //
 // A collection definition must be written with literals only, so that the
@@ -11,8 +13,6 @@ import ts from 'typescript';
 // pins, so the check reads a definition exactly as the type checker that
 // compiles it does. Nothing of the compiler appears in this package's public
 // API: the functions take text and return issues.
-
-const DEFINE = 'defineCollection';
 
 interface Context {
   readonly sourceFile: ts.SourceFile;
@@ -209,18 +209,6 @@ function checkObject(context: Context, node: ts.ObjectLiteralExpression, path: s
   }
 }
 
-/** The declarations of a statement that are `name = defineCollection(...)`. */
-function definitionsIn(statement: ts.Statement): ts.VariableDeclaration[] {
-  if (!ts.isVariableStatement(statement)) return [];
-  return statement.declarationList.declarations.filter(
-    (declaration) =>
-      declaration.initializer !== undefined &&
-      ts.isCallExpression(declaration.initializer) &&
-      ts.isIdentifier(declaration.initializer.expression) &&
-      declaration.initializer.expression.text === DEFINE,
-  );
-}
-
 /** Finds the `name` of the collection in its definition, when it is a plain string. */
 function readName(argument: ts.Expression | undefined): string | undefined {
   if (argument === undefined || !ts.isObjectLiteralExpression(argument)) return undefined;
@@ -285,20 +273,10 @@ function checkImport(context: Context, statement: ts.ImportDeclaration): void {
  * @param fileName the name to report positions under
  */
 export function checkSourceText(text: string, fileName: string): ConfigIssue[] {
-  const sourceFile = ts.createSourceFile(
-    'definition.ts',
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
+  const { sourceFile, syntaxErrors } = parseDefinitionSource(text);
   const fallbackName = `(${fileName})`;
   const issues: ConfigIssue[] = [];
 
-  // transpileModule reports syntax errors only. It checks no types.
-  const syntaxErrors =
-    ts.transpileModule(text, { reportDiagnostics: true, fileName: 'definition.ts' }).diagnostics ??
-    [];
   if (syntaxErrors.length > 0) {
     for (const diagnostic of syntaxErrors) {
       issues.push({

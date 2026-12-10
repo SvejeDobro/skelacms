@@ -1,6 +1,8 @@
 export { ERROR_CODES } from './errors/error-codes.ts';
 export type { ErrorCode } from './errors/error-codes.ts';
 export { defineCollection } from './schema/collection-definition.ts';
+export { generateId } from './schema/generate-id.ts';
+export { hashDefinition } from './schema/hash-definition.ts';
 export type {
   CollectionDefinition,
   SearchField,
@@ -23,5 +25,11 @@ export type {
 export type { InferDocument, Perspective } from './schema/infer-document.ts';
 export { SCHEMA_VERSION } from './schema/schema-version.ts';
 export type { ConfigIssue, SourcePosition } from './schema/validation/config-issue.ts';
+export type { IdPrefix } from './schema/validation/identifiers.ts';
+export { checkSchemaLock } from './schema/lockfile/check-schema-lock.ts';
+export { LOCKFILE_NAME, readLockedIds } from './schema/lockfile/schema-lockfile.ts';
+export type { LockedIds } from './schema/lockfile/schema-lockfile.ts';
+export { updateSchemaLock } from './schema/lockfile/update-schema-lock.ts';
+export type { SchemaLockInput, SchemaLockResult } from './schema/lockfile/update-schema-lock.ts';
 export { validateCollections } from './schema/validation/validate-collections.ts';
 export type { ValidationOptions } from './schema/validation/validate-collections.ts';
