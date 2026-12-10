@@ -1,13 +1,12 @@
-import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import { ID_ALPHABET } from '../../schema/validation/identifiers.ts';
-import { diffStorageModels } from './diff-storage.ts';
-import { renderMigrationSql } from './migration-sql.ts';
-import { buildStorageModel, EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
+import type { CollectionDefinition } from '../../../schema/collection-definition.ts';
+import { ID_ALPHABET } from '../../../schema/validation/identifiers.ts';
+import { diffStorageModels } from '../diff-storage.ts';
+import { renderMigrationSql } from '../migration-sql.ts';
+import { buildStorageModel, EMPTY_STORAGE_MODEL, type StorageModel } from '../storage-model.ts';
 
 // Specifications of definitions for the tests of the migration engine, and
-// what turns one into a definition, a model and SQL. The tests generate the
-// specifications with fast-check; this file does not import it, because only
-// a test file may import a development dependency.
+// what turns one into a definition, a model and SQL. The generators of
+// specifications are in storage-arbitraries.ts.
 
 export interface FieldSpec {
   readonly id: number;

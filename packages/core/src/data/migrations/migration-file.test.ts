@@ -10,7 +10,7 @@ import {
   readMigrations,
 } from './migration-file.ts';
 import { renderMigrationSql } from './migration-sql.ts';
-import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './storage-fixtures.ts';
+import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './testing/storage-fixtures.ts';
 import { hashStorageModel } from './storage-hash.ts';
 import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
 

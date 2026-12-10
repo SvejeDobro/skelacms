@@ -1,7 +1,7 @@
-import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import type { FieldDefinition } from '../../schema/field-definition.ts';
-import { articles } from '../../testing/collections/articles/collection.ts';
-import { buildStorageModel, type StorageModel, type StorageTable } from './storage-model.ts';
+import type { CollectionDefinition } from '../../../schema/collection-definition.ts';
+import type { FieldDefinition } from '../../../schema/field-definition.ts';
+import { articles } from '../../../testing/collections/articles/collection.ts';
+import { buildStorageModel, type StorageModel, type StorageTable } from '../storage-model.ts';
 
 // Helpers for the tests of the migration engine.
 
