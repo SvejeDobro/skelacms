@@ -231,6 +231,15 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/cli:
+    dependencies:
+      '@skelacms/core':
+        specifier: workspace:*
+        version: link:../core
+      '@skelacms/schema-source':
+        specifier: workspace:*
+        version: link:../schema-source
+
   packages/core:
     dependencies:
       ajv:

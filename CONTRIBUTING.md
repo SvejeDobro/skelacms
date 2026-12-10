@@ -45,6 +45,7 @@ A pnpm workspace.
 | ------------------------ | ------------------------- | -------------------------------------------------------------------- | ------------------------ |
 | `packages/core`          | `@skelacms/core`          | Schema, data layer, hooks, access control, jobs                      | no workspace package     |
 | `packages/schema-source` | `@skelacms/schema-source` | Source check of definition files, for the CLI and the schema builder | `core`                   |
+| `packages/cli`           | `@skelacms/cli`           | The `skelacms` command line tool                                     | `core`, `schema-source`  |
 | `packages/api-rest`      | `@skelacms/api-rest`      | REST API                                                             | `core`                   |
 | `packages/api-graphql`   | `@skelacms/api-graphql`   | GraphQL API                                                          | `core`                   |
 | `packages/sdk`           | `@skelacms/sdk`           | Typed client for frontends                                           | types from `core` only   |
@@ -60,6 +61,7 @@ Rules, enforced by `pnpm boundaries` (dependency-cruiser):
 - Packages never depend on plugins. Plugins never depend on each other or on the API packages.
 - Another package is imported by its name, never by a path into its `src`.
 - **Only `packages/core/src/data` may import a database client** (ADR 0005).
+- **Nothing imports the CLI.** It is an entry point, and it depends on `core` and `schema-source` only (ADR 0044).
 - **No server package and no browser package imports `schema-source`.** It brings the TypeScript compiler with it. Only the CLI and the schema builder's development server use it (ADR 0041).
 - Every import is declared in the `package.json` of the package that uses it.
 
@@ -77,6 +79,7 @@ A workspace package exports its public API from `src/index.ts`. Anything not exp
 | Types                      | TypeScript, strict                                     | `pnpm typecheck`                   |
 | Module boundaries          | dependency-cruiser                                     | `pnpm boundaries`                  |
 | Licences                   | our own check on top of `pnpm licenses`                | `pnpm licenses:check`              |
+| Definitions and lockfile   | `skelacms schema check` on the test collections        | `pnpm schema:check`                |
 | Unit tests                 | Vitest                                                 | `pnpm test`                        |
 | Integration tests          | Vitest on real PostgreSQL                              | `pnpm test:integration`            |
 
@@ -125,6 +128,19 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 
 - Types of foundation libraries never appear in a package's public API. A plugin sees our types only. The one exception is React in the admin plugin API.
 - Adding a foundation library, or widening where one may be imported, needs an ADR.
+
+## The schema lockfile
+
+`schema.lock.json` records every id ever used and one hash per collection (ADR 0041, 0044). The collections that the tests use are in `packages/core/src/testing/collections`, and their lockfile is next to that folder. `pnpm schema:check` checks them, and CI runs it.
+
+- **The file is written by `skelacms schema lock` and never edited by hand.** After changing a test collection, run `pnpm schema:lock` and commit the lockfile with the change.
+- **Ids are never written by hand either.** Leave the `id` out of a new collection or field; the lock fills it in.
+- **A deleted field or collection is never retired silently.** The lock lists what is gone and stops. If the deletion was a mistake, put the field back. If it was meant, confirm it by id: `pnpm schema:lock --retire fld_...`. Retiring cannot be undone: the id is never used again.
+- **A merge conflict in the lockfile is expected** when two branches change the same collection. Take either side of the conflict, then run the lock again. Do not merge the two sides by hand.
+- **"Up to date" means byte for byte** what the lock would write now. The order of keys is part of the hash everywhere, also where it carries no meaning: swapping `{ en, hr }` to `{ hr, en }` in a label makes the lockfile out of date. Run the lock again.
+- **The lockfile always has LF line endings.** This repository's `.gitattributes` sees to it. A project of its own needs the line `schema.lock.json text eol=lf`; without it Git on Windows checks the file out with CRLF, and the check says so.
+- **`--dir` and `--locales` are temporary.** They stand in for the project configuration, which has no format yet.
+- **The CLI imports definition files as they are;** Node removes the types. That allows only erasable syntax and no `paths` from `tsconfig.json`. A definition file needs neither. It also means the CLI runs from source only inside this workspace: Node does not remove types from files under `node_modules`, so a published CLI will need a build step.
 
 ## Tests
 

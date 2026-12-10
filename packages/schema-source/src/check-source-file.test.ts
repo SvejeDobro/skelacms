@@ -13,7 +13,10 @@ afterAll(() => {
 });
 
 test('the articles collection of the prototype is written with literals only', () => {
-  const path = join(import.meta.dirname, '../../core/src/testing/articles-collection.ts');
+  const path = join(
+    import.meta.dirname,
+    '../../core/src/testing/collections/articles/collection.ts',
+  );
 
   expect(checkSourceFile(path)).toEqual([]);
 });
