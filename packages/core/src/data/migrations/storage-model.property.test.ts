@@ -1,138 +1,32 @@
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 
-import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import { ID_ALPHABET } from '../../schema/validation/identifiers.ts';
 import { diffStorageModels } from './diff-storage.ts';
-import { renderMigrationSql } from './migration-sql.ts';
 import { hashStorageModel } from './storage-hash.ts';
-import { buildStorageModel, EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
 
 // The storage hash is the version of a database (plan repository, ADR 0052).
 // The danger is a field of a definition that changes the SQL and is not in
 // the hash: such a change would pass without a migration. Examples cannot
 // show that nothing is forgotten, so these tests generate definitions.
 
-interface FieldSpec {
-  readonly id: number;
-  readonly name: string;
-  readonly type: 'text' | 'slug' | 'enum' | 'date';
-  readonly isLocalized: boolean;
-  readonly isPrivate: boolean;
-  readonly unique: 'no' | 'yes' | 'locale';
-  readonly maxLength: number | null;
-  readonly options: readonly string[];
-}
-
-interface CollectionSpec {
-  readonly id: number;
-  readonly name: string;
-  readonly fields: readonly FieldSpec[];
-}
-
-/** What a definition may say without the database hearing of it. */
-interface Noise {
-  readonly hasLabels: boolean;
-  readonly required: boolean | 'always';
-  readonly isMultiline: boolean;
-  readonly isReversed: boolean;
-}
-
-const FIELD_NAMES = ['title', 'slug', 'body', 'status', 'publishedOn', 'teaser', 'htmlUrl', 'note'];
-const COLLECTION_NAMES = ['articles', 'blogPosts', 'pages', 'authors'];
-const OPTION_VALUES = ['idea', 'ready', "it's", 'a\\b', 'Ž', ''];
-
-function idOf(prefix: 'col' | 'fld', number: number): string {
-  let text = '';
-  let rest = number;
-  for (let position = 0; position < 8; position += 1) {
-    text = (ID_ALPHABET[rest % ID_ALPHABET.length] ?? '') + text;
-    rest = Math.floor(rest / ID_ALPHABET.length);
-  }
-  return `${prefix}_${text}`;
-}
-
-function definitionOf(spec: CollectionSpec, noise: Noise): CollectionDefinition {
-  const label = noise.hasLabels ? { label: { en: 'A label' } } : {};
-  const entries = spec.fields.map((field): [string, unknown] => {
-    const shared = {
-      id: idOf('fld', field.id),
-      ...label,
-      required: noise.required,
-      ...(field.isLocalized ? { localized: true } : {}),
-      ...(field.isPrivate ? { private: true } : {}),
-      ...(field.unique === 'no'
-        ? {}
-        : {
-            unique: field.unique === 'locale' && field.isLocalized ? { scope: ['locale'] } : true,
-          }),
-    };
-    const maxLength = field.maxLength === null ? {} : { maxLength: field.maxLength };
-    switch (field.type) {
-      case 'text':
-        return [
-          field.name,
-          { ...shared, type: 'text', ...maxLength, multiline: noise.isMultiline },
-        ];
-      case 'slug':
-        return [field.name, { ...shared, type: 'slug', from: 'title', ...maxLength }];
-      case 'enum': {
-        const options = field.options.map((value) => ({ value, ...label }));
-        return [
-          field.name,
-          { ...shared, type: 'enum', options: noise.isReversed ? options.reverse() : options },
-        ];
-      }
-      case 'date':
-        return [field.name, { ...shared, type: 'date', min: '2020-01-01' }];
-    }
-  });
-  return {
-    schemaVersion: 1,
-    id: idOf('col', spec.id),
-    name: spec.name,
-    labels: { singular: { en: 'One' }, plural: { en: 'Many' } },
-    drafts: true,
-    fields: Object.fromEntries(noise.isReversed ? entries.reverse() : entries),
-  } as unknown as CollectionDefinition;
-}
-
-function modelOf(specs: readonly CollectionSpec[], noise: Noise): StorageModel {
-  const collections = specs.map((spec) => definitionOf(spec, noise));
-  const { model, issues } = buildStorageModel(
-    noise.isReversed ? collections.reverse() : collections,
-  );
-  if (model === undefined) throw new Error(JSON.stringify(issues));
-  return model;
-}
-
-const createSql = (model: StorageModel): string =>
-  renderMigrationSql(
-    diffStorageModels(EMPTY_STORAGE_MODEL, model, { retired: new Set() }).operations,
-  );
-
-/** Which field each column belongs to, and which collection each table. */
-const identity = (model: StorageModel): string =>
-  JSON.stringify(
-    model.tables.map((table) => [
-      table.schema,
-      table.name,
-      table.key,
-      table.columns.map((column) => [column.name, column.key]),
-    ]),
-  );
-
-const everyId = (...models: StorageModel[]): Set<string> =>
-  new Set(
-    models.flatMap((model) =>
-      model.tables.flatMap((table) => [
-        table.key.split('/')[0] ?? '',
-        ...table.columns.map((column) => column.key),
-      ]),
-    ),
-  );
+import {
+  COLLECTION_NAMES,
+  type CollectionSpec,
+  createSql,
+  everyId,
+  FIELD_NAMES,
+  type FieldSpec,
+  identity,
+  modelOf,
+  OPTION_VALUES,
+  QUIET,
+  withUniqueIds,
+} from './storage-specs.ts';
 
 // --- Generators ---
+// The same three are in compare-catalog.integration.test.ts. They cannot be
+// shared: only a test file may import fast-check, and no test file may be
+// imported.
 
 const fieldSpec = fc.record({
   id: fc.integer({ min: 0, max: 40 }),
@@ -145,7 +39,6 @@ const fieldSpec = fc.record({
   options: fc.uniqueArray(fc.constantFrom(...OPTION_VALUES), { minLength: 1, maxLength: 4 }),
 });
 
-/** Field ids are unique across collections, as the validator requires: 100 apart. */
 const collectionSpecs = fc
   .uniqueArray(
     fc.record({
@@ -155,28 +48,7 @@ const collectionSpecs = fc
     }),
     { maxLength: 3, selector: (collection) => collection.name },
   )
-  .map((collections) => {
-    const usedCollections = new Set<number>();
-    return collections
-      .filter((collection) => {
-        if (usedCollections.has(collection.id)) return false;
-        usedCollections.add(collection.id);
-        return true;
-      })
-      .map((collection) => {
-        const usedFields = new Set<number>();
-        return {
-          ...collection,
-          fields: collection.fields
-            .filter((field) => {
-              if (usedFields.has(field.id)) return false;
-              usedFields.add(field.id);
-              return true;
-            })
-            .map((field) => ({ ...field, id: collection.id * 100 + field.id })),
-        };
-      });
-  });
+  .map(withUniqueIds);
 
 const noise = fc.record({
   hasLabels: fc.boolean(),
@@ -184,8 +56,6 @@ const noise = fc.record({
   isMultiline: fc.boolean(),
   isReversed: fc.boolean(),
 });
-
-const QUIET: Noise = { hasLabels: false, required: false, isMultiline: false, isReversed: false };
 
 /** One small change to one field or one collection, chosen by numbers. */
 const mutation = fc.record({

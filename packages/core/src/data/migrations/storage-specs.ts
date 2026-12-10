@@ -1,0 +1,172 @@
+import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import { ID_ALPHABET } from '../../schema/validation/identifiers.ts';
+import { diffStorageModels } from './diff-storage.ts';
+import { renderMigrationSql } from './migration-sql.ts';
+import { buildStorageModel, EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
+
+// Specifications of definitions for the tests of the migration engine, and
+// what turns one into a definition, a model and SQL. The tests generate the
+// specifications with fast-check; this file does not import it, because only
+// a test file may import a development dependency.
+
+export interface FieldSpec {
+  readonly id: number;
+  readonly name: string;
+  readonly type: 'text' | 'slug' | 'enum' | 'date';
+  readonly isLocalized: boolean;
+  readonly isPrivate: boolean;
+  readonly unique: 'no' | 'yes' | 'locale';
+  readonly maxLength: number | null;
+  readonly options: readonly string[];
+}
+
+export interface CollectionSpec {
+  readonly id: number;
+  readonly name: string;
+  readonly fields: readonly FieldSpec[];
+}
+
+/** What a definition may say without the database hearing of it. */
+export interface Noise {
+  readonly hasLabels: boolean;
+  readonly required: boolean | 'always';
+  readonly isMultiline: boolean;
+  readonly isReversed: boolean;
+}
+
+export const FIELD_NAMES = [
+  'title',
+  'slug',
+  'body',
+  'status',
+  'publishedOn',
+  'teaser',
+  'htmlUrl',
+  'note',
+];
+export const COLLECTION_NAMES = ['articles', 'blogPosts', 'pages', 'authors'];
+export const OPTION_VALUES = ['idea', 'ready', "it's", 'a\\b', 'Ž', ''];
+
+function idOf(prefix: 'col' | 'fld', number: number): string {
+  let text = '';
+  let rest = number;
+  for (let position = 0; position < 8; position += 1) {
+    text = (ID_ALPHABET[rest % ID_ALPHABET.length] ?? '') + text;
+    rest = Math.floor(rest / ID_ALPHABET.length);
+  }
+  return `${prefix}_${text}`;
+}
+
+function definitionOf(spec: CollectionSpec, noise: Noise): CollectionDefinition {
+  const label = noise.hasLabels ? { label: { en: 'A label' } } : {};
+  const entries = spec.fields.map((field): [string, unknown] => {
+    const shared = {
+      id: idOf('fld', field.id),
+      ...label,
+      required: noise.required,
+      ...(field.isLocalized ? { localized: true } : {}),
+      ...(field.isPrivate ? { private: true } : {}),
+      ...(field.unique === 'no'
+        ? {}
+        : {
+            unique: field.unique === 'locale' && field.isLocalized ? { scope: ['locale'] } : true,
+          }),
+    };
+    const maxLength = field.maxLength === null ? {} : { maxLength: field.maxLength };
+    switch (field.type) {
+      case 'text':
+        return [
+          field.name,
+          { ...shared, type: 'text', ...maxLength, multiline: noise.isMultiline },
+        ];
+      case 'slug':
+        return [field.name, { ...shared, type: 'slug', from: 'title', ...maxLength }];
+      case 'enum': {
+        const options = field.options.map((value) => ({ value, ...label }));
+        return [
+          field.name,
+          { ...shared, type: 'enum', options: noise.isReversed ? options.reverse() : options },
+        ];
+      }
+      case 'date':
+        return [field.name, { ...shared, type: 'date', min: '2020-01-01' }];
+    }
+  });
+  return {
+    schemaVersion: 1,
+    id: idOf('col', spec.id),
+    name: spec.name,
+    labels: { singular: { en: 'One' }, plural: { en: 'Many' } },
+    drafts: true,
+    fields: Object.fromEntries(noise.isReversed ? entries.reverse() : entries),
+  } as unknown as CollectionDefinition;
+}
+
+export function modelOf(specs: readonly CollectionSpec[], noise: Noise): StorageModel {
+  const collections = specs.map((spec) => definitionOf(spec, noise));
+  const { model, issues } = buildStorageModel(
+    noise.isReversed ? collections.reverse() : collections,
+  );
+  if (model === undefined) throw new Error(JSON.stringify(issues));
+  return model;
+}
+
+export const createSql = (model: StorageModel): string =>
+  renderMigrationSql(
+    diffStorageModels(EMPTY_STORAGE_MODEL, model, { retired: new Set() }).operations,
+  );
+
+/** Which field each column belongs to, and which collection each table. */
+export const identity = (model: StorageModel): string =>
+  JSON.stringify(
+    model.tables.map((table) => [
+      table.schema,
+      table.name,
+      table.key,
+      table.columns.map((column) => [column.name, column.key]),
+    ]),
+  );
+
+export const everyId = (...models: StorageModel[]): Set<string> =>
+  new Set(
+    models.flatMap((model) =>
+      model.tables.flatMap((table) => [
+        table.key.split('/')[0] ?? '',
+        ...table.columns.map((column) => column.key),
+      ]),
+    ),
+  );
+
+/**
+ * Makes ids unique, as the validator requires: a collection id is used once,
+ * and field ids are unique across collections, 100 apart.
+ */
+export function withUniqueIds(collections: readonly CollectionSpec[]): CollectionSpec[] {
+  const usedCollections = new Set<number>();
+  return collections
+    .filter((collection) => {
+      if (usedCollections.has(collection.id)) return false;
+      usedCollections.add(collection.id);
+      return true;
+    })
+    .map((collection) => {
+      const usedFields = new Set<number>();
+      return {
+        ...collection,
+        fields: collection.fields
+          .filter((field) => {
+            if (usedFields.has(field.id)) return false;
+            usedFields.add(field.id);
+            return true;
+          })
+          .map((field) => ({ ...field, id: collection.id * 100 + field.id })),
+      };
+    });
+}
+
+export const QUIET: Noise = {
+  hasLabels: false,
+  required: false,
+  isMultiline: false,
+  isReversed: false,
+};

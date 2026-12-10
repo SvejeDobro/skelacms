@@ -1,0 +1,573 @@
+import { SLUG_PATTERN } from './migration-sql.ts';
+import type { CatalogConstraint, CatalogIndex, CatalogRelation } from './read-catalog.ts';
+import {
+  type CheckRule,
+  type ColumnDefault,
+  type ColumnType,
+  compareText,
+  type StorageConstraint,
+  type StorageIndex,
+  type StorageModel,
+  type StorageTable,
+} from './storage-model.ts';
+
+// The comparison of a database with a storage model (plan repository, ADR
+// 0050): the runner makes it before and after every migration, and the
+// server at startup (prototype pull request 9).
+//
+// One rule above the others: WHAT CANNOT BE READ FOR CERTAIN IS A
+// DIFFERENCE. A CHECK whose definition is not exactly one of the three forms
+// we generate is reported, never taken for the same.
+//
+// Compared: tables, columns, types, nullability, defaults, constraints,
+// indexes, and the grants to the admin role, the delivery role and PUBLIC.
+//
+// Of three things a model has none, so there must be none: a table that
+// belongs to another role than the owner role, a trigger, and row security
+// or a policy. When the model gets row security (ADR 0034), "none" becomes
+// "exactly these".
+//
+// Not compared: grants to other roles, which checkServerConnections asks
+// the database about; functions and types; comments; the collation of a
+// column.
+
+/** How format_type writes each type of a model. */
+const TYPES: Readonly<Record<ColumnType, string>> = {
+  uuid: 'uuid',
+  text: 'text',
+  date: 'date',
+  integer: 'integer',
+  timestamptz: 'timestamp with time zone',
+};
+
+/** How PostgreSQL writes each default of a model back, with and without the schema. */
+const DEFAULTS: Readonly<Record<ColumnDefault, readonly string[]>> = {
+  uuidv7: ['uuidv7()', 'pg_catalog.uuidv7()'],
+};
+
+const RELATION_KINDS: Readonly<Record<string, string>> = {
+  r: 'a table',
+  p: 'a partitioned table',
+  v: 'a view',
+  m: 'a materialized view',
+  f: 'a foreign table',
+  S: 'a sequence',
+};
+
+/** Reads a text from a position. The result is the value and the position after it. */
+type Reader<Value> = (text: string, at: number) => { value: Value; end: number } | undefined;
+
+/** An identifier as PostgreSQL writes one: bare, or quoted with a doubled quote inside. */
+const readIdentifier: Reader<string> = (text, at) => {
+  if (text[at] !== '"') {
+    const bare = /^[a-z_][a-z0-9_$]*/.exec(text.slice(at))?.[0];
+    return bare === undefined ? undefined : { value: bare, end: at + bare.length };
+  }
+  let value = '';
+  for (let index = at + 1; index < text.length; index += 1) {
+    if (text[index] !== '"') {
+      value += text[index] ?? '';
+    } else if (text[index + 1] === '"') {
+      value += '"';
+      index += 1;
+    } else {
+      return { value, end: index + 1 };
+    }
+  }
+  return undefined;
+};
+
+/**
+ * A string constant as PostgreSQL writes one: '...' with a doubled quote
+ * inside, or E'...' when the value holds a backslash, which is then doubled
+ * too. Any other escape is not read.
+ */
+const readString: Reader<string> = (text, at) => {
+  const isEscaped = text[at] === 'E';
+  const start = isEscaped ? at + 1 : at;
+  if (text[start] !== "'") return undefined;
+  let value = '';
+  for (let index = start + 1; index < text.length; index += 1) {
+    const character = text[index] ?? '';
+    if (character === "'") {
+      if (text[index + 1] !== "'") return { value, end: index + 1 };
+      value += "'";
+      index += 1;
+    } else if (isEscaped && character === '\\') {
+      if (text[index + 1] !== '\\') return undefined;
+      value += '\\';
+      index += 1;
+    } else {
+      value += character;
+    }
+  }
+  return undefined;
+};
+
+/** A fixed piece of text at a position, or one of several. */
+function skip(text: string, at: number, ...oneOf: string[]): number | undefined {
+  const found = oneOf.find((piece) => text.startsWith(piece, at));
+  return found === undefined ? undefined : at + found.length;
+}
+
+/**
+ * The rule a CHECK enforces, read from the definition PostgreSQL gives
+ * back, or undefined when it is not exactly one of the forms our SQL comes
+ * back as. PostgreSQL stores the expression, not our text:
+ *
+ * - char_length("c") <= 200           is  CHECK ((char_length(c) <= 200))
+ * - ("c" COLLATE "C") ~ 'pattern'      is  CHECK (((c COLLATE "C") ~ 'pattern'::text))
+ * - "c" IN ('a', 'b')                  is  CHECK ((c = ANY (ARRAY['a'::text, 'b'::text])))
+ * - "c" IN ('a')                       is  CHECK ((c = 'a'::text))
+ *
+ * A function or a collation is written with its schema when something in
+ * the search path hides it, so both spellings are read.
+ */
+export function readCheckDefinition(definition: string): CheckRule | undefined {
+  const maxLength = (): CheckRule | undefined => {
+    const open = skip(definition, 0, 'CHECK ((char_length(', 'CHECK ((pg_catalog.char_length(');
+    const column = open === undefined ? undefined : readIdentifier(definition, open);
+    const operator = column === undefined ? undefined : skip(definition, column.end, ') <= ');
+    if (column === undefined || operator === undefined) return undefined;
+    const digits = /^(0|[1-9][0-9]{0,15})\)\)$/.exec(definition.slice(operator))?.[1];
+    if (digits === undefined || !Number.isSafeInteger(Number(digits))) return undefined;
+    return { rule: 'maxLength', column: column.value, max: Number(digits) };
+  };
+
+  const slugFormat = (): CheckRule | undefined => {
+    const open = skip(definition, 0, 'CHECK (((');
+    const column = open === undefined ? undefined : readIdentifier(definition, open);
+    const collation =
+      column === undefined
+        ? undefined
+        : skip(definition, column.end, ' COLLATE "C") ~ ', ' COLLATE pg_catalog."C") ~ ');
+    const pattern = collation === undefined ? undefined : readString(definition, collation);
+    if (column === undefined || pattern === undefined) return undefined;
+    if (pattern.value !== SLUG_PATTERN || definition.slice(pattern.end) !== '::text))') {
+      return undefined;
+    }
+    return { rule: 'slugFormat', column: column.value };
+  };
+
+  const oneOf = (): CheckRule | undefined => {
+    const open = skip(definition, 0, 'CHECK ((');
+    const column = open === undefined ? undefined : readIdentifier(definition, open);
+    if (column === undefined) return undefined;
+
+    const single = skip(definition, column.end, ' = ');
+    const only = single === undefined ? undefined : readString(definition, single);
+    if (only !== undefined) {
+      return definition.slice(only.end) === '::text))'
+        ? { rule: 'oneOf', column: column.value, values: [only.value] }
+        : undefined;
+    }
+
+    let at = skip(definition, column.end, ' = ANY (ARRAY[');
+    const values: string[] = [];
+    while (at !== undefined) {
+      const value = readString(definition, at);
+      const cast = value === undefined ? undefined : skip(definition, value.end, '::text');
+      if (value === undefined || cast === undefined) return undefined;
+      values.push(value.value);
+      if (definition.slice(cast) === '])))') return { rule: 'oneOf', column: column.value, values };
+      at = skip(definition, cast, ', ');
+    }
+    return undefined;
+  };
+
+  return maxLength() ?? slugFormat() ?? oneOf();
+}
+
+const list = (names: readonly string[]): string => names.join(', ');
+const sameList = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && left.every((value, index) => value === right[index]);
+
+/** A constraint of a model in words, for the message. Never SQL to run. */
+function describeConstraint(table: StorageTable, constraint: StorageConstraint): string {
+  switch (constraint.kind) {
+    case 'primaryKey':
+      return 'a primary key on (' + list(constraint.columns) + ')';
+    case 'unique':
+      return 'unique on (' + list(constraint.columns) + ')';
+    case 'foreignKey':
+      return (
+        'a foreign key on (' +
+        list(constraint.columns) +
+        ') to ' +
+        table.schema +
+        '.' +
+        constraint.referencedTable +
+        ' (' +
+        list(constraint.referencedColumns) +
+        '), deleting with it'
+      );
+    case 'check': {
+      const check = constraint.check;
+      if (check.rule === 'maxLength') {
+        return 'a check that ' + check.column + ' has at most ' + String(check.max) + ' characters';
+      }
+      if (check.rule === 'slugFormat') return 'a check that ' + check.column + ' is a slug';
+      return 'a check that ' + check.column + ' is one of ' + JSON.stringify(check.values);
+    }
+  }
+}
+
+function sameRule(found: CheckRule | undefined, expected: CheckRule): boolean {
+  if (found?.rule !== expected.rule || found.column !== expected.column) {
+    return false;
+  }
+  if (expected.rule === 'maxLength')
+    return found.rule === 'maxLength' && found.max === expected.max;
+  if (expected.rule === 'oneOf') {
+    // IN is a set: PostgreSQL keeps the order it was written in, and no order means anything.
+    return (
+      found.rule === 'oneOf' &&
+      sameList([...found.values].sort(compareText), [...expected.values].sort(compareText))
+    );
+  }
+  return true;
+}
+
+function sameConstraint(
+  table: StorageTable,
+  expected: StorageConstraint,
+  found: CatalogConstraint,
+): boolean {
+  if (!found.isPlain) return false;
+  switch (expected.kind) {
+    case 'primaryKey':
+      return found.kind === 'p' && sameList(found.columns, expected.columns);
+    case 'unique':
+      // UNIQUE NULLS NOT DISTINCT is another constraint, and only its definition says so.
+      return (
+        found.kind === 'u' &&
+        sameList(found.columns, expected.columns) &&
+        !found.definition.includes('NULLS NOT DISTINCT')
+      );
+    case 'foreignKey':
+      return (
+        found.kind === 'f' &&
+        sameList(found.columns, expected.columns) &&
+        found.references !== null &&
+        found.references.schema === table.schema &&
+        found.references.table === expected.referencedTable &&
+        sameList(found.references.columns, expected.referencedColumns) &&
+        found.references.onDelete === 'c' &&
+        found.references.onUpdate === 'a' &&
+        found.references.match === 's'
+      );
+    case 'check':
+      return (
+        found.kind === 'c' &&
+        sameList(found.columns, [expected.check.column]) &&
+        sameRule(readCheckDefinition(found.definition), expected.check)
+      );
+  }
+}
+
+function sameIndex(expected: StorageIndex, found: CatalogIndex): boolean {
+  return (
+    found.isPlain &&
+    found.isUnique === expected.isUnique &&
+    sameList(found.columns, expected.columns)
+  );
+}
+
+/** What is in one list by name and not in the other, and the pairs that are in both. */
+function matchByName<Expected extends { name: string }, Found extends { name: string }>(
+  expected: readonly Expected[],
+  found: readonly Found[],
+): { missing: Expected[]; extra: Found[]; both: [Expected, Found][] } {
+  const byName = new Map(found.map((item) => [item.name, item]));
+  const both: [Expected, Found][] = [];
+  const missing: Expected[] = [];
+  for (const item of expected) {
+    const other = byName.get(item.name);
+    if (other === undefined) missing.push(item);
+    else both.push([item, other]);
+  }
+  const names = new Set(expected.map((item) => item.name));
+  return { missing, extra: found.filter((item) => !names.has(item.name)), both };
+}
+
+/** What a model never has, on a table that it has. */
+function compareNothingExpected(where: string, relation: CatalogRelation): string[] {
+  const differences: string[] = [];
+  if (!relation.isOwnedByOwnerRole) {
+    differences.push(
+      where +
+        ' belongs to the role ' +
+        relation.owner +
+        ', not to the owner role of the installation',
+    );
+  }
+  for (const trigger of relation.triggers) {
+    differences.push(
+      'the trigger ' +
+        trigger +
+        ' on ' +
+        where +
+        ' is in the database, and a snapshot has no triggers',
+    );
+  }
+  if (relation.hasRowSecurity) {
+    differences.push(where + ' has row security switched on or forced, and a snapshot has none');
+  }
+  for (const policy of relation.policies) {
+    differences.push(
+      'the policy ' +
+        policy +
+        ' on ' +
+        where +
+        ' is in the database, and a snapshot has no policies',
+    );
+  }
+  return differences;
+}
+
+function compareGrants(table: StorageTable, relation: CatalogRelation): string[] {
+  const where = table.schema + '.' + table.name;
+  const differences: string[] = [];
+  const names = new Map<string, string>();
+
+  for (const grant of relation.grants) {
+    names.set(grant.grantee, grant.role);
+    const on = grant.column === null ? where : 'the column ' + where + '.' + grant.column;
+    const granted =
+      grant.column === null &&
+      table.grants.some(
+        (expected) =>
+          expected.role === grant.grantee &&
+          expected.privileges.some((privilege) => privilege.toUpperCase() === grant.privilege),
+      );
+    if (grant.grantee === 'public') {
+      differences.push('PUBLIC has ' + grant.privilege + ' on ' + on + ', and PUBLIC has nothing');
+    } else if (!granted) {
+      differences.push(
+        'the role ' +
+          grant.role +
+          ' has ' +
+          grant.privilege +
+          ' on ' +
+          on +
+          ', which the snapshot does not grant',
+      );
+    } else if (grant.isGrantable) {
+      differences.push(
+        'the role ' +
+          grant.role +
+          ' may grant ' +
+          grant.privilege +
+          ' on ' +
+          on +
+          ' to others (WITH GRANT OPTION)',
+      );
+    }
+  }
+  for (const expected of table.grants) {
+    for (const privilege of expected.privileges) {
+      const held = relation.grants.some(
+        (grant) =>
+          grant.grantee === expected.role &&
+          grant.column === null &&
+          grant.privilege === privilege.toUpperCase(),
+      );
+      if (!held) {
+        differences.push(
+          'the ' +
+            expected.role +
+            ' role' +
+            (names.has(expected.role) ? ' ' + (names.get(expected.role) ?? '') : '') +
+            ' lacks ' +
+            privilege.toUpperCase() +
+            ' on ' +
+            where +
+            ', which the snapshot grants',
+        );
+      }
+    }
+  }
+  return differences;
+}
+
+function compareTable(table: StorageTable, relation: CatalogRelation): string[] {
+  const where = table.schema + '.' + table.name;
+  const differences: string[] = compareNothingExpected(where, relation);
+
+  const columns = matchByName(table.columns, relation.columns);
+  for (const column of columns.missing) {
+    differences.push('the column ' + where + '.' + column.name + ' is missing');
+  }
+  for (const column of columns.extra) {
+    differences.push(
+      'the column ' +
+        where +
+        '.' +
+        column.name +
+        ' (' +
+        column.type +
+        ') is in the database and not in the snapshot',
+    );
+  }
+  for (const [expected, found] of columns.both) {
+    const name = 'the column ' + where + '.' + expected.name;
+    if (found.type !== TYPES[expected.type]) {
+      differences.push(
+        name + ' has the type ' + found.type + ', and the snapshot says ' + TYPES[expected.type],
+      );
+    }
+    if (found.isNullable !== expected.isNullable) {
+      differences.push(
+        name +
+          (found.isNullable ? ' allows NULL' : ' is NOT NULL') +
+          ', and the snapshot says ' +
+          (expected.isNullable ? 'that it allows NULL' : 'NOT NULL'),
+      );
+    }
+    const defaults: readonly (string | null)[] =
+      expected.default === null ? [null] : DEFAULTS[expected.default];
+    if (found.isComputed) {
+      differences.push(
+        name + ' is an identity or a generated column, which the snapshot has none of',
+      );
+    } else if (!defaults.includes(found.default)) {
+      differences.push(
+        name +
+          ' has ' +
+          (found.default === null ? 'no default' : 'the default ' + found.default) +
+          ', and the snapshot says ' +
+          (defaults[0] ?? 'no default'),
+      );
+    }
+  }
+
+  const constraints = matchByName(table.constraints, relation.constraints);
+  for (const constraint of constraints.missing) {
+    differences.push(
+      'the constraint ' +
+        constraint.name +
+        ' on ' +
+        where +
+        ' is missing (' +
+        describeConstraint(table, constraint) +
+        ')',
+    );
+  }
+  for (const constraint of constraints.extra) {
+    differences.push(
+      'the constraint ' +
+        constraint.name +
+        ' on ' +
+        where +
+        ' is in the database and not in the snapshot: ' +
+        constraint.definition,
+    );
+  }
+  for (const [expected, found] of constraints.both) {
+    if (!sameConstraint(table, expected, found)) {
+      differences.push(
+        'the constraint ' +
+          expected.name +
+          ' on ' +
+          where +
+          ' is ' +
+          found.definition +
+          (found.isPlain ? '' : ' (deferrable, not validated or not enforced)') +
+          ', and the snapshot says ' +
+          describeConstraint(table, expected),
+      );
+    }
+  }
+
+  const indexes = matchByName(table.indexes, relation.indexes);
+  const describeIndex = (index: StorageIndex): string =>
+    (index.isUnique ? 'a unique index' : 'an index') + ' on (' + list(index.columns) + ')';
+  for (const index of indexes.missing) {
+    differences.push(
+      'the index ' + index.name + ' on ' + where + ' is missing (' + describeIndex(index) + ')',
+    );
+  }
+  for (const index of indexes.extra) {
+    differences.push(
+      'the index ' +
+        index.name +
+        ' on ' +
+        where +
+        ' is in the database and not in the snapshot: ' +
+        index.definition,
+    );
+  }
+  for (const [expected, found] of indexes.both) {
+    if (!sameIndex(expected, found)) {
+      differences.push(
+        'the index ' +
+          expected.name +
+          ' on ' +
+          where +
+          ' is ' +
+          found.definition +
+          ', and the snapshot says ' +
+          describeIndex(expected) +
+          ', plain',
+      );
+    }
+  }
+  differences.push(...compareGrants(table, relation));
+  return differences;
+}
+
+/**
+ * Everything in which a database differs from a storage model: what is
+ * missing, what is different and what is there and should not be. An empty
+ * list means that the tables, columns, types, nullability, defaults,
+ * constraints, indexes and grants of `content` and `published` are exactly
+ * those of the model, that every table belongs to the owner role, and that
+ * none has a trigger, a policy or row security.
+ *
+ * Each difference is a sentence for the operator, in a fixed order. The
+ * definitions in them are PostgreSQL's own text, to be read, not run.
+ *
+ * @param model     the snapshot the database should be at
+ * @param relations what \`readCatalog\` found
+ */
+export function compareCatalog(
+  model: StorageModel,
+  relations: readonly CatalogRelation[],
+): string[] {
+  const differences: string[] = [];
+  const found = new Map(
+    relations.map((relation) => [relation.schema + '.' + relation.name, relation]),
+  );
+  const expected = new Set(model.tables.map((table) => table.schema + '.' + table.name));
+
+  for (const table of model.tables) {
+    const where = table.schema + '.' + table.name;
+    const relation = found.get(where);
+    if (relation === undefined) {
+      differences.push('the table ' + where + ' is missing');
+    } else if (!relation.isPlain) {
+      differences.push(
+        where +
+          ' is ' +
+          (relation.kind === 'r'
+            ? 'a table that is not permanent, or a partition, or inherits'
+            : (RELATION_KINDS[relation.kind] ?? 'a relation of kind ' + relation.kind)) +
+          ', and the snapshot says a plain table',
+      );
+    } else {
+      differences.push(...compareTable(table, relation));
+    }
+  }
+  for (const relation of relations) {
+    const where = relation.schema + '.' + relation.name;
+    if (!expected.has(where)) {
+      differences.push(
+        where +
+          ' (' +
+          (RELATION_KINDS[relation.kind] ?? 'a relation of kind ' + relation.kind) +
+          ') is in the database and not in the snapshot',
+      );
+    }
+  }
+  return differences;
+}
