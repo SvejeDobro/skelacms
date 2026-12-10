@@ -3,8 +3,6 @@ import type {
   DateField,
   EnumField,
   FieldDefinition,
-  FieldDefinitions,
-  FieldType,
   LocalizedText,
   SlugField,
   TextField,
@@ -14,23 +12,6 @@ import { quoteList } from './quote-list.ts';
 
 /** Reports one issue. The caller knows the collection; the path is relative to it. */
 export type Report = (path: string, code: ErrorCode, message: string) => void;
-
-/** Every field type, as an object so the compiler fails when one is missing. */
-const FIELD_TYPES: Record<FieldType, true> = { text: true, slug: true, enum: true, date: true };
-
-/** Which generators `defaultFrom` accepts, per field type. */
-const DEFAULT_GENERATORS: Record<FieldType, readonly string[]> = {
-  text: ['uuid'],
-  date: ['now'],
-  slug: [],
-  enum: [],
-};
-
-const UNIQUE_SCOPES: readonly string[] = ['locale'];
-
-function isKnownType(type: string): type is FieldType {
-  return Object.hasOwn(FIELD_TYPES, type);
-}
 
 /** Checks that every locale in a label or description is a configured one. */
 export function checkLocalizedText(
@@ -50,28 +31,26 @@ export function checkLocalizedText(
   }
 }
 
+/** The fields of a collection that passed the shape check, by name. */
+export type CheckedFields = ReadonlyMap<string, FieldDefinition>;
+
 /**
- * Checks one field: the options every type shares, then those of its type.
- * Its `id` and its name are checked by the caller, which sees all collections.
+ * Checks the rules of one field: the options every type shares, then those
+ * of its type. The field has passed the shape check. Its `id` and its name
+ * are checked by the caller, which sees all collections.
+ *
+ * @param fields     the well-formed fields of the collection
+ * @param fieldNames the names of all its fields, well formed or not
  */
 export function validateField(
   name: string,
   field: FieldDefinition,
-  fields: FieldDefinitions,
+  fields: CheckedFields,
+  fieldNames: readonly string[],
   locales: readonly string[],
   report: Report,
 ): void {
   const path = `fields.${name}`;
-  const type: string = field.type;
-
-  if (!isKnownType(type)) {
-    report(
-      `${path}.type`,
-      ERROR_CODES.CONFIG_UNKNOWN_FIELD_TYPE,
-      `"${type}" is not a field type. Field types: ${quoteList(Object.keys(FIELD_TYPES))}.`,
-    );
-    return;
-  }
 
   checkLocalizedText(field.label, `${path}.label`, locales, report);
   checkLocalizedText(field.description, `${path}.description`, locales, report);
@@ -84,7 +63,7 @@ export function validateField(
       checkText(field, path, report);
       break;
     case 'slug':
-      checkSlug(field, path, fields, report);
+      checkSlug(field, path, fields, fieldNames, report);
       break;
     case 'enum':
       checkEnum(field, path, locales, report);
@@ -98,18 +77,12 @@ export function validateField(
 function checkUnique(field: FieldDefinition, path: string, report: Report): void {
   if (field.unique === undefined || field.unique === true) return;
 
-  const scope: readonly string[] = field.unique.scope;
+  const scope = field.unique.scope;
   scope.forEach((entry, index) => {
-    if (!UNIQUE_SCOPES.includes(entry)) {
+    if (scope.indexOf(entry) !== index) {
       report(
         `${path}.unique.scope[${index}]`,
-        ERROR_CODES.CONFIG_INVALID_UNIQUE_SCOPE,
-        `"${entry}" is not a scope. Scopes: ${quoteList(UNIQUE_SCOPES)}.`,
-      );
-    } else if (scope.indexOf(entry) !== index) {
-      report(
-        `${path}.unique.scope[${index}]`,
-        ERROR_CODES.CONFIG_INVALID_UNIQUE_SCOPE,
+        ERROR_CODES.CONFIG_DUPLICATE_UNIQUE_SCOPE,
         `"${entry}" is listed twice.`,
       );
     }
@@ -138,28 +111,13 @@ function checkLive(field: FieldDefinition, path: string, report: Report): void {
 }
 
 function checkDefaults(field: FieldDefinition, path: string, report: Report): void {
-  // The definition types do not let every field type have these options,
-  // but a definition can reach us without having passed the compiler.
-  const literal: unknown = 'default' in field ? field.default : undefined;
-  const generator: unknown = 'defaultFrom' in field ? field.defaultFrom : undefined;
-
-  if (literal !== undefined && generator !== undefined) {
+  // Which field types have which of the two options is a matter of shape.
+  // That they exclude each other is a rule.
+  if ('default' in field && 'defaultFrom' in field) {
     report(
       `${path}.defaultFrom`,
       ERROR_CODES.CONFIG_DEFAULT_CONFLICT,
       'A field has either "default", a literal, or "defaultFrom", a generator. Remove one of them.',
-    );
-  }
-
-  if (generator === undefined) return;
-  const generators = DEFAULT_GENERATORS[field.type];
-  if (typeof generator !== 'string' || !generators.includes(generator)) {
-    report(
-      `${path}.defaultFrom`,
-      ERROR_CODES.CONFIG_INVALID_DEFAULT_FROM,
-      generators.length === 0
-        ? `A field of type "${field.type}" has no generated defaults.`
-        : `A field of type "${field.type}" can be generated from: ${quoteList(generators)}.`,
     );
   }
 }
@@ -239,11 +197,16 @@ function checkText(field: TextField, path: string, report: Report): void {
   }
 }
 
-function checkSlug(field: SlugField, path: string, fields: FieldDefinitions, report: Report): void {
-  const source = Object.hasOwn(fields, field.from) ? fields[field.from] : undefined;
-  const textFields = Object.keys(fields).filter((name) => fields[name]?.type === 'text');
+function checkSlug(
+  field: SlugField,
+  path: string,
+  fields: CheckedFields,
+  fieldNames: readonly string[],
+  report: Report,
+): void {
+  const textFields = fieldNames.filter((name) => fields.get(name)?.type === 'text');
 
-  if (source === undefined) {
+  if (!fieldNames.includes(field.from)) {
     report(
       `${path}.from`,
       ERROR_CODES.CONFIG_UNKNOWN_FIELD,
@@ -251,6 +214,11 @@ function checkSlug(field: SlugField, path: string, fields: FieldDefinitions, rep
     );
     return;
   }
+
+  const source = fields.get(field.from);
+  // The source exists but is malformed. That is reported where it is wrong.
+  if (source === undefined) return;
+
   if (source.type !== 'text') {
     report(
       `${path}.from`,

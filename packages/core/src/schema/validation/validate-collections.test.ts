@@ -334,22 +334,19 @@ describe('options every field type shares', () => {
     expect(found(withFields({ title: { ...field, unique: true } }))).toEqual([]);
   });
 
-  test('a unique scope that is unknown or repeated', () => {
-    const issues = found(
-      withFields({
-        title: untyped({
-          id: 'fld_aaaaaaab',
-          type: 'text',
-          localized: true,
-          unique: { scope: ['locale', 'site', 'locale'] },
+  test('a unique scope listed twice', () => {
+    expect(
+      found(
+        withFields({
+          title: {
+            id: 'fld_aaaaaaab',
+            type: 'text',
+            localized: true,
+            unique: { scope: ['locale', 'locale'] },
+          },
         }),
-      }),
-    );
-
-    expect(issues).toEqual([
-      'fields.title.unique.scope[1]: CONFIG_INVALID_UNIQUE_SCOPE',
-      'fields.title.unique.scope[2]: CONFIG_INVALID_UNIQUE_SCOPE',
-    ]);
+      ),
+    ).toEqual(['fields.title.unique.scope[1]: CONFIG_DUPLICATE_UNIQUE_SCOPE']);
   });
 
   test('a live field that is localized', () => {
@@ -371,36 +368,6 @@ describe('options every field type shares', () => {
         }),
       ),
     ).toEqual(['fields.token.defaultFrom: CONFIG_DEFAULT_CONFLICT']);
-  });
-
-  test('a generator the field type does not have', () => {
-    const issues = validateCollections(
-      [
-        withFields({
-          title: untyped({ id: 'fld_aaaaaaab', type: 'text', defaultFrom: 'now' }),
-          status: untyped({
-            id: 'fld_aaaaaaac',
-            type: 'enum',
-            options: [{ value: 'idea' }],
-            defaultFrom: 'uuid',
-          }),
-        }),
-      ],
-      options,
-    );
-
-    expect(issues).toMatchObject([
-      {
-        path: 'fields.title.defaultFrom',
-        code: 'CONFIG_INVALID_DEFAULT_FROM',
-        message: 'A field of type "text" can be generated from: "uuid".',
-      },
-      {
-        path: 'fields.status.defaultFrom',
-        code: 'CONFIG_INVALID_DEFAULT_FROM',
-        message: 'A field of type "enum" has no generated defaults.',
-      },
-    ]);
   });
 });
 
