@@ -17,6 +17,7 @@ This is the code of skela cms, an open-source headless CMS. The plan, the vision
 - Do not add a runtime dependency without stating the reason in the pull request.
 - Do not switch off a lint rule, a type check or a boundary rule to make a change pass. Fix the code or raise the rule for discussion.
 - Access control, transactions, tokens, signatures, the data layer and migrations are security-critical. Write the attack analysis in the pull request and leave the merge to the reviewer.
+- The security baseline is OWASP ASVS 5.0.0, level 2 (ADR 0049). A security-critical pull request updates [docs/security/asvs.md](docs/security/asvs.md) in the same pull request: a row it closes becomes "covered" and names the test, the check or the document. A decision alone is never "covered". `pnpm asvs:check` verifies that every file the page names exists.
 
 ## Working style
 

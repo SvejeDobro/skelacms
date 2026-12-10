@@ -179,6 +179,16 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 - A name that goes into DDL is quoted as an identifier, also when a pattern has already checked it.
 - A migration grants each table it creates. Nothing is granted by default, and `PUBLIC` has nothing: no `CONNECT`, no `TEMPORARY`, no `CREATE` in `public`, no `EXECUTE` on our functions.
 
+## The security baseline
+
+The target is OWASP ASVS 5.0.0, level 2 (ADR 0049). [docs/security/asvs.md](docs/security/asvs.md) has one row per requirement: where we stand and where the evidence is.
+
+- **A security-critical pull request updates the page in the same pull request.** A row it closes becomes "covered" and names the test, the check in CI or, for a requirement that asks for documentation, the document.
+- **A decision alone is "partial",** however good the ADR.
+- **"Not applicable" has a reason,** and says what would make the row apply.
+- **A deviation is stated** in the note of its row, in bold, with the reason. It is not hidden behind a status.
+- `pnpm asvs:check` runs in `pnpm check` and in CI. It fails when a file named on the page does not exist, so a renamed test cannot leave a row that claims more than it shows.
+
 ## Tests
 
 - A unit test sits next to its source: `price.ts` and `price.test.ts`.
