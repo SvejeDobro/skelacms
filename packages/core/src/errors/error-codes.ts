@@ -110,6 +110,10 @@ export const ERROR_CODES = {
   DB_BOOTSTRAP_CONFLICT: 'DB_BOOTSTRAP_CONFLICT',
   /** The bootstrap failed for a reason it did not foresee. Nothing was changed. */
   DB_BOOTSTRAP_FAILED: 'DB_BOOTSTRAP_FAILED',
+  /** `cms.installation` cannot be read: the database is not set up, or the connection is not the server's. */
+  DB_INSTALLATION_UNREADABLE: 'DB_INSTALLATION_UNREADABLE',
+  /** A connection of the server may do more than its role allows, or is not a member of its role. */
+  DB_UNSAFE_CONNECTION: 'DB_UNSAFE_CONNECTION',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
