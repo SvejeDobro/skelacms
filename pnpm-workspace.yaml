@@ -1,0 +1,10 @@
+packages:
+  - packages/*
+  - plugins/*
+
+# Fail on an unsupported Node version instead of warning.
+engineStrict: true
+
+# Do not install a version published less than three days ago.
+# A compromised release is usually found and pulled within that time.
+minimumReleaseAge: 4320
