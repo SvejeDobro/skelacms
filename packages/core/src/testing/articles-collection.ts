@@ -27,6 +27,7 @@ export const articles = defineCollection({
       type: 'text',
       label: { en: 'Title', hr: 'Naslov' },
       required: 'always',
+      localized: true,
       maxLength: 200,
     },
     slug: {

@@ -86,6 +86,55 @@ describe('what the type of a definition rejects', () => {
     });
   });
 
+  test('a slug generated from a field that does not exist', () => {
+    defineCollection({
+      schemaVersion: 1,
+      id: 'col_aaaaaaaa',
+      name: 'notes',
+      labels,
+      drafts: false,
+      fields: {
+        title: { id: 'fld_aaaaaaaa', type: 'text' },
+        // @ts-expect-error -- the field is named "title", not "titel"
+        slug: { id: 'fld_bbbbbbbb', type: 'slug', from: 'titel' },
+      },
+    });
+  });
+
+  test('an enum default that is not one of its options', () => {
+    defineCollection({
+      schemaVersion: 1,
+      id: 'col_aaaaaaaa',
+      name: 'notes',
+      labels,
+      drafts: false,
+      fields: {
+        status: {
+          id: 'fld_aaaaaaaa',
+          type: 'enum',
+          options: [{ value: 'idea' }, { value: 'ready' }],
+          // @ts-expect-error -- the option is "idea", not "idae"
+          default: 'idae',
+        },
+      },
+    });
+  });
+
+  test('an id with the wrong prefix', () => {
+    defineCollection({
+      schemaVersion: 1,
+      // @ts-expect-error -- a collection id starts with "col_"
+      id: 'fld_aaaaaaaa',
+      name: 'notes',
+      labels,
+      drafts: false,
+      fields: {
+        // @ts-expect-error -- a field id starts with "fld_"
+        text: { id: 'aaaaaaaa', type: 'text' },
+      },
+    });
+  });
+
   test('another version of the definition format', () => {
     defineCollection({
       // @ts-expect-error -- this code understands version 1 only

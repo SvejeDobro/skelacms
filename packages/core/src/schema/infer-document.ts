@@ -40,6 +40,14 @@ type Empty<
 /**
  * The type of a document of a collection, inferred from its definition.
  *
+ * The type describes a read in one locale: a localized field is a single value.
+ *
+ * Open point: for a localized field with `required: true`, the `published`
+ * type says the value is set. That holds only if publishing requires every
+ * published locale, or if fallback always fills the gap. It depends on the
+ * decision about missing translations and must be revisited when that is
+ * made, at the latest with the read side of the data layer.
+ *
  * The delivery SDK uses the `published` type. The admin and server code use
  * the `working` type, in which a field that is only required on publish can
  * still be empty.
