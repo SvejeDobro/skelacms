@@ -72,7 +72,7 @@ describe('a cause without secrets', () => {
     const copy = withoutSecrets(original, ['hunter2']);
 
     expect(copy.message).toBe(
-      'ECONNREFUSED: connect ECONNREFUSED ::1:5432: refused *** at 127.0.0.1',
+      'ECONNREFUSED: connect ECONNREFUSED ::1:5432; refused *** at 127.0.0.1',
     );
     expect(Object.hasOwn(copy, 'errors')).toBe(false);
   });
