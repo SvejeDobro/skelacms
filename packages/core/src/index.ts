@@ -1,5 +1,11 @@
 export { bootstrapDatabase, OWNER_URL_VARIABLE } from './data/bootstrap-database.ts';
 export type { BootstrapInput, BootstrapResult } from './data/bootstrap-database.ts';
+export {
+  ADMIN_URL_VARIABLE,
+  checkServerConnections,
+  DELIVERY_URL_VARIABLE,
+} from './data/check-server-connections.ts';
+export type { ConnectionProblem, ServerConnections } from './data/check-server-connections.ts';
 export { loginUserSql } from './data/login-user-sql.ts';
 export type { LoginUserSql } from './data/login-user-sql.ts';
 export type { InstallationRoles } from './data/role-names.ts';
