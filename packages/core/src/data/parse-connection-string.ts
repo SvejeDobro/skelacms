@@ -1,4 +1,4 @@
-import { Client, Pool } from 'pg';
+import { Client, type CustomTypesConfig, Pool, types } from 'pg';
 
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
@@ -20,6 +20,50 @@ export interface DatabaseAddress {
   /** A copy of an error from this connection that is safe to keep as a cause. */
   readonly withoutSecrets: (error: unknown) => Error;
 }
+
+/**
+ * The types of PostgreSQL that the data layer never lets the driver read,
+ * by their oid: dates and times, and their arrays.
+ *
+ * The driver reads them through the `DateStyle` and the time zone of the
+ * session, which a role or a database can change: under another
+ * `DateStyle` it cannot read a time at all, and a date becomes a
+ * JavaScript date at the local midnight of the process. A query formats
+ * them itself, with `to_char` (times `AT TIME ZONE 'UTC'`).
+ */
+const NOT_READ_BY_THE_DRIVER: ReadonlyMap<number, string> = new Map([
+  [1082, 'date'],
+  [1114, 'timestamp'],
+  [1184, 'timestamptz'],
+  [1182, 'date[]'],
+  [1115, 'timestamp[]'],
+  [1185, 'timestamptz[]'],
+]);
+
+/**
+ * How the pool of the data layer reads values. A date or a time that
+ * reaches the driver fails the query, so a forgotten `to_char` fails in a
+ * test and not in the production of someone with another `DateStyle`.
+ */
+/** The driver's own parsers. Its type lists every oid it knows; an oid here is whatever a query returned. */
+const driverParser = types.getTypeParser as (
+  oid: number,
+  format?: 'text' | 'binary',
+) => (value: string) => unknown;
+
+const POOL_TYPES: CustomTypesConfig = {
+  getTypeParser: ((oid: number, format?: 'text' | 'binary') => {
+    const type = NOT_READ_BY_THE_DRIVER.get(oid);
+    if (type === undefined) return driverParser(oid, format);
+    return () => {
+      throw new CmsError(
+        ERROR_CODES.DB_QUERY_FAILED,
+        `A query of the data layer returned a value of the type ${type} for the driver to read. Format it in the query: pg_catalog.to_char, and a time AT TIME ZONE 'UTC'.`,
+        { details: { type } },
+      );
+    };
+  }) as CustomTypesConfig['getTypeParser'],
+};
 
 export interface PoolOptions {
   /** The most connections the pool opens. The default is 10. */
@@ -82,7 +126,7 @@ export function parseConnectionString(text: string, from: string): DatabaseAddre
     openPool: (options = {}) => {
       let pool: Pool;
       try {
-        pool = new Pool({ connectionString: text, max: options.max ?? 10 });
+        pool = new Pool({ connectionString: text, max: options.max ?? 10, types: POOL_TYPES });
       } catch {
         // As below: the driver's error may quote the string.
         throw invalid('the database driver cannot read it');
