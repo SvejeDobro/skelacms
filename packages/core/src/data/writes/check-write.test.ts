@@ -295,6 +295,33 @@ describe('a slug that was sent is checked and never adjusted', () => {
     expect(problems({ ...valid, slug: '' })).toEqual(['slug[hr]: format']);
   });
 
+  test('a slug of 200 characters is the longest: every slug has that limit, also when the field names none', () => {
+    expect(values({ ...valid, slug: 'a'.repeat(200) })['slug']).toHaveLength(200);
+    expect(problems({ ...valid, slug: 'a'.repeat(201) })).toEqual(['slug[hr]: maxLength']);
+  });
+
+  test('a field may lower the limit', () => {
+    const short = collection({
+      title: { id: 'fld_aaaaaaab', type: 'text' },
+      slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'title', maxLength: 5 },
+    });
+    expect(check({ slug: 'abcde' }, { collection: short }).ok).toBe(true);
+    expect(check({ slug: 'abcdef' }, { collection: short }).ok).toBe(false);
+  });
+
+  test.each([0, 201, 1.5])(
+    'a definition with a limit of %d did not pass the config validator, and no write is checked against it',
+    (maxLength) => {
+      const broken = collection({
+        title: { id: 'fld_aaaaaaab', type: 'text' },
+        slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'title', maxLength },
+      });
+      expect(() => check({}, { collection: broken })).toThrow(
+        expect.objectContaining({ code: 'CONFIG_INVALID_LIMIT' }) as Error,
+      );
+    },
+  );
+
   test('a slug may be left out or cleared', () => {
     expect(problems(valid)).toEqual([]);
     expect(values({ ...valid, slug: null })['slug']).toBeNull();

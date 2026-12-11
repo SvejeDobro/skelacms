@@ -223,6 +223,14 @@ function articlesIn(schema: string): CatalogRelation[] {
           references: null,
         },
         {
+          name: 'col_7d5ycgx6_fld_tifuuzpi_max_length_check',
+          kind: 'c',
+          definition: 'CHECK ((char_length(slug) <= 200))',
+          isPlain: true,
+          columns: ['slug'],
+          references: null,
+        },
+        {
           name: 'col_7d5ycgx6_fld_tifuuzpi_format_check',
           kind: 'c',
           definition: SLUG,
@@ -350,6 +358,7 @@ describe('what is missing', () => {
     ).toEqual([
       'the constraint col_7d5ycgx6_fld_r5fm3mt5_max_length_check on content.articles__locales is missing (a check that title has at most 200 characters)',
       'the constraint col_7d5ycgx6_fld_tifuuzpi_format_check on content.articles__locales is missing (a check that slug is a slug)',
+      'the constraint col_7d5ycgx6_fld_tifuuzpi_max_length_check on content.articles__locales is missing (a check that slug has at most 200 characters)',
       'the constraint col_7d5ycgx6_locales_document_fk on content.articles__locales is missing (a foreign key on (_document_id) to content.articles (id), deleting with it)',
     ]);
   });

@@ -34,11 +34,7 @@ function describe(rules: FieldRules): JsonSchema {
         ...(rules.pattern === undefined ? {} : { pattern: rules.pattern }),
       };
     case 'slug':
-      return {
-        type,
-        ...(rules.maxLength === undefined ? {} : { maxLength: rules.maxLength }),
-        pattern: SLUG_PATTERN,
-      };
+      return { type, maxLength: rules.maxLength, pattern: SLUG_PATTERN };
     case 'enum':
       return { enum: [...rules.options, null] };
     case 'date':

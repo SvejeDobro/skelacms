@@ -72,7 +72,9 @@ export type WriteRule =
   /** The locale of the write is not a locale of the project. */
   | 'locale'
   /** An update did not say which version it was based on, or what it said is no version. */
-  | 'version';
+  | 'version'
+  /** A value that the system generates could not be generated from what was sent. */
+  | 'generated';
 
 export interface WriteProblem {
   /** The name of the field, or the key that was sent, shortened and without control characters. */

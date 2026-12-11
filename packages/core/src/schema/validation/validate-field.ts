@@ -7,7 +7,7 @@ import type {
   SlugField,
   TextField,
 } from '../field-definition.ts';
-import { MAX_LENGTH_WITH_PATTERN, PATTERN_FLAGS } from '../field-rules.ts';
+import { MAX_LENGTH_WITH_PATTERN, MAX_SLUG_LENGTH, PATTERN_FLAGS } from '../field-rules.ts';
 import { isIsoDate } from './identifiers.ts';
 import { quoteList } from './quote-list.ts';
 
@@ -220,6 +220,19 @@ function checkSlug(
   report: Report,
 ): void {
   const textFields = fieldNames.filter((name) => fields.get(name)?.type === 'text');
+
+  // Every slug has a limit; a definition may lower it and not raise it (ADR 0071).
+  const { maxLength } = field;
+  if (
+    maxLength !== undefined &&
+    (!isLength(maxLength) || maxLength < 1 || maxLength > MAX_SLUG_LENGTH)
+  ) {
+    report(
+      `${path}.maxLength`,
+      ERROR_CODES.CONFIG_INVALID_LIMIT,
+      `The maxLength of a slug is a whole number from 1 to ${MAX_SLUG_LENGTH}; without one a slug has ${MAX_SLUG_LENGTH}. Got ${maxLength}.`,
+    );
+  }
 
   if (!fieldNames.includes(field.from)) {
     report(

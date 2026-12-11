@@ -5,11 +5,18 @@ import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { FieldDefinition } from '../../schema/field-definition.ts';
 import type { Tables } from '../database.ts';
+import { runBeforeWrite } from '../hooks/before-write.ts';
 import { columnName, localeTableName, mainTableName } from '../migrations/database-names.ts';
 import type { RequestContext } from '../request-context.ts';
 import { checkWrite, type WriteProblem, writeRefused } from './check-write.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
-import { systemColumns, systemFields, WORKING, type WrittenDocument } from './written-document.ts';
+import {
+  columnsOf,
+  systemColumns,
+  systemFields,
+  WORKING,
+  type WrittenDocument,
+} from './written-document.ts';
 
 /** Which document an update changes, and the version it was based on. */
 export interface DocumentVersion {
@@ -80,12 +87,6 @@ export async function updateDocument<Collection extends CollectionDefinition>(
 
   // Names come from the definition, which passed the config validator.
   const fields = Object.entries(collection.fields);
-  const main: Record<string, unknown> = {};
-  const localized: Record<string, unknown> = {};
-  for (const [name, value] of checked.values) {
-    const target = collection.fields[name]?.localized === true ? localized : main;
-    target[columnName(name)] = value;
-  }
   const read = (expression: ExpressionBuilder<Tables, string>, wanted: boolean) =>
     fields
       .filter(([, field]) => (field.localized === true) === wanted)
@@ -95,10 +96,26 @@ export async function updateDocument<Collection extends CollectionDefinition>(
   let rows: { main: Record<string, unknown>; locale: Record<string, unknown> };
   try {
     rows = await context.database.transaction().execute(async (transaction) => {
+      // The hooks run first (ADR 0072). One may read the document, without a lock:
+      // every save increments the version and the UPDATE below checks it,
+      // so a save that slipped in between fails this one as a conflict.
+      const values = await runBeforeWrite(
+        {
+          transaction,
+          perspective: 'working',
+          actor: context.actor,
+          locale: context.locale,
+          collection,
+        },
+        { operation: 'update', id, values: checked.values },
+        context.defaultLocale,
+      );
+      const { main, localized } = columnsOf(collection, values);
       const content = transaction.withSchema(WORKING);
 
       // The one statement that must be atomic: the check of the version and
-      // the write are the same statement (ADR 0067). It takes the row lock.
+      // the write are the same statement (ADR 0067). It is the first that
+      // writes, and it takes the row lock.
       const row = await content
         .updateTable(mainTableName(collection.name))
         .set((expression) => ({

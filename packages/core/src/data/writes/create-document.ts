@@ -3,18 +3,26 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import { columnName, localeTableName, mainTableName } from '../migrations/database-names.ts';
+import { runBeforeWrite } from '../hooks/before-write.ts';
+import { localeTableName, mainTableName } from '../migrations/database-names.ts';
 import type { RequestContext } from '../request-context.ts';
 import { checkWrite, writeRefused, type WriteValue } from './check-write.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
-import { systemColumns, systemFields, WORKING, type WrittenDocument } from './written-document.ts';
+import {
+  columnsOf,
+  systemColumns,
+  systemFields,
+  WORKING,
+  type WrittenDocument,
+} from './written-document.ts';
 
 /**
  * Creates a document in the working state, in the locale of the context
  * (plan repository, ADR 0058).
  *
  * Security-critical. What it keeps:
- * - nothing reaches a query before `checkWrite` accepted the input;
+ * - nothing reaches a query before `checkWrite` accepted the input, and what
+ *   a hook sets is checked again before it is written;
  * - every value is a parameter, and every table and column name comes from
  *   the definition, never from the input (ADR 0066);
  * - the main row and the row of the locale are one transaction (ADR 0011);
@@ -41,24 +49,30 @@ export async function createDocument<Collection extends CollectionDefinition>(
   });
   if (!checked.ok) throw writeRefused(collection, checked.problems);
 
-  const values = new Map(checked.values);
+  const sent = new Map(checked.values);
   for (const [name, field] of Object.entries(collection.fields)) {
-    if (values.has(name) || !('defaultFrom' in field)) continue;
-    values.set(name, generatedDefault(field.defaultFrom));
-  }
-
-  // Names come from the definition, which passed the config validator.
-  const main: Record<string, unknown> = {};
-  const localized: Record<string, unknown> = {};
-  for (const [name, value] of values) {
-    const target = collection.fields[name]?.localized === true ? localized : main;
-    target[columnName(name)] = value;
+    if (sent.has(name) || !('defaultFrom' in field)) continue;
+    sent.set(name, generatedDefault(field.defaultFrom));
   }
   const actor = context.actor.kind === 'user' ? context.actor.id : null;
 
-  let system: Record<string, unknown>;
+  let written: { system: Record<string, unknown>; values: ReadonlyMap<string, WriteValue> };
   try {
-    system = await context.database.transaction().execute(async (transaction) => {
+    written = await context.database.transaction().execute(async (transaction) => {
+      // The hooks run in the transaction of the write (ADR 0011), and what
+      // they set is checked like input.
+      const values = await runBeforeWrite(
+        {
+          transaction,
+          perspective: 'working',
+          actor: context.actor,
+          locale: context.locale,
+          collection,
+        },
+        { operation: 'create', values: sent },
+        context.defaultLocale,
+      );
+      const { main, localized } = columnsOf(collection, values);
       const content = transaction.withSchema(WORKING);
       const row = await content
         .insertInto(mainTableName(collection.name))
@@ -79,18 +93,18 @@ export async function createDocument<Collection extends CollectionDefinition>(
           .values({ ...localized, _document_id: row.id, _locale: context.locale })
           .execute();
       }
-      return row;
+      return { system: row, values };
     });
   } catch (error) {
     throw writeFailed(collection, context.locale, error);
   }
 
   const fields = Object.fromEntries(
-    Object.keys(collection.fields).map((name) => [name, values.get(name) ?? null]),
+    Object.keys(collection.fields).map((name) => [name, written.values.get(name) ?? null]),
   );
   // The shape is the collection's by construction: one entry for each field
   // of the definition, and the system fields from the row.
-  return { ...fields, ...systemFields(system) } as WrittenDocument<Collection>;
+  return { ...fields, ...systemFields(written.system) } as WrittenDocument<Collection>;
 }
 
 function generatedDefault(from: 'now' | 'uuid'): WriteValue {

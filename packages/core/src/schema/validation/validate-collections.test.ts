@@ -471,6 +471,23 @@ describe('text fields', () => {
 });
 
 describe('slug fields', () => {
+  const slugWith = (maxLength: number) =>
+    withFields({
+      title: { id: 'fld_aaaaaaab', type: 'text', maxLength: 300 },
+      slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'title', maxLength },
+    });
+
+  test.each([1, 60, 200])('a limit of %i is accepted', (maxLength) => {
+    expect(found(slugWith(maxLength))).toEqual([]);
+  });
+
+  test.each([0, -1, 1.5, 201, 100_000])(
+    'a limit of %d is refused: a slug has at most 200 characters, and a definition may only lower that',
+    (maxLength) => {
+      expect(found(slugWith(maxLength))).toEqual(['fields.slug.maxLength: CONFIG_INVALID_LIMIT']);
+    },
+  );
+
   const title: FieldDefinition = { id: 'fld_aaaaaaab', type: 'text' };
 
   test('generated from a field that does not exist', () => {

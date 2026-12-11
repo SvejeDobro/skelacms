@@ -141,9 +141,10 @@ describe('creating a document', () => {
 
   test('a field that was left out is null in what is returned and in the database', async () => {
     const document = await create({ title: 'Naslov' });
-    expect(document).toMatchObject({ slug: null, body: null, publishedOn: null, status: 'idea' });
-    expect(await rows('select slug, body from content.articles__locales')).toEqual([
-      { slug: null, body: null },
+    expect(document).toMatchObject({ body: null, publishedOn: null, status: 'idea' });
+    expect(await rows('select body from content.articles__locales')).toEqual([{ body: null }]);
+    expect(await rows('select published_on from content.articles')).toEqual([
+      { published_on: null },
     ]);
   });
 

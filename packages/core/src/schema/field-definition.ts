@@ -54,6 +54,7 @@ export interface SlugField extends FieldBase {
   readonly type: 'slug';
   /** Name of the field the slug is generated from. `defineCollection` checks that it exists. */
   readonly from: string;
+  /** From 1 to 200, counted in code points. A slug that names none has 200 (ADR 0071). */
   readonly maxLength?: number;
 }
 
