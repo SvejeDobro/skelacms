@@ -446,6 +446,175 @@ describe('a limit', () => {
   });
 });
 
+describe('pages', () => {
+  /** Every page of a list, by following `nextCursor`. */
+  async function pagesOf(
+    context: PublishedContext | WorkingContext,
+    input: Record<string, unknown>,
+  ) {
+    const pages: string[][] = [];
+    let after: string | undefined;
+    for (let turn = 0; turn < 50; turn += 1) {
+      const page = await listDocuments(context, content, { ...input, after });
+      pages.push(page.documents.map((document) => document.id));
+      after = page.nextCursor;
+      if (after === undefined) return pages;
+    }
+    throw new Error('The list does not end.');
+  }
+  const all = async (context: PublishedContext | WorkingContext, input: Record<string, unknown>) =>
+    (await listDocuments(context, content, { ...input, limit: 100 })).documents.map(
+      (document) => document.id,
+    );
+
+  const FIELDS = ['title', 'slug', 'content', 'status', 'publishedOn', '_createdAt', '_updatedAt'];
+  const SORTS: { field: string; direction: string }[][] = [
+    [],
+    [{ field: 'id', direction: 'desc' }],
+    ...FIELDS.flatMap((field) => [[{ field, direction: 'asc' }], [{ field, direction: 'desc' }]]),
+    [
+      { field: 'status', direction: 'asc' },
+      { field: 'publishedOn', direction: 'desc' },
+    ],
+    [
+      { field: 'publishedOn', direction: 'desc' },
+      { field: 'status', direction: 'desc' },
+      { field: 'title', direction: 'asc' },
+    ],
+    [
+      { field: 'status', direction: 'desc' },
+      { field: 'title', direction: 'desc' },
+      { field: 'id', direction: 'asc' },
+    ],
+  ];
+
+  test.each(SORTS.map((sort) => [JSON.stringify(sort), sort] as const))(
+    'the pages of a list are the list, in its order, each row once: sort %s',
+    async (_name, sort) => {
+      for (const context of [published(), published('en'), working()]) {
+        const whole = await all(context, { sort });
+        expect(new Set(whole).size).toBe(whole.length);
+        for (const limit of [1, 2, 3, 5, whole.length - 1, whole.length, whole.length + 1]) {
+          const pages = await pagesOf(context, { sort, limit });
+          expect(pages.flat(), `limit ${limit}`).toEqual(whole);
+          // Every page but the last is full, and the last is not empty.
+          expect(pages.slice(0, -1).every((page) => page.length === limit)).toBe(true);
+          expect(pages.at(-1)?.length).toBeGreaterThan(0);
+          expect(pages).toHaveLength(Math.ceil(whole.length / limit));
+        }
+      }
+    },
+  );
+
+  test('without a sort the default order is paged, and the pages hold the filter', async () => {
+    const whole = await all(published(), {});
+    expect((await pagesOf(published(), { limit: 3 })).flat()).toEqual(whole);
+    const filter = { status: { ne: 'ready' } };
+    const sort = [{ field: 'title', direction: 'asc' }];
+    const filtered = await all(published(), { filter, sort });
+    expect(filtered).toHaveLength(4);
+    expect(await pagesOf(published(), { filter, sort, limit: 3 })).toEqual([
+      filtered.slice(0, 3),
+      filtered.slice(3),
+    ]);
+  });
+
+  test('the last page has no cursor, and a list that fits one page has none', async () => {
+    const one = await listDocuments(published(), content, { limit: 7 });
+    expect(one.documents).toHaveLength(7);
+    expect(one).not.toHaveProperty('nextCursor');
+    const first = await listDocuments(published(), content, { limit: 6 });
+    expect(first.nextCursor).toMatch(/^[A-Za-z0-9_-]+$/);
+    const empty = await listDocuments(published(), content, { filter: { slug: { eq: 'nacrt' } } });
+    expect(empty).toEqual({ documents: [] });
+  });
+
+  test('a cursor of the working list is not one of the published list, and no draft comes through it', async () => {
+    const sort = [{ field: 'slug', direction: 'asc' }];
+    const ofWorking = await listDocuments(working(), content, { sort, limit: 5 });
+    const error = await refusal(
+      listDocuments(published(), content, { sort, after: ofWorking.nextCursor }),
+    );
+    expect(error.code).toBe('VALIDATION_FAILED');
+    expect(JSON.stringify(error.details)).toContain('"rule":"cursor"');
+    expect((await pagesOf(published(), { sort, limit: 2 })).flat()).not.toContain(ids['draft']);
+  });
+
+  test('a cursor is refused with another sort, another locale and after a change by hand', async () => {
+    const sort = [{ field: 'title', direction: 'asc' }];
+    const { nextCursor } = await listDocuments(published(), content, { sort, limit: 2 });
+    if (nextCursor === undefined) throw new Error('no cursor');
+    for (const attempt of [
+      listDocuments(published(), content, {
+        sort: [{ field: 'title', direction: 'desc' }],
+        after: nextCursor,
+      }),
+      listDocuments(published(), content, { after: nextCursor }),
+      listDocuments(published('en'), content, { sort, after: nextCursor }),
+      listDocuments(published(), content, { sort, after: nextCursor.slice(0, -2) }),
+      listDocuments(published(), content, { sort, after: `${nextCursor}A` }),
+      listDocuments(published(), content, { sort, after: "' or 1=1 --" }),
+      listDocuments(published(), content, { sort, after: 7 }),
+    ]) {
+      const error = await refusal(attempt);
+      // Never an error of the database.
+      expect(error.code).toBe('VALIDATION_FAILED');
+    }
+  });
+
+  test('a cursor someone wrote is a position like any other: values a filter could have asked for', async () => {
+    const sort = [{ field: 'title', direction: 'asc' }];
+    const first = await listDocuments(published(), content, { sort, limit: 1 });
+    if (first.nextCursor === undefined) throw new Error('no cursor');
+    const parts = JSON.parse(Buffer.from(first.nextCursor, 'base64url').toString('utf8')) as {
+      k: unknown[];
+      id: string;
+    };
+    const written = (k: unknown[], id = parts.id) =>
+      Buffer.from(JSON.stringify({ ...parts, k, id }), 'utf8').toString('base64url');
+    const titlesAfter = async (after: string) =>
+      titles((await listDocuments(published(), content, { sort, after })).documents);
+
+    expect(await titlesAfter(written(['Ć']))).toEqual(['Ćevapi', 'Džem', 'Đumbir', 'Zob', null]);
+    expect(await titlesAfter(written(["' or 1=1 --"]))).toEqual([
+      'cimet',
+      'Čaj od šipka',
+      'Ćevapi',
+      'Džem',
+      'Đumbir',
+      'Zob',
+      null,
+    ]);
+    expect(await titlesAfter(written(['žžž']))).toEqual([null]);
+    // After a row without a title, with the highest id there is: nothing.
+    expect(await titlesAfter(written([null], 'ffffffff-ffff-7fff-bfff-ffffffffffff'))).toEqual([]);
+    // The id of a draft tells nothing: the comparison is with rows of "published".
+    expect(await titlesAfter(written([null], ids['draft']))).not.toContain('Tajni nacrt');
+  });
+
+  test('pages are the same whatever DateStyle and time zone the role of the connection has', async () => {
+    const sort = [
+      { field: '_createdAt', direction: 'asc' },
+      { field: 'publishedOn', direction: 'desc' },
+    ];
+    const expected = await pagesOf(published(), { sort, limit: 2 });
+    await installation.asSuperuser(
+      `alter role ${NAME}_api set datestyle to 'German, DMY'; alter role ${NAME}_api set timezone to 'Asia/Tokyo'`,
+    );
+    const styled = openDeliveryDatabase(parseConnectionString(deliveryUrl, 'the test'));
+    try {
+      expect(
+        await pagesOf({ ...published(), database: styled.handle }, { sort, limit: 2 }),
+      ).toEqual(expected);
+    } finally {
+      await styled.close();
+      await installation.asSuperuser(
+        `alter role ${NAME}_api reset datestyle; alter role ${NAME}_api reset timezone`,
+      );
+    }
+  });
+});
+
 describe('one document', () => {
   test('is read by its id, in either case', async () => {
     const document = await readDocument(published(), content, (ids['caj'] ?? '').toUpperCase());

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { CmsError } from '../../errors/cms-error.ts';
 import { bootstrapDatabase } from '../bootstrap-database.ts';
 import { type AdminHandle, type Database, openAdminDatabase } from '../database.ts';
 import { runMigrations } from '../migrations/run-migrations.ts';
@@ -85,5 +86,39 @@ describe('a database created with the locale C', () => {
       'Đumbir',
       'Zob',
     ]);
+  });
+
+  test('and paged in it: the comparison with a cursor uses the collation of the order', async () => {
+    const sort = [{ field: 'title', direction: 'asc' }];
+    const seen: (string | null)[] = [];
+    let after: string | undefined;
+    do {
+      const page = await listDocuments(context(), content, { sort, limit: 2, after });
+      seen.push(...page.documents.map((document) => document.title));
+      after = page.nextCursor;
+    } while (after !== undefined);
+    expect(seen).toEqual(['cimet', 'Čaj', 'Ćevapi', 'dunja', 'Džem', 'Đumbir', 'Zob']);
+  });
+
+  test('a list cannot be continued after a value too long for a cursor, and says so', async () => {
+    await createDocument(context(), content, { title: 'Dugo', content: 'a'.repeat(1001) });
+    await createDocument(context(), content, { title: 'Dulje', content: 'b'.repeat(1001) });
+    const sort = [{ field: 'content', direction: 'asc' }];
+    // The last page needs no cursor, so it is read.
+    expect((await listDocuments(context(), content, { sort, limit: 100 })).documents).toHaveLength(
+      9,
+    );
+    let error: unknown;
+    try {
+      await listDocuments(context(), content, { sort, limit: 1 });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(CmsError);
+    expect((error as CmsError).code).toBe('VALIDATION_FAILED');
+    expect((error as CmsError).details).toMatchObject({
+      problems: [{ path: 'sort', rule: 'cursor' }],
+    });
+    expect(JSON.stringify((error as CmsError).details)).not.toContain('aaaa');
   });
 });

@@ -9,10 +9,10 @@ import {
   type Condition,
   DEFAULT_LIMIT,
   MAX_CONDITIONS,
-  MAX_FILTER_TEXT_LENGTH,
   MAX_VALUES_IN_A_LIST,
   queryRefused,
 } from './check-query.ts';
+import { MAX_FILTER_TEXT_LENGTH } from './check-value.ts';
 
 /** A field and a collection are named "content" on purpose: a name is never a schema. */
 const content: CollectionDefinition = {
