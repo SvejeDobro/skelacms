@@ -7,6 +7,7 @@ import type {
   SlugField,
   TextField,
 } from '../field-definition.ts';
+import { MAX_LENGTH_WITH_PATTERN } from '../field-rules.ts';
 import { isIsoDate } from './identifiers.ts';
 import { quoteList } from './quote-list.ts';
 
@@ -166,6 +167,20 @@ function checkText(field: TextField, path: string, report: Report): void {
 
   let pattern: RegExp | undefined;
   if (field.pattern !== undefined) {
+    if (maxLength === undefined) {
+      report(
+        `${path}.pattern`,
+        ERROR_CODES.CONFIG_PATTERN_WITHOUT_MAX_LENGTH,
+        `A field with a pattern needs a maxLength, of at most ${MAX_LENGTH_WITH_PATTERN}: ` +
+          'the length of a value is the only limit on how long a pattern can run.',
+      );
+    } else if (isLength(maxLength) && maxLength > MAX_LENGTH_WITH_PATTERN) {
+      report(
+        `${path}.maxLength`,
+        ERROR_CODES.CONFIG_PATTERN_WITHOUT_MAX_LENGTH,
+        `A field with a pattern has a maxLength of at most ${MAX_LENGTH_WITH_PATTERN}. Got ${maxLength}.`,
+      );
+    }
     try {
       pattern = new RegExp(field.pattern, 'u');
     } catch (error) {

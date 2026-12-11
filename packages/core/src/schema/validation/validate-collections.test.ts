@@ -400,10 +400,18 @@ describe('text fields', () => {
     [{ minLength: -1 }, 'fields.title.minLength: CONFIG_INVALID_LIMIT'],
     [{ maxLength: 1.5 }, 'fields.title.maxLength: CONFIG_INVALID_LIMIT'],
     [{ minLength: 10, maxLength: 5 }, 'fields.title.minLength: CONFIG_MIN_ABOVE_MAX'],
-    [{ pattern: '[a-z' }, 'fields.title.pattern: CONFIG_INVALID_PATTERN'],
+    [{ pattern: '[a-z', maxLength: 20 }, 'fields.title.pattern: CONFIG_INVALID_PATTERN'],
+    [{ pattern: '^[a-z]+$' }, 'fields.title.pattern: CONFIG_PATTERN_WITHOUT_MAX_LENGTH'],
+    [
+      { pattern: '^[a-z]+$', maxLength: 1001 },
+      'fields.title.maxLength: CONFIG_PATTERN_WITHOUT_MAX_LENGTH',
+    ],
     [{ default: 'abc', minLength: 5 }, 'fields.title.default: CONFIG_INVALID_DEFAULT'],
     [{ default: 'abcdef', maxLength: 5 }, 'fields.title.default: CONFIG_INVALID_DEFAULT'],
-    [{ default: 'abc', pattern: '^[0-9]+$' }, 'fields.title.default: CONFIG_INVALID_DEFAULT'],
+    [
+      { default: 'abc', pattern: '^[0-9]+$', maxLength: 20 },
+      'fields.title.default: CONFIG_INVALID_DEFAULT',
+    ],
   ])('%j', (fieldOptions, expected) => {
     expect(
       found(withFields({ title: { id: 'fld_aaaaaaab', type: 'text', ...fieldOptions } })),

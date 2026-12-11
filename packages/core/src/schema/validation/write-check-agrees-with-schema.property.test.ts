@@ -1,0 +1,148 @@
+import { Ajv } from 'ajv';
+import fc from 'fast-check';
+import { expect, test } from 'vitest';
+
+import { checkWrite } from '../../data/writes/check-write.ts';
+import type { CollectionDefinition } from '../collection-definition.ts';
+import { writeDescriptionSchema, writeShapeSchema } from '../document-schema.ts';
+import type { FieldDefinition } from '../field-definition.ts';
+
+// The check of the data layer and the JSON Schema that describes a write
+// come from one list of rules (plan repository, ADR 0068). This test keeps
+// them in step: for everything JSON Schema can express, both accept and
+// refuse the same input.
+//
+// It is the only place that compiles the description. Production code
+// compiles the shape alone, which holds no pattern.
+//
+// Left out, because JSON Schema does not express it and only the data layer
+// checks it: the size in bytes, NUL characters and lone surrogates,
+// `required`, read-only fields, and dates that do not exist or are outside
+// their limits. The generators below stay clear of all of them.
+
+/** Patterns that cannot backtrack. Never a generated one. */
+const HARMLESS_PATTERNS = ['^[a-z]*$', '^[A-Z0-9-]+$', '^a', 'b$', '^.{0,3}$'] as const;
+
+const NAMES = ['alpha', 'beta', 'gamma', 'delta'] as const;
+const OPTIONS = ['a', 'b', 'idea', 'A', ''] as const;
+
+const field: fc.Arbitrary<Omit<FieldDefinition, 'id'>> = fc.oneof(
+  fc
+    .record({
+      minLength: fc.option(fc.integer({ min: 0, max: 4 }), { nil: undefined }),
+      maxLength: fc.option(fc.integer({ min: 0, max: 6 }), { nil: undefined }),
+      pattern: fc.option(fc.constantFrom(...HARMLESS_PATTERNS), { nil: undefined }),
+      localized: fc.boolean(),
+    })
+    .map(({ minLength, maxLength, pattern, localized }) => ({
+      type: 'text' as const,
+      localized,
+      ...(minLength === undefined ? {} : { minLength }),
+      ...(maxLength === undefined ? {} : { maxLength }),
+      // As the config validator demands: no pattern without a maxLength.
+      ...(pattern === undefined || maxLength === undefined ? {} : { pattern }),
+    })),
+  fc.option(fc.integer({ min: 0, max: 6 }), { nil: undefined }).map((maxLength) => ({
+    type: 'slug' as const,
+    from: 'alpha',
+    ...(maxLength === undefined ? {} : { maxLength }),
+  })),
+  fc
+    .uniqueArray(fc.constantFrom(...OPTIONS), { minLength: 1, maxLength: 4 })
+    .map((values) => ({ type: 'enum' as const, options: values.map((value) => ({ value })) })),
+  fc.constant({ type: 'date' as const }),
+);
+
+const collection: fc.Arbitrary<CollectionDefinition> = fc
+  .uniqueArray(fc.tuple(fc.constantFrom(...NAMES), field), {
+    minLength: 1,
+    maxLength: 4,
+    selector: ([name]) => name,
+  })
+  .map((fields) => ({
+    schemaVersion: 1 as const,
+    id: 'col_aaaaaaaa' as const,
+    name: 'notes',
+    labels: { singular: { en: 'Note' }, plural: { en: 'Notes' } },
+    drafts: true,
+    fields: Object.fromEntries(
+      fields.map(([name, definition], index) => [
+        name,
+        { ...definition, id: `fld_aaaaaaa${'bcde'.charAt(index)}` } as FieldDefinition,
+      ]),
+    ),
+  }));
+
+/** Text without NUL and without lone surrogates: what both sides can judge. */
+const text = fc.oneof(
+  fc.string({ unit: 'grapheme', maxLength: 8 }).filter((value) => !value.includes('\0')),
+  fc.constantFrom(...OPTIONS, 'abc', 'ABC-1', 'a-b', 'a--b', '-a', 'Ab', 'čć', '🙂🙂'),
+  // Real dates, and strings that are not written as a date at all.
+  fc.constantFrom('2026-12-11', '2024-02-29', '1999-01-01', '2026-1-1', '11.12.2026.', '2026'),
+);
+
+const value = fc.oneof(
+  { weight: 6, arbitrary: text },
+  { weight: 1, arbitrary: fc.constant(null) },
+  {
+    weight: 2,
+    arbitrary: fc.oneof(
+      fc.integer(),
+      fc.boolean(),
+      fc.array(fc.string(), { maxLength: 2 }),
+      fc.dictionary(fc.string(), fc.string(), { maxKeys: 2 }),
+    ),
+  },
+);
+
+const input = fc.dictionary(
+  fc.oneof(
+    { weight: 5, arbitrary: fc.constantFrom(...NAMES) },
+    { weight: 1, arbitrary: fc.constantFrom('id', '_version', 'constructor', 'toString', 'x') },
+  ),
+  value,
+  { maxKeys: 5 },
+);
+
+const ajv = new Ajv({ allErrors: false, formats: { date: true } });
+
+function accepts(given: CollectionDefinition, sent: unknown): boolean {
+  // An update, so that "required" and defaults play no part.
+  return checkWrite({
+    collection: given,
+    operation: 'update',
+    locale: 'hr',
+    defaultLocale: 'hr',
+    input: sent,
+  }).ok;
+}
+
+test('the check of the data layer and Ajv on the description agree', () => {
+  let accepted = 0;
+  let refused = 0;
+  fc.assert(
+    fc.property(collection, input, (given, sent) => {
+      const bySchema = ajv.compile(writeDescriptionSchema(given))(sent);
+      ajv.removeSchema();
+      const byCheck = accepts(given, sent);
+      if (byCheck) accepted += 1;
+      else refused += 1;
+      expect(byCheck).toBe(bySchema);
+    }),
+    { numRuns: 2000 },
+  );
+  // Both outcomes were seen: the property did not hold for lack of cases.
+  expect(accepted).toBeGreaterThan(100);
+  expect(refused).toBeGreaterThan(100);
+});
+
+test('what the check accepts has the shape that is run', () => {
+  fc.assert(
+    fc.property(collection, input, (given, sent) => {
+      const hasShape = ajv.compile(writeShapeSchema(given))(sent);
+      ajv.removeSchema();
+      if (accepts(given, sent)) expect(hasShape).toBe(true);
+    }),
+    { numRuns: 1000 },
+  );
+});
