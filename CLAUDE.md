@@ -34,6 +34,7 @@ Limits:
 
 - Do not widen the scope of a pull request on your own. Propose additions; small, clearly related fixes may go in if you name them in the description.
 - Do not change an accepted decision without a reviewed ADR.
+- A pull request in the plan repository that contains a decision the reviewer has not seen waits for their review, also when code depends on it. Ask; do not merge it. "After merging, go on" covers the pull requests that were reviewed.
 - Stop and ask when a choice is hard to reverse: data model, public API, security, licences, dependencies.
 
 ## Language
