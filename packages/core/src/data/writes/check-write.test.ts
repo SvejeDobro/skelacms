@@ -220,10 +220,25 @@ describe('the rules of the definition', () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
-  test('a pattern without a maxLength is never run, whatever let it through', () => {
-    const notes = collection({ code: { id: 'fld_aaaaaaab', type: 'text', pattern: '^(a+)+$' } });
-    expect(problems({ code: `${'a'.repeat(60)}!` }, { collection: notes })).toEqual([]);
-  });
+  test.each([
+    ['no maxLength', {}],
+    ['a maxLength above the limit', { maxLength: 1001 }],
+  ])(
+    'a pattern with %s is neither run nor dropped: the check fails as a fault of the program',
+    (_name, limit) => {
+      const notes = collection({
+        code: { id: 'fld_aaaaaaab', type: 'text', pattern: '^(a+)+$', ...limit },
+        other: { id: 'fld_aaaaaaac', type: 'text' },
+      });
+      const started = performance.now();
+      for (const input of [{ code: `${'a'.repeat(60)}!` }, { code: 'aaa' }, { other: 'x' }, {}]) {
+        expect(() => check(input, { collection: notes })).toThrow(
+          expect.objectContaining({ code: 'CONFIG_PATTERN_WITHOUT_MAX_LENGTH' }),
+        );
+      }
+      expect(performance.now() - started).toBeLessThan(1000);
+    },
+  );
 
   test.each(['idea', 'writing', 'ready'])('"%s" is an option', (status) => {
     expect(problems({ ...valid, status })).toEqual([]);
@@ -276,8 +291,13 @@ describe('a slug that was sent is checked and never adjusted', () => {
     expect(problems({ ...valid, slug })).toEqual(['slug[hr]: format']);
   });
 
-  test('an empty slug is not refused here: it asks for a generated one', () => {
-    expect(problems({ ...valid, slug: '' })).toEqual([]);
+  test('an empty slug is refused: a slug is generated before the check, never after it', () => {
+    expect(problems({ ...valid, slug: '' })).toEqual(['slug[hr]: format']);
+  });
+
+  test('a slug may be left out or cleared', () => {
+    expect(problems(valid)).toEqual([]);
+    expect(values({ ...valid, slug: null })['slug']).toBeNull();
   });
 });
 

@@ -148,6 +148,9 @@ export function checkWrite(write: WriteToCheck): CheckedWrite {
 
   const values = new Map<string, WriteValue>();
   for (const [name, field] of Object.entries(collection.fields)) {
+    // Before anything is read: a definition that cannot be checked fails
+    // here whatever was sent, and not only when its field is written.
+    const rules = fieldRules(field);
     const sent = Object.hasOwn(input, name);
     const problem = (rule: WriteRule, message: string, locale = write.locale): void => {
       problems.push({
@@ -174,7 +177,7 @@ export function checkWrite(write: WriteToCheck): CheckedWrite {
         problem('type', `"${name}" takes a string or null.`);
         continue;
       } else {
-        const found = checkValue(name, fieldRules(field), raw);
+        const found = checkValue(name, rules, raw);
         if (found !== undefined) {
           problem(found.rule, found.message);
           continue;
@@ -274,7 +277,9 @@ function checkValue(name: string, rules: FieldRules, value: string): Found | und
       }
       if (rules.kind === 'slug') {
         // A slug that was sent is checked and never adjusted (ADR 0064).
-        // Its pattern is ours and linear.
+        // An empty string is refused as well: the generator runs before
+        // this check, so an empty slug here is one nothing will fill in.
+        // The pattern is ours and linear.
         return SLUG_FORMAT.test(value)
           ? undefined
           : {

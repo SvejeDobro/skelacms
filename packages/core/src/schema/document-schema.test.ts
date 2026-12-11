@@ -62,7 +62,7 @@ describe('the description, which is documentation', () => {
         path: {
           type: ['string', 'null'],
           maxLength: 50,
-          pattern: '^(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$',
+          pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$',
         },
         kind: { enum: ['a', 'b', null] },
         day: { type: ['string', 'null'], format: 'date', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' },
@@ -72,10 +72,13 @@ describe('the description, which is documentation', () => {
 });
 
 describe('the rules of a field', () => {
-  test('a pattern is handed on only with a maxLength that bounds it', () => {
+  test('a pattern without a maxLength that bounds it is a fault, never dropped without a word', () => {
     const text = { id: 'fld_aaaaaaab', type: 'text', pattern: '^(a+)+$' } as const;
-    expect(fieldRules(text)).toEqual({ kind: 'text' });
-    expect(fieldRules({ ...text, maxLength: 1001 })).toEqual({ kind: 'text', maxLength: 1001 });
+    const fault = expect.objectContaining({ code: 'CONFIG_PATTERN_WITHOUT_MAX_LENGTH' }) as unknown;
+    expect(() => fieldRules(text)).toThrow(fault);
+    expect(() => fieldRules({ ...text, maxLength: 1001 })).toThrow(fault);
+    expect(() => writeShapeSchema({ ...notes, fields: { code: text } })).toThrow(fault);
+    expect(() => writeDescriptionSchema({ ...notes, fields: { code: text } })).toThrow(fault);
     expect(fieldRules({ ...text, maxLength: 1000 })).toEqual({
       kind: 'text',
       maxLength: 1000,

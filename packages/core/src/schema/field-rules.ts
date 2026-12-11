@@ -1,3 +1,5 @@
+import { CmsError } from '../errors/cms-error.ts';
+import { ERROR_CODES } from '../errors/error-codes.ts';
 import type { CollectionDefinition } from './collection-definition.ts';
 import type { FieldDefinition } from './field-definition.ts';
 
@@ -24,10 +26,12 @@ export const MAX_TEXT_BYTES = 1_048_576;
 export const MAX_LENGTH_WITH_PATTERN = 1000;
 
 /**
- * The format of a slug (ADR 0053), or nothing at all: an empty slug asks
- * for a generated one (ADR 0064). Linear: no nested quantifier.
+ * The format of a slug (ADR 0053). Linear: no nested quantifier.
+ *
+ * An empty string is not a slug. A slug is generated before the check of a
+ * write runs (ADR 0064), so the check never has to let an empty one through.
  */
-export const SLUG_PATTERN = '^(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$';
+export const SLUG_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$';
 
 /** A date as it is written. That the day exists is a rule no pattern states. */
 export const DATE_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
@@ -37,7 +41,7 @@ export type FieldRules =
       readonly kind: 'text';
       readonly minLength?: number;
       readonly maxLength?: number;
-      /** Present only where it may run: on a field with a small enough `maxLength`. */
+      /** Only ever beside a `maxLength` of at most `MAX_LENGTH_WITH_PATTERN`. */
       readonly pattern?: string;
     }
   | { readonly kind: 'slug'; readonly maxLength?: number }
@@ -55,16 +59,25 @@ export function fieldRules(field: FieldDefinition): FieldRules {
   switch (field.type) {
     case 'text': {
       const { minLength, maxLength, pattern } = field;
-      // A pattern without a bound on its input is never handed on. The
-      // config validator refuses such a definition; this holds also for a
-      // definition that reached here without passing it.
-      const mayRun =
-        pattern !== undefined && maxLength !== undefined && maxLength <= MAX_LENGTH_WITH_PATTERN;
+      // A pattern without a bound on its input must not run, and must not
+      // be dropped either: without it the field would accept what its
+      // definition forbids. The config validator refuses such a definition,
+      // so reaching this is a fault of the program, not of any input.
+      if (
+        pattern !== undefined &&
+        (maxLength === undefined || maxLength > MAX_LENGTH_WITH_PATTERN)
+      ) {
+        throw new CmsError(
+          ERROR_CODES.CONFIG_PATTERN_WITHOUT_MAX_LENGTH,
+          `A field with a pattern needs a maxLength of at most ${MAX_LENGTH_WITH_PATTERN}. ` +
+            'This definition did not pass the config validator, which refuses it.',
+        );
+      }
       return {
         kind: 'text',
         ...(minLength === undefined ? {} : { minLength }),
         ...(maxLength === undefined ? {} : { maxLength }),
-        ...(mayRun ? { pattern } : {}),
+        ...(pattern === undefined ? {} : { pattern }),
       };
     }
     case 'slug':

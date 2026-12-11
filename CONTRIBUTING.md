@@ -322,11 +322,12 @@ Input is validated where it enters the system, once. Inside the core, types are 
 | Environment variables                            | at startup, in one module                                              |
 
 - **A write is checked by one function of the data layer,** `checkWrite` in `packages/core/src/data/writes` (ADR 0061, 0068). The checks of one value run in a fixed order: the type, the size in bytes, NUL characters and lone surrogates, the length, the options and formats, and the pattern last. A check that fails ends the checks of that value, so a pattern never runs on a value that is too long.
+- **An empty string is not a slug.** A slug is generated before the check runs (ADR 0064), never after it, so the check refuses an empty one. Until the generator exists (prototype 6c), a slug is sent or left out.
 - **The rules of a field are written once,** in `fieldRules` (`packages/core/src/schema/field-rules.ts`). The check and both JSON Schemas of a document are made from that list. A new field type or a new rule is added there first.
 - **There are two JSON Schemas of a write, and they are not interchangeable** (`packages/core/src/schema/document-schema.ts`):
   - `writeShapeSchema` holds the keys and the types and nothing else. It is the only one an API package compiles and runs on a request.
   - `writeDescriptionSchema` also holds lengths, patterns and options. It is documentation, for OpenAPI and the SDK. **It is never compiled to check a request:** Ajv would run its patterns on a value of any length, before the data layer is reached. One property test compiles it, to show that it and `checkWrite` agree.
-- **A field with a `pattern` has a `maxLength` of at most 1000,** or the config validator refuses it. Node has no regular expression engine that runs in linear time; the bound on the input is the control.
+- **A field with a `pattern` has a `maxLength` of at most 1000,** or the config validator refuses it. `fieldRules` throws for such a definition if one ever reaches it: a pattern is neither run without a bound nor dropped. Node has no regular expression engine that runs in linear time; the bound on the input is the control.
 - **A problem of a write names the field, the locale and the rule, and never the value that was sent.** A key that a client wrote is cut to 64 characters and cleaned of control characters before it is shown.
 - A type assertion (`as`) on outside data is not validation.
 - Data read back from the database is trusted.
