@@ -93,8 +93,13 @@ describe('queryFailed', () => {
   });
 });
 
-describe('a transaction the database ended because of another one', () => {
-  test.each(['40P01', '40001'])('SQLSTATE %s says that the operation may be sent again', (code) => {
+describe('a transaction the database ended for a reason of its own (ADR 0096)', () => {
+  test.each([
+    ['40P01', 'a conflict with another one'],
+    ['40001', 'a conflict with another one'],
+    ['55P03', 'A lock was not granted in time'],
+    ['25P03', 'stood idle too long'],
+  ])('SQLSTATE %s says that the operation may be sent again', (code, reason) => {
     const error = queryFailed(
       Object.assign(new Error('deadlock detected'), {
         code,
@@ -106,13 +111,32 @@ describe('a transaction the database ended because of another one', () => {
     expect(error.code).toBe(ERROR_CODES.DB_TRANSACTION_ABORTED);
     expect(error.details).toEqual({ sqlState: code });
     expect(error.message).toContain('may be sent again');
+    expect(error.message).toContain(reason);
     expect(error.cause).toBeUndefined();
     expect(everything(error)).not.toContain('Tajna');
   });
 
-  test.each(['40002', '40003', '55P03', '23505', '57014'])('SQLSTATE %s does not', (code) => {
-    expect(queryFailed(Object.assign(new Error('x'), { code })).code).toBe(
-      ERROR_CODES.DB_QUERY_FAILED,
+  test('a statement that was cancelled has a code of its own, and is not told to send it again', () => {
+    const error = queryFailed(
+      Object.assign(new Error('canceling statement due to statement timeout'), {
+        code: '57014',
+        where: 'while reading Tajna 4711',
+        table: 'orders',
+      }),
     );
+    expect(error.code).toBe(ERROR_CODES.DB_QUERY_CANCELLED);
+    expect(error.details).toEqual({ sqlState: '57014' });
+    expect(error.message).not.toContain('may be sent again');
+    expect(error.cause).toBeUndefined();
+    expect(everything(error)).not.toContain('Tajna');
   });
+
+  test.each(['40002', '40003', '55006', '25P02', '57P01', '23505'])(
+    'SQLSTATE %s does not',
+    (code) => {
+      expect(queryFailed(Object.assign(new Error('x'), { code })).code).toBe(
+        ERROR_CODES.DB_QUERY_FAILED,
+      );
+    },
+  );
 });

@@ -69,16 +69,62 @@ describe('a connection string that can be used', () => {
     expect(shown).not.toContain('p%40ss%2Fword');
   });
 
-  test('removes a password given as a parameter', () => {
-    const address2 = parseConnectionString(
-      `postgres://app@localhost/acme?password=${PASSWORD}`,
-      'X',
+  test.each([
+    'host=/var/run/postgresql',
+    'sslmode=verify-full',
+    'sslrootcert=/etc/ca.pem',
+    'application_name=skelacms',
+  ])('may carry the parameter %s', (parameter) => {
+    expect(parseConnectionString(`postgres://app@localhost/acme?${parameter}`, 'X').user).toBe(
+      'app',
+    );
+  });
+});
+
+describe('the parameters of a connection string (ADR 0096)', () => {
+  // The driver takes a parameter of the string over an option of the pool.
+  test.each([
+    'statement_timeout=0',
+    'lock_timeout=0',
+    'idle_in_transaction_session_timeout=0',
+    'query_timeout=0',
+    'connectionTimeoutMillis=0',
+    'connect_timeout=0',
+    'options=-c%20statement_timeout%3D0',
+    'max=1000',
+    'idleTimeoutMillis=1',
+    'types=x',
+    'ssl=false',
+    'uselibpqcompat=true',
+    'client_encoding=LATIN1',
+    'port=5433',
+    'user=postgres',
+    'dbname=other',
+    'STATEMENT_TIMEOUT=0',
+  ])('"%s" is refused: a parameter cannot lift a limit of the server', (parameter) => {
+    const error = failureOf(() =>
+      parseConnectionString(
+        `postgres://app:${PASSWORD}@localhost/acme?sslmode=verify-full&${parameter}`,
+        'DATABASE_ADMIN_URL',
+      ),
     );
 
-    expect(address2.redacted).toBe('postgres://app@localhost/acme');
-    expect(everythingShownOf(address2.withoutSecrets(new Error(`no: ${PASSWORD}`)))).not.toContain(
-      PASSWORD,
+    expect(error.code).toBe('DB_INVALID_CONNECTION_STRING');
+    expect(error.message).toContain(
+      `"${parameter.split('=')[0] ?? ''}" is not a parameter it may carry`,
     );
+    expect(everythingShownOf(error)).not.toContain(PASSWORD);
+  });
+
+  test('a password given as a parameter is refused, and neither it nor a strange name is shown', () => {
+    for (const parameter of [`password=${PASSWORD}`, `${PASSWORD}=1`, `pass%20word=${PASSWORD}`]) {
+      const error = failureOf(() =>
+        parseConnectionString(`postgres://app@localhost/acme?${parameter}`, 'X'),
+      );
+
+      expect(error.code).toBe('DB_INVALID_CONNECTION_STRING');
+      expect(everythingShownOf(error)).not.toContain(PASSWORD);
+    }
   });
 });
 

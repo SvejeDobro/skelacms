@@ -1021,8 +1021,8 @@ export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLoca
       await lock();
       await generate();
       writeCollection('events', EVENTS);
-      mkdirSync(join(project, 'drafts'));
-      writeFileSync(join(project, 'drafts/old.ts'), EVENTS);
+      mkdirSync(join(project, 'collections/notes/old'));
+      writeFileSync(join(project, 'collections/notes/old/draft.ts'), EVENTS);
 
       const result = await check();
 
@@ -1032,8 +1032,41 @@ export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLoca
       );
       expect(result.err.split('\n')).toEqual([
         'Warning: collections/events/collection.ts defines a collection that skelacms.config.ts does not import. No tool and no server sees it. Import it and list it in "collections", or delete the file.',
-        'Warning: drafts/old.ts defines a collection that skelacms.config.ts does not import. No tool and no server sees it. Import it and list it in "collections", or delete the file.',
+        'Warning: collections/notes/old/draft.ts defines a collection that skelacms.config.ts does not import. No tool and no server sees it. Import it and list it in "collections", or delete the file.',
       ]);
+    });
+
+    test('only the folders around the imported definitions are searched, not the whole project', async () => {
+      writeConfig(ONLY_NOTES);
+      await lock();
+      await generate();
+      for (const folder of ['drafts', 'src/app/models', 'packages/other/collections/events']) {
+        mkdirSync(join(project, folder), { recursive: true });
+        writeFileSync(join(project, folder, 'collection.ts'), EVENTS);
+      }
+      // Next to the configuration: that folder is not searched either.
+      writeFileSync(join(project, 'events.ts'), EVENTS);
+
+      const result = await check();
+
+      expect(result.code).toBe(0);
+      expect(result.err).not.toContain('Warning');
+    });
+
+    test('a definition next to the configuration makes its folder searched, without the folders below it', async () => {
+      writeFileSync(join(project, 'events.ts'), EVENTS);
+      writeFileSync(join(project, 'more.ts'), EVENTS.replaceAll('events', 'more'));
+      mkdirSync(join(project, 'drafts'));
+      writeFileSync(join(project, 'drafts/old.ts'), EVENTS);
+      writeConfig(
+        "import { defineConfig } from '@skelacms/core';\nimport { events } from './events.ts';\nexport default defineConfig({ locales: ['en'], defaultLocale: 'en', collections: [events] });\n",
+      );
+
+      const result = await check();
+
+      expect(result.err).toContain('Warning: more.ts defines a collection');
+      expect(result.err).not.toContain('drafts/old.ts');
+      expect(result.err).not.toContain('collections/notes');
     });
 
     test('is named next to the problem its missing import causes', async () => {
