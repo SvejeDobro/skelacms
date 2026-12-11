@@ -196,3 +196,19 @@ export function readLockedIds(text: string | undefined): LockedIds {
   }
   return { ids, issues };
 }
+
+/**
+ * The ids a schema lockfile holds as retired: every retired field, and
+ * every retired collection. The migration engine drops a column or a table
+ * only for an id in this set (ADR 0050): retiring is the one confirmation
+ * of a destructive change. Empty when the lockfile cannot be read.
+ */
+export function readRetiredIds(text: string | undefined): ReadonlySet<string> {
+  const { lockfile } = parseLockfile(text);
+  const ids = new Set<string>();
+  for (const [collectionId, collection] of lockfile?.collections ?? []) {
+    if (collection.hash === null) ids.add(collectionId);
+    for (const fieldId of collection.retiredFields.keys()) ids.add(fieldId);
+  }
+  return ids;
+}

@@ -1,9 +1,7 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
-
-import { MIGRATIONS_DIRECTORY, OWNER_URL_VARIABLE, runMigrations } from '@skelacms/core';
+import { OWNER_URL_VARIABLE, runMigrations } from '@skelacms/core';
 
 import type { CliIo } from './cli-io.ts';
+import { readMigrationsFolder } from './read-project.ts';
 import { UsageError } from './usage-error.ts';
 
 export interface DbMigrateOptions {
@@ -32,21 +30,11 @@ export async function dbMigrate(options: DbMigrateOptions, io: CliIo): Promise<n
       `Set ${OWNER_URL_VARIABLE} to the connection string of the user that deploys. Migrations do not run as a user of the server.`,
     );
   }
-  const folder = join(dirname(resolve(io.cwd, options.directory)), MIGRATIONS_DIRECTORY);
-  const shown = relative(io.cwd, folder).replaceAll('\\', '/') || '.';
-  const hasFolder = existsSync(folder) && statSync(folder).isDirectory();
-  // Sorted, so that the output does not depend on the file system.
-  const files = hasFolder
-    ? readdirSync(folder, { withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => entry.name)
-        .sort()
-        .map((name) => ({ name, content: readFileSync(join(folder, name), 'utf8') }))
-    : [];
+  const folder = readMigrationsFolder(io.cwd, options.directory);
 
   const result = await runMigrations({
     connectionString,
-    files,
+    files: folder.files,
     mode: options.printSql ? 'print' : 'apply',
     ...(options.lockTimeoutSeconds === undefined
       ? {}
@@ -66,7 +54,9 @@ export async function dbMigrate(options: DbMigrateOptions, io: CliIo): Promise<n
     return 0;
   }
 
-  if (!hasFolder) io.out(`There is no folder ${shown}, so the project has no migrations.`);
+  if (!folder.exists) {
+    io.out(`There is no folder ${folder.shownAs}, so the project has no migrations.`);
+  }
   for (const migration of result.migrations) io.out(`Applied ${migration.file}`);
   const count = result.migrations.length;
   io.out(

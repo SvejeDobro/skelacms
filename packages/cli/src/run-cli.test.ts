@@ -77,6 +77,18 @@ async function run(...args: string[]): Promise<Run> {
 const check = (...args: string[]): Promise<Run> =>
   run('schema', 'check', '--locales', 'en', ...args);
 const lock = (...args: string[]): Promise<Run> => run('schema', 'lock', '--locales', 'en', ...args);
+const generate = (...args: string[]): Promise<Run> =>
+  run('db', 'generate', '--locales', 'en', ...args);
+
+function migrationPath(name: string): string {
+  return join(project, 'migrations', name);
+}
+
+function migrationFiles(): string[] {
+  return existsSync(join(project, 'migrations'))
+    ? readdirSync(join(project, 'migrations')).sort()
+    : [];
+}
 
 /** A notes collection. `fields` is the inside of its fields object. */
 function notes(fields: string, id = "\n  id: 'col_nnnnnnnn',"): string {
@@ -297,16 +309,19 @@ describe('schema check', () => {
       ).replaceAll('notes', 'events'),
     );
     await lock();
+    await generate();
     const lockfile = readLockfile();
+    const migrations = migrationFiles();
 
     const result = await check();
 
     expect(result).toEqual({
       code: 0,
-      out: '2 collections checked. schema.lock.json is up to date.',
+      out: '2 collections checked. schema.lock.json is up to date, and so is the 1 migration in migrations.',
       err: '',
     });
     expect(readLockfile()).toBe(lockfile);
+    expect(migrationFiles()).toEqual(migrations);
   });
 
   test('fails when there is no lockfile, and does not make one', async () => {
@@ -422,8 +437,262 @@ export const defineCollection = (definition: object) => ({ ...definition, name: 
     mkdirSync(join(project, 'collections/shared'));
     writeFileSync(join(project, 'collections/shared/notes.md'), 'not a collection');
     await lock();
+    await generate();
 
-    expect((await check()).out).toBe('1 collection checked. schema.lock.json is up to date.');
+    expect((await check()).out).toBe(
+      '1 collection checked. schema.lock.json is up to date, and so is the 1 migration in migrations.',
+    );
+  });
+});
+
+describe('db generate', () => {
+  beforeEach(() => {
+    // It needs no database: no connection string is set.
+    env = {};
+  });
+
+  test('writes the first migration and its snapshot, and then has nothing to write', async () => {
+    writeCollection('notes', notes(TITLE));
+    await lock();
+
+    const first = await generate();
+
+    expect(first.err).toBe('');
+    expect(first.code).toBe(0);
+    expect(first.out).toContain('Wrote migrations/0001_initial.sql');
+    expect(first.out).toContain('Wrote migrations/0001_initial.json');
+    expect(migrationFiles()).toEqual(['0001_initial.json', '0001_initial.sql']);
+    const sql = readFileSync(migrationPath('0001_initial.sql'), 'utf8');
+    expect(sql).toMatch(
+      /^-- skelacms migration 0001\n-- from: v1:sha256:[0-9a-f]{64}\n-- to: {3}v1:sha256:/,
+    );
+    expect(sql).toContain('CREATE TABLE "content"."notes"');
+    expect(sql).toContain('{{skelacms:delivery}}');
+
+    const second = await generate();
+    expect(second).toEqual({
+      code: 0,
+      out: 'Nothing to generate: the definitions are what the last of 1 migration leaves.',
+      err: '',
+    });
+    expect(migrationFiles()).toHaveLength(2);
+  });
+
+  test('a changed definition fails the check until its migration is generated', async () => {
+    writeCollection('notes', notes(TITLE));
+    await lock();
+    await generate();
+    writeCollection('notes', notes(`${TITLE}\n${BODY}`));
+    await lock();
+
+    const missing = await check();
+    expect(missing.code).toBe(1);
+    expect(missing.err).toContain('DB_MIGRATION_MISSING');
+    expect(missing.err).toContain('skelacms db generate');
+
+    const generated = await generate('--name', 'add_body');
+    expect(generated.code).toBe(0);
+    expect(migrationFiles()).toContain('0002_add_body.sql');
+    expect(readFileSync(migrationPath('0002_add_body.sql'), 'utf8')).toContain('ADD COLUMN "body"');
+    expect((await check()).code).toBe(0);
+  });
+
+  test('a project without migrations fails the check: the first one is missing', async () => {
+    writeCollection('notes', notes(TITLE));
+    await lock();
+
+    const result = await check();
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('DB_MIGRATION_MISSING');
+    expect(result.err).toContain('an empty database');
+  });
+
+  test('a project without collections and without migrations passes', async () => {
+    await lock();
+
+    expect((await check()).code).toBe(0);
+    expect((await generate()).out).toBe(
+      'Nothing to generate: the definitions are what an empty database holds.',
+    );
+    expect(migrationFiles()).toEqual([]);
+  });
+
+  test('a deleted field is not dropped until it is retired; then the drop is written and marked', async () => {
+    writeCollection('notes', notes(`${TITLE}\n${BODY}`));
+    await lock();
+    await generate();
+    writeCollection('notes', notes(TITLE));
+
+    const refused = await generate();
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('--retire fld_bbbbbbbb');
+    expect(refused.err).toContain('No migration was written.');
+    expect(migrationFiles()).toHaveLength(2);
+
+    await lock('--retire', 'fld_bbbbbbbb');
+    const written = await generate('--name', 'drop_body');
+    expect(written.code).toBe(0);
+    // One column in content and its copy in published.
+    expect(written.out).toContain('2 statements drop a column or a table');
+    const sql = readFileSync(migrationPath('0002_drop_body.sql'), 'utf8');
+    expect(sql).toContain('-- Destructive: drops the column body');
+    expect(sql).toContain('Retired: fld_bbbbbbbb');
+    expect(sql).toContain('DROP COLUMN "body"');
+    expect((await check()).code).toBe(0);
+  });
+
+  test('a field that gets a new id is a drop and an add, never a silent rename', async () => {
+    writeCollection('notes', notes(`${TITLE}\n${BODY}`));
+    await lock();
+    await generate();
+    writeCollection('notes', notes(`${TITLE}\n${BODY.replace('fld_bbbbbbbb', 'fld_cccccccc')}`));
+
+    expect((await generate()).err).toContain('--retire fld_bbbbbbbb');
+    await lock('--retire', 'fld_bbbbbbbb');
+    await generate('--name', 'new_body');
+
+    const sql = readFileSync(migrationPath('0002_new_body.sql'), 'utf8');
+    expect(sql).toContain('DROP COLUMN "body"');
+    expect(sql).toContain('ADD COLUMN "body"');
+    expect(sql).not.toContain('RENAME');
+  });
+
+  test('without a lockfile, or with a stale one, nothing is written', async () => {
+    writeCollection('notes', notes(TITLE));
+
+    const none = await generate();
+    expect(none.code).toBe(1);
+    expect(none.err).toContain('CONFIG_LOCKFILE_OUT_OF_DATE');
+
+    await lock();
+    writeCollection('notes', notes(`${TITLE}\n${BODY}`));
+    const stale = await generate();
+    expect(stale.code).toBe(1);
+    expect(stale.err).toContain('CONFIG_LOCKFILE_OUT_OF_DATE');
+    expect(migrationFiles()).toEqual([]);
+  });
+
+  test('a definition that fails the source check stops it', async () => {
+    writeCollection('notes', notes(TITLE).replace("name: 'notes'", 'name: String(1)'));
+
+    const result = await generate();
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('CONFIG_SOURCE_');
+    expect(migrationFiles()).toEqual([]);
+  });
+
+  test('what the engine cannot express is refused by name, not approximated', async () => {
+    writeCollection('notes', notes(TITLE).replace('drafts: true', 'drafts: false'));
+    await lock();
+
+    const result = await generate();
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('drafts');
+    expect(result.err).toContain('No migration was written.');
+    expect(migrationFiles()).toEqual([]);
+  });
+
+  test('the name is checked, and belongs to this command only', async () => {
+    writeCollection('notes', notes(TITLE));
+    await lock();
+
+    for (const name of ['Add Body', 'add-body', '../x', 'add__body', '', 'a'.repeat(61)]) {
+      expect((await generate(`--name=${name}`)).code, name).toBe(2);
+    }
+    expect(migrationFiles()).toEqual([]);
+    expect((await check('--name', 'x')).code).toBe(2);
+    expect((await generate('--retire', 'fld_bbbbbbbb')).code).toBe(2);
+    expect((await run('db', 'generate')).code).toBe(2);
+    expect((await run('--help')).out).toContain('skelacms db generate');
+  });
+});
+
+describe('schema check and the migration files', () => {
+  beforeEach(async () => {
+    writeCollection('notes', notes(TITLE));
+    await lock();
+    await generate();
+    writeCollection('notes', notes(`${TITLE}\n${BODY}`));
+    await lock();
+    await generate('--name', 'add_body');
+  });
+
+  const change = (name: string, edit: (text: string) => string): void => {
+    writeFileSync(migrationPath(name), edit(readFileSync(migrationPath(name), 'utf8')));
+  };
+
+  test('two migrations that follow each other pass', async () => {
+    expect(await check()).toEqual({
+      code: 0,
+      out: '1 collection checked. schema.lock.json is up to date, and so are the 2 migrations in migrations.',
+      err: '',
+    });
+  });
+
+  test('an old snapshot that was changed fails: its hash is no longer the "to" of its migration', async () => {
+    change('0001_initial.json', (json) => json.replace('"text"', '"date"'));
+
+    const result = await check();
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('DB_MIGRATION_BROKEN_CHAIN');
+    expect(result.err).toContain('0001_initial.json');
+  });
+
+  test('the last snapshot changed fails the same way', async () => {
+    change('0002_add_body.json', (json) => json.replace('"text"', '"date"'));
+
+    expect((await check()).err).toContain('DB_MIGRATION_BROKEN_CHAIN');
+  });
+
+  test('a broken chain fails: a migration removed from the middle', async () => {
+    rmSync(migrationPath('0001_initial.sql'));
+    rmSync(migrationPath('0001_initial.json'));
+
+    const result = await check();
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('DB_MIGRATION_');
+    expect(result.err).not.toContain('DB_MIGRATION_MISSING');
+  });
+
+  test('a header that does not continue the one before fails', async () => {
+    change('0002_add_body.sql', (sql) =>
+      sql.replace(/-- from: v1:sha256:[0-9a-f]{4}/, '-- from: v1:sha256:0000'),
+    );
+
+    expect((await check()).err).toContain('DB_MIGRATION_BROKEN_CHAIN');
+  });
+
+  test('a statement a migration may not contain fails the check, before any database sees it', async () => {
+    change('0002_add_body.sql', (sql) => `${sql}COMMIT;\n`);
+
+    const result = await check();
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('DB_MIGRATION_REFUSED_STATEMENT');
+    expect(result.err).toContain('0002_add_body.sql');
+  });
+
+  test('SQL edited to move data still passes: the check has no database to compare with', async () => {
+    change('0002_add_body.sql', (sql) => `${sql}UPDATE "content"."notes" SET "body" = '';\n`);
+
+    expect((await check()).code).toBe(0);
+  });
+
+  test('db generate refuses to build on a chain that is not whole', async () => {
+    change('0001_initial.json', (json) => json.replace('"text"', '"date"'));
+    writeCollection('notes', notes(TITLE));
+    await lock('--retire', 'fld_bbbbbbbb');
+
+    const result = await generate();
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('DB_MIGRATION_BROKEN_CHAIN');
+    expect(migrationFiles()).toHaveLength(4);
   });
 });
 
@@ -438,7 +707,9 @@ describe('the collections of this repository', () => {
 
     expect(err).toEqual([]);
     expect(code).toBe(0);
-    expect(out).toEqual(['1 collection checked. src/testing/schema.lock.json is up to date.']);
+    expect(out).toEqual([
+      '1 collection checked. src/testing/schema.lock.json is up to date, and so is the 1 migration in src/testing/migrations.',
+    ]);
   });
 });
 

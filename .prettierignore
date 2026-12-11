@@ -1,3 +1,6 @@
 pnpm-lock.yaml
 **/dist
 **/coverage
+# Migrations and their snapshots are written by "skelacms db generate". A
+# formatter would change bytes whose checksum a database has recorded.
+**/migrations/

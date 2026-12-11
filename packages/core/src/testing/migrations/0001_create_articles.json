@@ -1,0 +1,464 @@
+{
+  "modelVersion": 1,
+  "tables": [
+    {
+      "key": "col_7d5ycgx6",
+      "schema": "content",
+      "name": "articles",
+      "columns": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": "uuidv7"
+        },
+        {
+          "key": "_created_at",
+          "name": "_created_at",
+          "type": "timestamptz",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "_created_by",
+          "name": "_created_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "_updated_at",
+          "name": "_updated_at",
+          "type": "timestamptz",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "_updated_by",
+          "name": "_updated_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "_version",
+          "name": "_version",
+          "type": "integer",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "fld_y93kweyg",
+          "name": "published_on",
+          "type": "date",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "fld_5jgkfims",
+          "name": "status",
+          "type": "text",
+          "isNullable": true,
+          "default": null
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_5jgkfims_options_check",
+          "check": {
+            "rule": "oneOf",
+            "column": "status",
+            "values": [
+              "idea",
+              "ready",
+              "writing"
+            ]
+          }
+        },
+        {
+          "kind": "primaryKey",
+          "name": "col_7d5ycgx6_pk",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [],
+      "grants": [
+        {
+          "role": "admin",
+          "privileges": [
+            "select",
+            "insert",
+            "update",
+            "delete"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "col_7d5ycgx6/locales",
+      "schema": "content",
+      "name": "articles__locales",
+      "columns": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": "uuidv7"
+        },
+        {
+          "key": "_document_id",
+          "name": "_document_id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "_locale",
+          "name": "_locale",
+          "type": "text",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "fld_njp57ye3",
+          "name": "body",
+          "type": "text",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "fld_tifuuzpi",
+          "name": "slug",
+          "type": "text",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "fld_r5fm3mt5",
+          "name": "title",
+          "type": "text",
+          "isNullable": true,
+          "default": null
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_r5fm3mt5_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "title",
+            "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_tifuuzpi_format_check",
+          "check": {
+            "rule": "slugFormat",
+            "column": "slug"
+          }
+        },
+        {
+          "kind": "foreignKey",
+          "name": "col_7d5ycgx6_locales_document_fk",
+          "columns": [
+            "_document_id"
+          ],
+          "referencedTable": "articles",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "cascade"
+        },
+        {
+          "kind": "unique",
+          "name": "col_7d5ycgx6_locales_document_locale_key",
+          "columns": [
+            "_document_id",
+            "_locale"
+          ]
+        },
+        {
+          "kind": "primaryKey",
+          "name": "col_7d5ycgx6_locales_pk",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "col_7d5ycgx6_fld_tifuuzpi_key",
+          "isUnique": true,
+          "columns": [
+            "_locale",
+            "slug"
+          ]
+        }
+      ],
+      "grants": [
+        {
+          "role": "admin",
+          "privileges": [
+            "select",
+            "insert",
+            "update",
+            "delete"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "col_7d5ycgx6",
+      "schema": "published",
+      "name": "articles",
+      "columns": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": "uuidv7"
+        },
+        {
+          "key": "_created_at",
+          "name": "_created_at",
+          "type": "timestamptz",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "_created_by",
+          "name": "_created_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "_published_at",
+          "name": "_published_at",
+          "type": "timestamptz",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "_published_by",
+          "name": "_published_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "_published_version",
+          "name": "_published_version",
+          "type": "integer",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "_updated_at",
+          "name": "_updated_at",
+          "type": "timestamptz",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "_updated_by",
+          "name": "_updated_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "_version",
+          "name": "_version",
+          "type": "integer",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "fld_y93kweyg",
+          "name": "published_on",
+          "type": "date",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "fld_5jgkfims",
+          "name": "status",
+          "type": "text",
+          "isNullable": true,
+          "default": null
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_5jgkfims_options_check",
+          "check": {
+            "rule": "oneOf",
+            "column": "status",
+            "values": [
+              "idea",
+              "ready",
+              "writing"
+            ]
+          }
+        },
+        {
+          "kind": "primaryKey",
+          "name": "col_7d5ycgx6_pk",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [],
+      "grants": [
+        {
+          "role": "admin",
+          "privileges": [
+            "select",
+            "insert",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "role": "delivery",
+          "privileges": [
+            "select"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "col_7d5ycgx6/locales",
+      "schema": "published",
+      "name": "articles__locales",
+      "columns": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": "uuidv7"
+        },
+        {
+          "key": "_document_id",
+          "name": "_document_id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "_locale",
+          "name": "_locale",
+          "type": "text",
+          "isNullable": false,
+          "default": null
+        },
+        {
+          "key": "fld_njp57ye3",
+          "name": "body",
+          "type": "text",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "fld_tifuuzpi",
+          "name": "slug",
+          "type": "text",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "fld_r5fm3mt5",
+          "name": "title",
+          "type": "text",
+          "isNullable": true,
+          "default": null
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_r5fm3mt5_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "title",
+            "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_tifuuzpi_format_check",
+          "check": {
+            "rule": "slugFormat",
+            "column": "slug"
+          }
+        },
+        {
+          "kind": "foreignKey",
+          "name": "col_7d5ycgx6_locales_document_fk",
+          "columns": [
+            "_document_id"
+          ],
+          "referencedTable": "articles",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "cascade"
+        },
+        {
+          "kind": "unique",
+          "name": "col_7d5ycgx6_locales_document_locale_key",
+          "columns": [
+            "_document_id",
+            "_locale"
+          ]
+        },
+        {
+          "kind": "primaryKey",
+          "name": "col_7d5ycgx6_locales_pk",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "col_7d5ycgx6_fld_tifuuzpi_key",
+          "isUnique": true,
+          "columns": [
+            "_locale",
+            "slug"
+          ]
+        }
+      ],
+      "grants": [
+        {
+          "role": "admin",
+          "privileges": [
+            "select",
+            "insert",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "role": "delivery",
+          "privileges": [
+            "select"
+          ]
+        }
+      ]
+    }
+  ]
+}

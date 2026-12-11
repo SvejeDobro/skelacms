@@ -8,6 +8,13 @@ export {
 export type { ConnectionProblem, ServerConnections } from './data/check-server-connections.ts';
 export { loginUserSql } from './data/login-user-sql.ts';
 export { MIGRATIONS_DIRECTORY } from './data/migrations/migration-file.ts';
+export {
+  defaultMigrationName,
+  isMigrationName,
+  planMigration,
+} from './data/migrations/plan-migration.ts';
+export type { MigrationPlan, PlanInput } from './data/migrations/plan-migration.ts';
+export type { MigrationIssue } from './data/migrations/diff-storage.ts';
 export { runMigrations } from './data/migrations/run-migrations.ts';
 export type { MigrateInput, MigrateResult } from './data/migrations/run-migrations.ts';
 export type { LoginUserSql } from './data/login-user-sql.ts';

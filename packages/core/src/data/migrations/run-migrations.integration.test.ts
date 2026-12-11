@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import type { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -652,6 +655,39 @@ describe('the role names in cms.installation are data', () => {
        where table_schema in ('content', 'published') and grantee <> '${roles.owner}' order by 1`,
     );
     expect(grantees.map((row) => row.grantee)).toEqual([roles.admin, roles.delivery].sort());
+  });
+});
+
+describe('the migration of the collections of this repository', () => {
+  const FOLDER = join(import.meta.dirname, '../../testing/migrations');
+  const committed = (): File[] =>
+    readdirSync(FOLDER)
+      .sort()
+      .map((name) => ({ name, content: readFileSync(join(FOLDER, name), 'utf8') }));
+
+  test('applies to an empty database and leaves the storage model of articles', async () => {
+    const result = await migrate(committed());
+    expect(result.migrations.map((migration) => migration.file)).toEqual([
+      '0001_create_articles.sql',
+    ]);
+    // The definitions of today, not the ones of the day the file was generated.
+    expect(result.storageHash).toBe(hashStorageModel(first));
+    expect(await tables()).toEqual([
+      'content.articles',
+      'content.articles__locales',
+      'published.articles',
+      'published.articles__locales',
+    ]);
+    // A second run compares the catalog with the committed snapshot.
+    expect((await migrate(committed())).migrations).toEqual([]);
+  });
+
+  test('the user of the delivery API reads the published tables and nothing in content', async () => {
+    await migrate(committed());
+    expect((await delivery.query('select 1 from published.articles__locales')).rowCount).toBe(0);
+    await expect(delivery.query('select 1 from content.articles__locales')).rejects.toThrow(
+      /permission denied/,
+    );
   });
 });
 
