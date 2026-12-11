@@ -44,7 +44,14 @@ const LONE_SURROGATE = String.fromCharCode(0xd800);
 const CONTROLS = String.fromCharCode(7, 0x202e);
 
 function check(input: unknown, perspective: Perspective = 'published', locale = 'hr') {
-  return checkQuery({ collection: content, perspective, locale, locales: ['hr', 'en'], input });
+  return checkQuery({
+    collection: content,
+    perspective,
+    locale,
+    locales: ['hr', 'en'],
+    defaultLocale: 'hr',
+    input,
+  });
 }
 
 function problems(input: unknown, perspective: Perspective = 'published'): string[] {
@@ -391,6 +398,7 @@ describe('a sort', () => {
       perspective: 'published',
       locale: 'hr',
       locales: ['hr'],
+      defaultLocale: 'hr',
       input: {},
     });
     expect(checked.ok && checked.query.sort.map((key) => key.field.name)).toEqual([
@@ -405,7 +413,14 @@ describe('a sort', () => {
       defaultSort: [{ field: 'internalNote', direction: 'asc' as const }],
     };
     const run = (perspective: Perspective) =>
-      checkQuery({ collection: broken, perspective, locale: 'hr', locales: ['hr'], input: {} });
+      checkQuery({
+        collection: broken,
+        perspective,
+        locale: 'hr',
+        locales: ['hr'],
+        defaultLocale: 'hr',
+        input: {},
+      });
     expect(run('working').ok).toBe(true);
     expect(() => run('published')).toThrow(
       expect.objectContaining({ code: 'CONFIG_PRIVATE_DEFAULT_SORT' }) as Error,
@@ -448,6 +463,7 @@ describe('what a list can be sorted by', () => {
       perspective,
       locale: 'hr',
       locales: ['hr', 'en'],
+      defaultLocale: 'hr',
       input: { sort: [{ field: 'sorted', direction: 'asc' }] },
     });
     return checked.ok ? [] : checked.problems.map((problem) => `${problem.path}: ${problem.rule}`);
@@ -504,9 +520,63 @@ describe('what a list can be sorted by', () => {
         perspective: 'published',
         locale: 'hr',
         locales: ['hr', 'en'],
+        defaultLocale: 'hr',
         input: {},
       }),
     ).toThrow(/default sort/);
+  });
+});
+
+describe('fallback', () => {
+  const queryOf = (input: unknown, locale = 'hr') => {
+    const checked = check(input, 'published', locale);
+    if (!checked.ok) throw new Error(JSON.stringify(checked.problems));
+    return checked.query;
+  };
+
+  test('is off unless the query asks for it', () => {
+    expect(queryOf({}, 'en')).toMatchObject({ fallback: false, fallbackLocale: undefined });
+    expect(queryOf({ fallback: false }, 'en')).toMatchObject({
+      fallback: false,
+      fallbackLocale: undefined,
+    });
+    expect(queryOf({ fallback: undefined }, 'en').fallback).toBe(false);
+  });
+
+  test('is to the default locale of the project, and to nothing when the read is in it', () => {
+    expect(queryOf({ fallback: true }, 'en')).toMatchObject({
+      fallback: true,
+      fallbackLocale: 'hr',
+    });
+    expect(queryOf({ fallback: true }, 'hr')).toMatchObject({
+      fallback: true,
+      fallbackLocale: undefined,
+    });
+  });
+
+  test.each([1, 0, 'true', 'hr', null, {}, []])(
+    'is true or false, and %j is neither',
+    (fallback) => {
+      expect(problems({ fallback })).toEqual(['fallback: type']);
+    },
+  );
+
+  test('is part of what a cursor belongs to', () => {
+    expect(queryOf({ fallback: true }, 'en').fingerprint).not.toBe(queryOf({}, 'en').fingerprint);
+    expect(queryOf({ fallback: true }, 'hr').fingerprint).not.toBe(queryOf({}, 'hr').fingerprint);
+  });
+
+  test('a default locale that is not a locale of the project is a fault of the program', () => {
+    expect(() =>
+      checkQuery({
+        collection: content,
+        perspective: 'published',
+        locale: 'hr',
+        locales: ['hr', 'en'],
+        defaultLocale: 'de',
+        input: {},
+      }),
+    ).toThrow(TypeError);
   });
 });
 

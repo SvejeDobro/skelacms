@@ -664,3 +664,206 @@ describe('dates and times', () => {
     }
   });
 });
+
+describe('fallback', () => {
+  // English: "Čaj od šipka" is translated, "Ćevapi" has an empty title
+  // (a translator saved nothing), "Džem" has a title and no slug, and the
+  // rest have no English at all.
+  beforeAll(async () => {
+    const versionOf = async (key: string) =>
+      (await readDocument(working(), content, ids[key]))._version;
+    await updateDocument(
+      working('en'),
+      content,
+      { id: ids['cevapi'] ?? '', version: await versionOf('cevapi') },
+      { title: '', slug: null },
+    );
+    await updateDocument(
+      working('en'),
+      content,
+      { id: ids['dzem'] ?? '', version: await versionOf('dzem') },
+      { title: 'Jam', slug: null },
+    );
+    await copyToPublished(installation, content, [ids['cevapi'] ?? '', ids['dzem'] ?? '']);
+  });
+
+  const english = (
+    input: Record<string, unknown> = {},
+    context: PublishedContext | WorkingContext = published('en'),
+  ) => listDocuments(context, content, { sort: [{ field: 'slug', direction: 'asc' }], ...input });
+  const byKey = async (
+    input: Record<string, unknown>,
+    context?: PublishedContext | WorkingContext,
+  ): Promise<Record<string, [string | null, string | null]>> => {
+    const names = new Map(Object.entries(ids).map(([key, id]) => [id, key]));
+    const found: Record<string, [string | null, string | null]> = {};
+    for (const document of (await english(input, context)).documents) {
+      found[names.get(document.id) ?? document.id] = [document.title, document.slug];
+    }
+    return found;
+  };
+
+  test('without it a read returns what its locale holds, the empty string included', async () => {
+    expect(await byKey({})).toEqual({
+      caj: ['Rosehip tea', 'tea'],
+      cevapi: ['', null],
+      dzem: ['Jam', null],
+      djumbir: [null, null],
+      cimet: [null, null],
+      zob: [null, null],
+      untitled: [null, null],
+    });
+  });
+
+  test('with it an empty field takes the value of the default locale, field by field', async () => {
+    expect(await byKey({ fallback: true })).toEqual({
+      caj: ['Rosehip tea', 'tea'],
+      // The empty title of the translator is no value: the rule of "required".
+      cevapi: ['Ćevapi', 'cevapi'],
+      // The title is English, the slug is not there and falls back.
+      dzem: ['Jam', 'dzem'],
+      djumbir: ['Đumbir', 'djumbir'],
+      cimet: ['cimet', 'cimet'],
+      zob: ['Zob', 'zob'],
+      // Empty in both locales stays empty.
+      untitled: [null, null],
+    });
+  });
+
+  test('the working perspective behaves alike, and still has the draft', async () => {
+    const found = await byKey({ fallback: true }, working('en'));
+    expect(found).toMatchObject({ cevapi: ['Ćevapi', 'cevapi'], dzem: ['Jam', 'dzem'] });
+    expect(found['draft']).toEqual(['Tajni nacrt', 'nacrt']);
+    expect((await byKey({ fallback: true }))['draft']).toBeUndefined();
+  });
+
+  test('in the default locale it changes nothing', async () => {
+    const sort = [{ field: 'title', direction: 'asc' }];
+    const without = await listDocuments(published(), content, { sort });
+    const withIt = await listDocuments(published(), content, { sort, fallback: true });
+    expect(withIt.documents).toEqual(without.documents);
+  });
+
+  test('a filter tests the value the read returns', async () => {
+    const keys = async (filter: unknown, fallback: boolean) =>
+      Object.keys(await byKey({ filter, fallback }));
+    expect(await keys({ title: { contains: 'ćev' } }, true)).toEqual(['cevapi']);
+    expect(await keys({ title: { contains: 'ćev' } }, false)).toEqual([]);
+    expect(await keys({ title: { eq: 'Jam' } }, true)).toEqual(['dzem']);
+    // The Croatian title of a document that has an English one is not its title here.
+    expect(await keys({ title: { eq: 'Džem' } }, true)).toEqual([]);
+    expect(await keys({ slug: { eq: 'dzem' } }, true)).toEqual(['dzem']);
+    expect(await keys({ slug: { eq: 'dzem' } }, false)).toEqual([]);
+    // Empty: without fallback everything but the two translated titles; with it, only what is empty in both.
+    expect((await keys({ title: { null: true } }, false)).sort()).toEqual(
+      ['cevapi', 'cimet', 'djumbir', 'untitled', 'zob'].sort(),
+    );
+    expect(await keys({ title: { null: true } }, true)).toEqual(['untitled']);
+    expect(await keys({ title: { null: false } }, true)).toHaveLength(6);
+  });
+
+  test('a sort orders by the value the read returns, in the collation of the requested locale', async () => {
+    const sort = [{ field: 'title', direction: 'asc' }];
+    const sorted = titles(
+      (await listDocuments(published('en'), content, { sort, fallback: true })).documents,
+    );
+    const expected = ['Rosehip tea', 'Ćevapi', 'Jam', 'Đumbir', 'cimet', 'Zob'].sort(
+      new Intl.Collator('en').compare,
+    );
+    expect(sorted).toEqual([...expected, null]);
+    // Without fallback the same list is ordered by what is there: two titles, an empty one, then nothing.
+    const plain = titles((await listDocuments(published('en'), content, { sort })).documents);
+    expect(plain.slice(0, 3)).toEqual(['', 'Jam', 'Rosehip tea']);
+    expect(plain.slice(3)).toEqual([null, null, null, null]);
+  });
+
+  test('the pages of a list with fallback are the list', async () => {
+    for (const sort of [
+      [{ field: 'title', direction: 'asc' }],
+      [{ field: 'title', direction: 'desc' }],
+      [{ field: 'slug', direction: 'desc' }],
+      [
+        { field: 'status', direction: 'asc' },
+        { field: 'title', direction: 'desc' },
+      ],
+    ]) {
+      for (const context of [published('en'), working('en')]) {
+        const whole = (
+          await listDocuments(context, content, { sort, fallback: true, limit: 100 })
+        ).documents.map((document) => document.id);
+        for (const limit of [1, 2, 3, whole.length]) {
+          const seen: string[] = [];
+          let after: string | undefined;
+          let turns = 0;
+          do {
+            const page = await listDocuments(context, content, {
+              sort,
+              fallback: true,
+              limit,
+              after,
+            });
+            seen.push(...page.documents.map((document) => document.id));
+            after = page.nextCursor;
+            turns += 1;
+          } while (after !== undefined && turns < 30);
+          expect(seen, `limit ${limit}`).toEqual(whole);
+        }
+      }
+    }
+  });
+
+  test('a cursor of the list with fallback is not one of the list without', async () => {
+    const sort = [{ field: 'title', direction: 'asc' }];
+    const { nextCursor } = await listDocuments(published('en'), content, {
+      sort,
+      fallback: true,
+      limit: 2,
+    });
+    expect(nextCursor).toBeDefined();
+    for (const attempt of [
+      listDocuments(published('en'), content, { sort, after: nextCursor }),
+      listDocuments(published('en'), content, { sort, fallback: false, after: nextCursor }),
+      listDocuments(published(), content, { sort, fallback: true, after: nextCursor }),
+    ]) {
+      expect((await refusal(attempt)).code).toBe('VALIDATION_FAILED');
+    }
+  });
+
+  test('one document is read with it too', async () => {
+    expect(await readDocument(published('en'), content, ids['cevapi'])).toMatchObject({
+      title: '',
+      slug: null,
+    });
+    expect(
+      await readDocument(published('en'), content, ids['cevapi'], { fallback: true }),
+    ).toMatchObject({
+      title: 'Ćevapi',
+      slug: 'cevapi',
+      content: '100 posto',
+    });
+    expect(
+      await readDocument(published('en'), content, ids['zob'], { fallback: true }),
+    ).toMatchObject({
+      title: 'Zob',
+    });
+  });
+
+  test('it brings no private field and no draft into published', async () => {
+    const { documents } = await listDocuments(published('en'), content, {
+      fallback: true,
+      limit: 100,
+    });
+    expect(JSON.stringify(documents)).not.toContain('marža');
+    expect(JSON.stringify(documents)).not.toContain('Tajni nacrt');
+    expect(documents.map((document) => document.id)).not.toContain(ids['draft']);
+  });
+
+  test.each(['true', 1, null])(
+    'an option that is not true or false is refused: %j',
+    async (fallback) => {
+      const error = await refusal(listDocuments(published('en'), content, { fallback }));
+      expect(error.code).toBe('VALIDATION_FAILED');
+      expect(JSON.stringify(error.details)).toContain('"path":"fallback"');
+    },
+  );
+});

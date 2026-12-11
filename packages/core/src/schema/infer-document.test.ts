@@ -12,7 +12,8 @@ describe('InferDocument for a collection with drafts', () => {
   test('the working type lets fields that are required only on publish be empty', () => {
     expectTypeOf<InferDocument<typeof articles>>().toEqualTypeOf<{
       readonly id: string;
-      readonly title: string;
+      // Localized, so it may be empty outside the default locale, though it is required always.
+      readonly title: string | null;
       readonly slug: string | null;
       readonly body: string | null;
       readonly status: Status;
@@ -20,11 +21,12 @@ describe('InferDocument for a collection with drafts', () => {
     }>();
   });
 
-  test('the published type has every required field set', () => {
+  test('the published type has every required field set, unless the field is localized', () => {
     expectTypeOf<InferDocument<typeof articles, 'published'>>().toEqualTypeOf<{
       readonly id: string;
-      readonly title: string;
-      readonly slug: string;
+      // A read returns what its locale holds: a translation may be missing (ADR 0079).
+      readonly title: string | null;
+      readonly slug: string | null;
       readonly body: string | null;
       readonly status: Status;
       readonly publishedOn: string;

@@ -100,6 +100,14 @@ export interface CheckedQuery extends Checked {
   readonly limit: number;
   /** The row the page starts after: a value for each key of the sort, in its order (ADR 0078). */
   readonly after: (CursorPosition & Checked) | undefined;
+  /** Whether the read asked for fallback (ADR 0079). Part of what a cursor is bound to. */
+  readonly fallback: boolean;
+  /**
+   * The locale an empty localized field takes its value from: the default
+   * locale of the project, when the read asked for fallback and is not
+   * itself in that locale. Otherwise there is nothing to fall back to.
+   */
+  readonly fallbackLocale: string | undefined;
   /** What a cursor of this list is bound to. */
   readonly fingerprint: string;
 }
@@ -150,7 +158,9 @@ export interface QueryToCheck {
   readonly locale: string;
   /** The locales of the project. */
   readonly locales: readonly string[];
-  /** What the caller sent: `{ filter?, sort?, limit?, after? }`. Nothing about it is trusted. */
+  /** The default locale of the project: where a missing translation falls back to, when asked (ADR 0079). */
+  readonly defaultLocale: string;
+  /** What the caller sent: `{ filter?, sort?, limit?, after?, fallback? }`. Nothing about it is trusted. */
   readonly input: unknown;
 }
 
@@ -158,7 +168,7 @@ export type QueryCheck =
   | { readonly ok: true; readonly query: CheckedQuery }
   | { readonly ok: false; readonly problems: readonly QueryProblem[] };
 
-const QUERY_KEYS: readonly string[] = ['filter', 'sort', 'limit', 'after'];
+const QUERY_KEYS: readonly string[] = ['filter', 'sort', 'limit', 'after', 'fallback'];
 
 /** Checks a query. Reports every problem, not only the first. */
 export function checkQuery(toCheck: QueryToCheck): QueryCheck {
@@ -176,7 +186,7 @@ export function checkQuery(toCheck: QueryToCheck): QueryCheck {
     report(
       '',
       'notAnObject',
-      'A query is an object with the keys "filter", "sort", "limit" and "after".',
+      'A query is an object with the keys "filter", "sort", "limit", "after" and "fallback".',
     );
     return { ok: false, problems };
   }
@@ -185,7 +195,7 @@ export function checkQuery(toCheck: QueryToCheck): QueryCheck {
       report(
         shownKey(key),
         'unknownKey',
-        'A query has the keys "filter", "sort", "limit" and "after".',
+        'A query has the keys "filter", "sort", "limit", "after" and "fallback".',
       );
     }
   }
@@ -200,13 +210,23 @@ export function checkQuery(toCheck: QueryToCheck): QueryCheck {
   const sortIsGood = problems.length === before;
   const limit = checkLimit(input['limit'], report);
 
+  // One option, true or false (ADR 0079). Nothing is read as "truthy".
+  const asked: unknown = input['fallback'];
+  if (asked !== undefined && typeof asked !== 'boolean') {
+    report('fallback', 'type', '"fallback" is true or false.');
+  }
+  const fallback = asked === true;
+  if (!toCheck.locales.includes(toCheck.defaultLocale)) {
+    throw new TypeError('The default locale is one of the locales of the project.');
+  }
+
   // A cursor belongs to one list: this collection, perspective and locale,
   // and this sort. Without a good sort there is nothing to hold it against.
   const fingerprint = fingerprintOf({
     collection,
     perspective,
     locale: toCheck.locale,
-    fallback: false,
+    fallback,
     sort,
   });
   let after: CursorPosition | undefined;
@@ -234,6 +254,9 @@ export function checkQuery(toCheck: QueryToCheck): QueryCheck {
       sort,
       limit,
       after: after === undefined ? undefined : checked(after),
+      fallback,
+      fallbackLocale:
+        fallback && toCheck.locale !== toCheck.defaultLocale ? toCheck.defaultLocale : undefined,
       fingerprint,
     }),
   };

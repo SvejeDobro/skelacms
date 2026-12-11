@@ -74,6 +74,7 @@ export function acceptableQuery(perspective: Perspective) {
       filter,
       sort,
       limit: fc.integer({ min: 1, max: 100 }),
+      fallback: fc.boolean(),
     },
     { requiredKeys: [] },
   );
