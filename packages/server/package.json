@@ -1,0 +1,22 @@
+{
+  "name": "@skelacms/server",
+  "version": "0.0.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "files": [
+    "src",
+    "!src/**/testing/**",
+    "!src/**/*.test.ts"
+  ],
+  "bin": {
+    "skelacms-server": "./src/bin.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@skelacms/core": "workspace:*",
+    "fastify": "5.12.8"
+  }
+}

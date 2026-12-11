@@ -1,0 +1,147 @@
+import { CmsError, ERROR_CODES } from '@skelacms/core';
+
+// Errors as responses (plan repository, ADR 0099): the one place of the
+// server that turns an error into a status and a body.
+//
+// A response carries a code from the table below and no other. Every other
+// `CmsError`, and every error that is none, is INTERNAL with the id of the
+// request and nothing more.
+
+export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
+
+/** A failure as a response says it (RFC 9457, with three members of ours). */
+export interface Problem {
+  readonly status: number;
+  readonly code: string;
+  /** The details of the error, which hold no values (ADR 0061, 0070). Never present for INTERNAL. */
+  readonly details?: Readonly<Record<string, unknown>>;
+  /** Seconds. Every 503 has it: a client knows that sending again makes sense, and when. */
+  readonly retryAfter?: number;
+}
+
+interface Outcome {
+  readonly status: number;
+  readonly title: string;
+  readonly retryAfter?: number;
+}
+
+/** What a client may see. The list is closed. */
+const OUTCOMES: Readonly<Record<string, Outcome>> = {
+  [ERROR_CODES.VALIDATION_FAILED]: { status: 400, title: 'The request was not accepted.' },
+  [ERROR_CODES.NOT_FOUND]: { status: 404, title: 'There is no such thing here.' },
+  [ERROR_CODES.VERSION_CONFLICT]: {
+    status: 412,
+    title: 'The document was changed since it was read.',
+  },
+  [ERROR_CODES.UNIQUE_VIOLATION]: {
+    status: 409,
+    title: 'Another document holds that value.',
+  },
+  // Nothing was changed: send it again.
+  [ERROR_CODES.DB_TRANSACTION_ABORTED]: {
+    status: 503,
+    title: 'The request was not carried out. Send it again.',
+    retryAfter: 1,
+  },
+  [ERROR_CODES.DB_POOL_TIMEOUT]: {
+    status: 503,
+    title: 'The server is busy. Send the request again.',
+    retryAfter: 1,
+  },
+  // Too busy or too heavy: later, not at once.
+  [ERROR_CODES.DB_QUERY_CANCELLED]: {
+    status: 503,
+    title: 'The request took too long and was stopped.',
+    retryAfter: 10,
+  },
+  [ERROR_CODES.INTERNAL]: { status: 500, title: 'Something failed on the server.' },
+};
+
+export const INTERNAL: Problem = { status: 500, code: ERROR_CODES.INTERNAL };
+
+/** An unknown path, and everything that is answered like one. The body tells nothing about why. */
+export const NOT_FOUND: Problem = { status: 404, code: ERROR_CODES.NOT_FOUND };
+
+/**
+ * A request the HTTP layer refuses before any rule of the core sees it.
+ * The code is VALIDATION_FAILED and the path names the part, as the
+ * problems of a query do; nothing the client sent is repeated.
+ */
+export function refusedRequest(
+  status: 400 | 413 | 415 | 428,
+  path: string,
+  rule: string,
+  message: string,
+): Problem {
+  return {
+    status,
+    code: ERROR_CODES.VALIDATION_FAILED,
+    details: { problems: [{ path, rule, message }] },
+  };
+}
+
+/** The errors of the framework that are the fault of the request, by the framework's code. */
+const FRAMEWORK: Readonly<Record<string, Problem>> = {
+  FST_ERR_CTP_BODY_TOO_LARGE: refusedRequest(413, 'body', 'size', 'The body is too large.'),
+  FST_ERR_CTP_INVALID_MEDIA_TYPE: refusedRequest(
+    415,
+    'headers.content-type',
+    'contentType',
+    'A body is accepted as application/json only.',
+  ),
+  FST_ERR_CTP_EMPTY_JSON_BODY: refusedRequest(400, 'body', 'json', 'The body is empty.'),
+  FST_ERR_CTP_INVALID_JSON_BODY: refusedRequest(400, 'body', 'json', 'The body is not JSON.'),
+  FST_ERR_CTP_INVALID_CONTENT_LENGTH: refusedRequest(
+    400,
+    'headers.content-length',
+    'size',
+    'The body is not as long as Content-Length says.',
+  ),
+  FST_ERR_NOT_FOUND: NOT_FOUND,
+  FST_ERR_BAD_URL: NOT_FOUND,
+  FST_ERR_MAX_PARAM_LENGTH: NOT_FOUND,
+};
+
+const OTHER_REFUSAL = refusedRequest(400, 'request', 'http', 'The request cannot be read.');
+
+/**
+ * The problem an error is answered with.
+ *
+ * A `CmsError` whose code is an outcome keeps its code and its details.
+ * An error of the framework that blames the request becomes
+ * VALIDATION_FAILED or NOT_FOUND. Everything else is INTERNAL: neither the
+ * message of an error nor its cause ever reaches a client (ADR 0048).
+ */
+export function problemOf(error: unknown): Problem {
+  if (error instanceof CmsError) {
+    const outcome = OUTCOMES[error.code];
+    if (outcome === undefined || error.code === ERROR_CODES.INTERNAL) return INTERNAL;
+    return {
+      status: outcome.status,
+      code: error.code,
+      ...(error.details === undefined ? {} : { details: error.details }),
+      ...(outcome.retryAfter === undefined ? {} : { retryAfter: outcome.retryAfter }),
+    };
+  }
+  if (typeof error !== 'object' || error === null) return INTERNAL;
+  const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+  const known = code === undefined ? undefined : FRAMEWORK[code];
+  if (known !== undefined) return known;
+  // The parsers the framework uses mark what they refuse with a status of
+  // their own: JSON with a "__proto__" key, for one.
+  const status = 'statusCode' in error ? error.statusCode : undefined;
+  if (typeof status === 'number' && status >= 400 && status < 500) return OTHER_REFUSAL;
+  return INTERNAL;
+}
+
+/** The body of a problem. `type` is "about:blank" until the documentation has an address; clients switch on `code`. */
+export function problemBody(problem: Problem, requestId: string): string {
+  return JSON.stringify({
+    type: 'about:blank',
+    title: OUTCOMES[problem.code]?.title ?? 'Something failed on the server.',
+    status: problem.status,
+    code: problem.code,
+    ...(problem.details === undefined ? {} : { details: problem.details }),
+    requestId,
+  });
+}

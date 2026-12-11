@@ -34,7 +34,11 @@ import { checkShape } from '../schema/validation/check-shape.ts';
 import type { ConfigIssue } from '../schema/validation/config-issue.ts';
 import { validateCollections } from '../schema/validation/validate-collections.ts';
 import { validateConfig } from '../schema/validation/validate-config.ts';
-import { readEnvironment, type ServerEnvironment } from './read-environment.ts';
+import {
+  ADMIN_ON_NETWORK_VARIABLE,
+  readEnvironment,
+  type ServerEnvironment,
+} from './read-environment.ts';
 import {
   brokenTlsProblems,
   collationProblems,
@@ -121,6 +125,12 @@ export interface StartupInput {
 }
 
 /** A server that may listen: every step passed, or warned where a warning is allowed. */
+/** What a step came to. `skipped` is the step `migrate` of a server that does not migrate. */
+export interface StartupStepResult {
+  readonly step: StartupStep;
+  readonly result: 'passed' | 'warned' | 'skipped';
+}
+
 export interface StartedServer {
   readonly environment: ServerEnvironment;
   /** The configuration, checked. */
@@ -131,6 +141,10 @@ export interface StartedServer {
   readonly storageHash: string;
   /** What migrating at startup did, or `undefined` when the server did not migrate. */
   readonly migrated: MigrateResult | undefined;
+  /** Every step in order, with what it came to: for the log of the startup (ADR 0103). */
+  readonly steps: readonly StartupStepResult[];
+  /** The two databases as they may be shown: host, port and name, never a password. */
+  readonly databases: { readonly admin: string; readonly delivery: string };
   /** Ends every connection of both pools. */
   readonly close: () => Promise<void>;
 }
@@ -254,7 +268,12 @@ function partsOf(config: unknown): Omit<ProjectConfig, 'collections'> & {
  *   codes of the migration runner
  */
 export async function startUp(input: StartupInput): Promise<StartedServer> {
-  const { variables, warn } = input;
+  const { variables } = input;
+  const warned = new Set<StartupStep>();
+  const warn = (warning: StartupWarning): void => {
+    warned.add(warning.step);
+    input.warn(warning);
+  };
 
   // --- environment: nothing here needs a database ---
   const environment = readEnvironment(variables);
@@ -269,6 +288,13 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
     else for (const problem of problems) warn({ step, ...problem });
   };
 
+  if (environment.adminWithoutLoginOnNetwork) {
+    warn({
+      step: 'environment',
+      code: ERROR_CODES.SERVER_ADMIN_WITHOUT_LOGIN_ON_NETWORK,
+      message: `The admin API has no login and the server listens on ${environment.host}, which is accepted only because ${ADMIN_ON_NETWORK_VARIABLE} is set. Whoever reaches that host can read and change every document.`,
+    });
+  }
   const settings = readDatabaseSettings(variables);
   must('environment', validateConfig(input.config).map(ofIssue));
   const parts = partsOf(input.config);
@@ -414,6 +440,16 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
           delivery: delivery.database,
           storageHash,
           migrated,
+          steps: STARTUP_STEPS.map((name) => ({
+            step: name,
+            result:
+              name === 'migrate' && migrated === undefined
+                ? 'skipped'
+                : warned.has(name)
+                  ? 'warned'
+                  : 'passed',
+          })),
+          databases: { admin: adminAddress.redacted, delivery: deliveryAddress.redacted },
           close,
         };
       } finally {

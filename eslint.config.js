@@ -429,9 +429,10 @@ export default defineConfig(
     ),
   },
   {
-    // The entry file of the CLI: the one place of a command that reads the
-    // environment, to pass it on (ADR 0094). Every other rule applies.
-    files: ['packages/cli/src/bin.ts'],
+    // The entry files of the CLI and of the server: the one place of a
+    // command that reads the environment, to pass it on (ADR 0094). Every
+    // other rule applies.
+    files: ['packages/cli/src/bin.ts', 'packages/server/src/bin.ts'],
     rules: restricted(
       BARREL,
       HASH,

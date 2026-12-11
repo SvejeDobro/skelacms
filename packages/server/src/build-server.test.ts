@@ -1,0 +1,731 @@
+import { CmsError, ERROR_CODES } from '@skelacms/core';
+import type { FastifyInstance } from 'fastify';
+import { afterEach, describe, expect, test } from 'vitest';
+
+import { type ApiMount, buildServer } from './build-server.ts';
+import { type LogLine, writeLine } from './log.ts';
+import { captureLog } from './testing/capture.ts';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** A value that must never be seen: in a response where it was not sent, or in the log anywhere. */
+const MARKER = 'MARKER-7f3a9c';
+
+// Matchers, typed: what vitest returns for them is `any`.
+const anyString: unknown = expect.any(String);
+const anyNumber: unknown = expect.any(Number);
+const aUuid: unknown = expect.stringMatching(UUID);
+const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
+const containing = (text: string): unknown => expect.stringContaining(text);
+
+const out = captureLog();
+let app: FastifyInstance | undefined;
+
+interface Options {
+  readonly environment?: 'development' | 'test' | 'production';
+  readonly level?: 'error' | 'warn' | 'info' | 'debug';
+  readonly admin?: readonly ApiMount[];
+  readonly delivery?: readonly ApiMount[];
+}
+
+async function server(options: Options = {}): Promise<FastifyInstance> {
+  out.clear();
+  app = await buildServer({
+    environment: {
+      isDevelopment: (options.environment ?? 'production') === 'development',
+      logLevel: options.level ?? 'info',
+    },
+    out,
+    ...(options.admin === undefined ? {} : { admin: options.admin }),
+    ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
+  });
+  return app;
+}
+
+/** Routes that throw what they are told to, and one that echoes who the request acts as. */
+const things: ApiMount = (scope) => {
+  scope.get('/things/:id', (request) => ({ data: { actor: request.actor } }));
+  scope.post('/things', (request) => ({ data: request.body }));
+};
+const failing =
+  (error: unknown): ApiMount =>
+  (scope) => {
+    scope.get('/fails', () => {
+      throw error;
+    });
+  };
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+describe('what exists (ADR 0101)', () => {
+  test('GET /health says that the process serves, and nothing else', async () => {
+    const response = await (await server()).inject({ method: 'GET', url: '/health' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('application/json; charset=utf-8');
+    expect(response.json()).toEqual({ status: 'ok' });
+  });
+
+  test.each([
+    '/',
+    '/admin',
+    '/api',
+    '/metrics',
+    '/docs',
+    '/documentation',
+    '/openapi.json',
+    '/health/',
+  ])('%s is an unknown path: 404, as a problem, with the id of the request', async (url) => {
+    const response = await (await server()).inject({ method: 'GET', url });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.headers['content-type']).toBe('application/problem+json; charset=utf-8');
+    const body = response.json<Record<string, unknown>>();
+    expect(body).toEqual({
+      type: 'about:blank',
+      title: anyString,
+      status: 404,
+      code: 'NOT_FOUND',
+      requestId: aUuid,
+    });
+  });
+
+  test.each(['HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH', 'TRACE'] as const)(
+    'only the method of a route exists: %s /health is an unknown path',
+    async (method) => {
+      const response = await (await server()).inject({ method, url: '/health' });
+
+      expect(response.statusCode).toBe(404);
+      // A response to HEAD has no body to look at.
+      if (method !== 'HEAD') expect(response.json<{ code: string }>().code).toBe('NOT_FOUND');
+    },
+  );
+
+  test('no response names the server or its version', async () => {
+    const response = await (await server()).inject({ method: 'GET', url: '/health' });
+
+    expect(Object.keys(response.headers).sort()).toEqual([
+      'connection',
+      'content-length',
+      'content-type',
+      'date',
+    ]);
+  });
+});
+
+describe('the admin API until authentication exists (ADR 0095)', () => {
+  test('in development it is mounted, and every request acts as the one development user', async () => {
+    const response = await (
+      await server({ environment: 'development', admin: [things] })
+    ).inject({
+      method: 'GET',
+      url: '/admin/api/things/1',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ data: { actor: { id: 'development' } } });
+    expect(out.lines().at(-1)).toMatchObject({ event: 'request', actor: 'development' });
+  });
+
+  test.each(['test', 'production'] as const)(
+    'in %s its routes do not exist: a request is answered like any unknown path',
+    async (environment) => {
+      const instance = await server({ environment, admin: [things] });
+      const admin = await instance.inject({ method: 'GET', url: '/admin/api/things/1' });
+      const unknown = await instance.inject({ method: 'GET', url: '/nothing/here/1' });
+
+      expect(admin.statusCode).toBe(404);
+      const withoutId = (body: Record<string, unknown>) => ({ ...body, requestId: '' });
+      expect(withoutId(admin.json())).toEqual(withoutId(unknown.json()));
+      expect(admin.headers['content-type']).toBe(unknown.headers['content-type']);
+      // The same line in the log: nothing tells that a route could exist here.
+      const [first, second] = out.lines();
+      expect(first?.['route']).toBe('unknown');
+      expect(second?.['route']).toBe('unknown');
+      expect(first?.['actor']).toBeUndefined();
+    },
+  );
+
+  test.each(['development', 'test', 'production'] as const)(
+    'in %s the delivery API is mounted, and a request to it acts as nobody',
+    async (environment) => {
+      const response = await (
+        await server({ environment, delivery: [things] })
+      ).inject({
+        method: 'GET',
+        url: '/api/things/1',
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ data: { actor: null } });
+      expect(out.lines().at(-1)?.['actor']).toBeUndefined();
+    },
+  );
+
+  test('the development user does not reach the delivery API of a development server', async () => {
+    const response = await (
+      await server({ environment: 'development', admin: [things], delivery: [things] })
+    ).inject({ method: 'GET', url: '/api/things/1' });
+
+    expect(response.json()).toEqual({ data: { actor: null } });
+  });
+});
+
+describe('errors as responses (ADR 0099)', () => {
+  const details = { collection: 'articles', problems: [{ field: 'title', rule: 'required' }] };
+
+  test.each([
+    ['VALIDATION_FAILED', 400, undefined],
+    ['NOT_FOUND', 404, undefined],
+    ['UNIQUE_VIOLATION', 409, undefined],
+    ['VERSION_CONFLICT', 412, undefined],
+    ['DB_TRANSACTION_ABORTED', 503, '1'],
+    ['DB_POOL_TIMEOUT', 503, '1'],
+    ['DB_QUERY_CANCELLED', 503, '10'],
+  ] as const)('%s is %i, with its code and its details', async (code, status, retryAfter) => {
+    const error = new CmsError(code, `A message that stays on the server: ${MARKER}`, { details });
+    const response = await (
+      await server({ delivery: [failing(error)] })
+    ).inject({
+      method: 'GET',
+      url: '/api/fails',
+    });
+
+    expect(response.statusCode).toBe(status);
+    expect(response.headers['content-type']).toBe('application/problem+json; charset=utf-8');
+    expect(response.headers['retry-after']).toBe(retryAfter);
+    expect(response.json()).toEqual({
+      type: 'about:blank',
+      title: anyString,
+      status,
+      code,
+      details,
+      requestId: aUuid,
+    });
+    expect(response.body).not.toContain(MARKER);
+    expect(out.lines().at(-1)).toMatchObject({ event: 'request', status, code });
+  });
+
+  test('every 503 carries Retry-After', async () => {
+    for (const code of Object.values(ERROR_CODES)) {
+      const response = await (
+        await server({ level: 'error', delivery: [failing(new CmsError(code, 'm'))] })
+      ).inject({ method: 'GET', url: '/api/fails' });
+      await app?.close();
+
+      if (response.statusCode === 503) expect(response.headers['retry-after'], code).toBeDefined();
+      else expect(response.headers['retry-after'], code).toBeUndefined();
+    }
+  });
+
+  test('a response never carries a code that is not on the list: every other code of the catalogue is INTERNAL', async () => {
+    const seen = new Set<string>();
+    for (const code of Object.values(ERROR_CODES)) {
+      const error = new CmsError(code, `m ${MARKER}`, { details: { secret: MARKER } });
+      const response = await (
+        await server({ level: 'error', delivery: [failing(error)] })
+      ).inject({
+        method: 'GET',
+        url: '/api/fails',
+      });
+      await app?.close();
+
+      const body = response.json<{ code: string; status: number }>();
+      seen.add(body.code);
+      if (body.code === 'INTERNAL') {
+        expect(response.statusCode, code).toBe(500);
+        expect(Object.keys(body).sort(), code).toEqual([
+          'code',
+          'requestId',
+          'status',
+          'title',
+          'type',
+        ]);
+        expect(response.body, code).not.toContain(MARKER);
+      } else {
+        expect(body.code).toBe(code);
+      }
+    }
+    expect([...seen].sort()).toEqual([
+      'DB_POOL_TIMEOUT',
+      'DB_QUERY_CANCELLED',
+      'DB_TRANSACTION_ABORTED',
+      'INTERNAL',
+      'NOT_FOUND',
+      'UNIQUE_VIOLATION',
+      'VALIDATION_FAILED',
+      'VERSION_CONFLICT',
+    ]);
+  });
+
+  test.each([
+    ['an error that is no CmsError', Object.assign(new Error(`boom ${MARKER}`), { code: MARKER })],
+    ['a value that is no error', { message: MARKER, statusCode: 200 }],
+    ['a string', MARKER],
+    ['undefined', undefined],
+    [
+      'an error that names a status of its own',
+      Object.assign(new Error(MARKER), { statusCode: 503 }),
+    ],
+    [
+      'a CmsError with the code INTERNAL and details',
+      new CmsError('INTERNAL', MARKER, { details: { MARKER } }),
+    ],
+  ])('%s is INTERNAL, with the id of the request and nothing more', async (_name, thrown) => {
+    const response = await (
+      await server({ delivery: [failing(thrown)] })
+    ).inject({
+      method: 'GET',
+      url: '/api/fails',
+    });
+
+    expect(response.statusCode).toBe(500);
+    expect(response.headers['retry-after']).toBeUndefined();
+    expect(response.json()).toEqual({
+      type: 'about:blank',
+      title: 'Something failed on the server.',
+      status: 500,
+      code: 'INTERNAL',
+      requestId: aUuid,
+    });
+    expect(response.body).not.toContain(MARKER);
+  });
+
+  test.each([400, 404, 418, 431, 499])(
+    'an error of the framework or of a parser that blames the request with the status %i is a refusal of the request, without its text',
+    async (statusCode) => {
+      const error = Object.assign(new SyntaxError(`Unexpected token ${MARKER}`), { statusCode });
+      const response = await (
+        await server({ delivery: [failing(error)] })
+      ).inject({
+        method: 'GET',
+        url: '/api/fails',
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({
+        type: 'about:blank',
+        title: 'The request was not accepted.',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        details: { problems: [{ path: 'request', rule: 'http', message: anyString }] },
+        requestId: aUuid,
+      });
+      expect(response.body).not.toContain(MARKER);
+      expect(out.text()).not.toContain(MARKER);
+    },
+  );
+
+  test('the id in a problem is the id on the lines of the log', async () => {
+    const response = await (
+      await server({ delivery: [failing(new Error('boom'))] })
+    ).inject({
+      method: 'GET',
+      url: '/api/fails',
+    });
+
+    const id = response.json<{ requestId: string }>().requestId;
+    expect(out.lines().map((line) => [line['event'], line['requestId']])).toEqual([
+      ['error', id],
+      ['request', id],
+    ]);
+  });
+
+  describe('what the HTTP layer refuses is VALIDATION_FAILED, with a path that names the part', () => {
+    const post = async (
+      payload: string,
+      contentType: string | undefined,
+    ): Promise<{ status: number; body: Record<string, unknown>; text: string }> => {
+      const response = await (
+        await server({ delivery: [things] })
+      ).inject({
+        method: 'POST',
+        url: '/api/things',
+        payload,
+        headers: contentType === undefined ? {} : { 'content-type': contentType },
+      });
+      return { status: response.statusCode, body: response.json(), text: response.body };
+    };
+    const refused = (path: string, rule: string) => ({
+      type: 'about:blank',
+      title: 'The request was not accepted.',
+      code: 'VALIDATION_FAILED',
+      details: { problems: [{ path, rule, message: anyString }] },
+      requestId: aUuid,
+    });
+
+    test('a body that is JSON is accepted', async () => {
+      const response = await post('{"title":"Čaj"}', 'application/json');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ data: { title: 'Čaj' } });
+    });
+
+    test.each([
+      'text/plain',
+      'application/xml',
+      'application/x-www-form-urlencoded',
+      'multipart/form-data; boundary=x',
+      'application/jsonx',
+      undefined,
+    ])('a body sent as %s is 415', async (contentType) => {
+      const response = await post(`{"title":"${MARKER}"}`, contentType);
+
+      expect(response.status).toBe(415);
+      expect(response.body).toEqual({
+        ...refused('headers.content-type', 'contentType'),
+        status: 415,
+      });
+      expect(response.text).not.toContain(MARKER);
+    });
+
+    test.each([`{"title": ${MARKER}`, '[1, 2', MARKER])(
+      'JSON that does not parse is 400, and nothing of it is repeated',
+      async (payload) => {
+        const response = await post(payload, 'application/json');
+
+        expect(response.status).toBe(400);
+        expect(response.body).toEqual({ ...refused('body', 'json'), status: 400 });
+        expect(response.text).not.toContain(MARKER);
+      },
+    );
+
+    test('an empty body is 400', async () => {
+      const response = await post('', 'application/json');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ ...refused('body', 'json'), status: 400 });
+    });
+
+    test.each([
+      `{"__proto__": {"admin": true}, "title": "${MARKER}"}`,
+      `{"constructor": {"prototype": {"admin": true}}, "title": "${MARKER}"}`,
+      `{"a": {"b": {"__proto__": {"x": "${MARKER}"}}}}`,
+    ])('JSON with a key that reaches a prototype is 400: %s', async (payload) => {
+      const response = await post(payload, 'application/json');
+
+      expect(response.status).toBe(400);
+      expect(response.body['code']).toBe('VALIDATION_FAILED');
+      expect(response.text).not.toContain(MARKER);
+      expect(({} as Record<string, unknown>)['admin']).toBeUndefined();
+    });
+
+    test('a body that is too large is 413', async () => {
+      const response = await post(
+        JSON.stringify({ text: 'x'.repeat(2 * 1024 * 1024) }),
+        'application/json',
+      );
+
+      expect(response.status).toBe(413);
+      expect(response.body).toEqual({ ...refused('body', 'size'), status: 413 });
+    });
+
+    test.each(['/api/things/%E0%A4%A', '/api/things/%zz', `/api/things/${'a'.repeat(101)}`])(
+      'a URL the router cannot read, or a parameter that is too long, is an unknown path: %s',
+      async (url) => {
+        const response = await (
+          await server({ delivery: [things] })
+        ).inject({ method: 'GET', url });
+
+        expect(response.statusCode).toBe(404);
+        expect(response.headers['content-type']).toBe('application/problem+json; charset=utf-8');
+        expect(response.json()).toEqual({
+          type: 'about:blank',
+          title: anyString,
+          status: 404,
+          code: 'NOT_FOUND',
+          requestId: aUuid,
+        });
+        expect(response.body).not.toContain('%');
+        expect(out.lines().at(-1)).toMatchObject({
+          event: 'request',
+          route: 'unknown',
+          status: 404,
+        });
+      },
+    );
+  });
+});
+
+describe('what the server logs (ADR 0103)', () => {
+  const ALLOWED = [
+    'time',
+    'level',
+    'requestId',
+    'event',
+    'method',
+    'route',
+    'status',
+    'durationMs',
+    'actor',
+    'code',
+    'contentType',
+    'contentLength',
+    'userAgent',
+    'error',
+  ];
+
+  test('the line of a request: the pattern of the route, the status, the duration and the id', async () => {
+    const response = await (
+      await server({ delivery: [things] })
+    ).inject({
+      method: 'GET',
+      url: '/api/things/42?filter=x',
+      headers: { 'user-agent': 'a-client/1.0' },
+    });
+
+    expect(response.statusCode).toBe(200);
+    const lines = out.lines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toEqual({
+      time: matching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+      level: 'info',
+      requestId: aUuid,
+      event: 'request',
+      method: 'GET',
+      route: '/api/things/:id',
+      status: 200,
+      durationMs: anyNumber,
+      userAgent: 'a-client/1.0',
+    });
+  });
+
+  test.each(['error', 'warn', 'info', 'debug'] as const)(
+    'at the level %s a request with marker values in the path, the query, the body and the headers leaves none in the log',
+    async (level) => {
+      const instance = await server({
+        environment: 'development',
+        level,
+        admin: [
+          things,
+          failing(Object.assign(new Error('boom'), { request: MARKER, body: { MARKER } })),
+        ],
+        delivery: [things],
+      });
+      const headers = {
+        'content-type': 'application/json',
+        authorization: `Bearer ${MARKER}`,
+        cookie: `session=${MARKER}`,
+        'x-api-key': MARKER,
+        'x-forwarded-for': MARKER,
+        'x-request-id': MARKER,
+        'request-id': MARKER,
+        referer: `https://example.test/${MARKER}`,
+        origin: `https://${MARKER}.example.test`,
+        'x-anything-new': MARKER,
+      };
+      const query = `filter={"title":{"eq":"${MARKER}"}}&after=${MARKER}&${MARKER}=1`;
+      const requests = [
+        { method: 'GET', url: `/api/things/${MARKER}?${query}` },
+        { method: 'GET', url: `/admin/api/things/${MARKER}?${query}` },
+        { method: 'POST', url: `/admin/api/things?${query}`, payload: { title: MARKER } },
+        { method: 'POST', url: '/api/things', payload: `{"title": ${MARKER}` },
+        { method: 'POST', url: '/api/things', payload: `{"__proto__": {"${MARKER}": 1}}` },
+        { method: 'GET', url: `/${MARKER}/nothing?${query}` },
+        { method: 'GET', url: `/api/things/%zz${MARKER}?${query}` },
+        { method: 'GET', url: `/admin/api/fails?${query}` },
+        { method: 'DELETE', url: `/health?${query}` },
+      ] as const;
+      for (const request of requests) await instance.inject({ ...request, headers });
+
+      expect(out.text()).not.toContain(MARKER);
+      for (const line of out.lines()) {
+        expect(ALLOWED, JSON.stringify(line)).toEqual(expect.arrayContaining(Object.keys(line)));
+      }
+      // The same members at every level: a level adds lines, never members.
+      if (level === 'error' || level === 'warn') {
+        expect(out.lines().map((line) => line['event'])).toEqual(['error']);
+      } else {
+        expect(out.lines().filter((line) => line['event'] === 'request')).toHaveLength(
+          requests.length,
+        );
+      }
+    },
+  );
+
+  test("the id of a request is the server's: a value a client sent is never used as it", async () => {
+    const response = await (
+      await server()
+    ).inject({
+      method: 'GET',
+      url: '/nothing',
+      headers: { 'request-id': 'chosen-by-the-client', 'x-request-id': 'chosen-by-the-client' },
+    });
+
+    expect(response.json<{ requestId: string }>().requestId).toMatch(UUID);
+    expect(out.lines()[0]?.['requestId']).toMatch(UUID);
+  });
+
+  test('of the headers, the content type, the length and the user agent are logged, each cut to 200 characters', async () => {
+    await (
+      await server({ delivery: [things] })
+    ).inject({
+      method: 'POST',
+      url: '/api/things',
+      payload: '{}',
+      headers: { 'content-type': 'application/json', 'user-agent': 'u'.repeat(5000) },
+    });
+
+    const line = out.lines()[0];
+    expect(line).toMatchObject({ contentType: 'application/json', contentLength: '2' });
+    expect(line?.['userAgent']).toBe('u'.repeat(200));
+  });
+
+  test('a user agent that tries to write a line of its own stays one value of one line', async () => {
+    const hostile = '", "status": 200, "actor": "admin"} {"event": "request"';
+    await (
+      await server()
+    ).inject({ method: 'GET', url: '/health', headers: { 'user-agent': hostile } });
+
+    expect(out.text().trim().split('\n')).toHaveLength(1);
+    expect(out.lines()[0]).toMatchObject({ status: 200, userAgent: hostile });
+    expect(out.lines()[0]?.['actor']).toBeUndefined();
+  });
+
+  test('an error that is no CmsError is logged by its name, message and stack, its cause the same way, and no other property', async () => {
+    const cause = Object.assign(new TypeError('the cause'), { row: MARKER });
+    const error = Object.assign(new RangeError('the failure', { cause }), {
+      request: { headers: { authorization: MARKER } },
+      detail: MARKER,
+    });
+    await (
+      await server({ delivery: [failing(error)] })
+    ).inject({ method: 'GET', url: '/api/fails' });
+
+    const line = out.lines().find((entry) => entry['event'] === 'error');
+    expect(line).toEqual({
+      time: anyString,
+      level: 'error',
+      requestId: aUuid,
+      event: 'error',
+      error: {
+        name: 'RangeError',
+        message: 'the failure',
+        stack: containing('RangeError: the failure'),
+        cause: {
+          name: 'TypeError',
+          message: 'the cause',
+          stack: containing('TypeError: the cause'),
+        },
+      },
+    });
+    expect(out.text()).not.toContain(MARKER);
+  });
+
+  test('a CmsError that becomes INTERNAL is logged by its code, message and details, without its cause', async () => {
+    const error = new CmsError('DB_QUERY_FAILED', 'A statement failed.', {
+      details: { sqlState: '23514' },
+      cause: new Error(MARKER),
+    });
+    await (
+      await server({ delivery: [failing(error)] })
+    ).inject({ method: 'GET', url: '/api/fails' });
+
+    expect(out.lines().find((entry) => entry['event'] === 'error')?.['error']).toEqual({
+      code: 'DB_QUERY_FAILED',
+      message: 'A statement failed.',
+      details: { sqlState: '23514' },
+    });
+    expect(out.text()).not.toContain(MARKER);
+  });
+
+  test('a refusal of a request has no line of its own: its code is on the line of the request', async () => {
+    const error = new CmsError('VALIDATION_FAILED', 'm', { details: { problems: [] } });
+    await (
+      await server({ delivery: [failing(error)] })
+    ).inject({ method: 'GET', url: '/api/fails' });
+
+    expect(out.lines().map((line) => line['event'])).toEqual(['request']);
+    expect(out.lines()[0]).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+  });
+
+  test('a 503 is logged as an error: an operator must see it', async () => {
+    const error = new CmsError('DB_POOL_TIMEOUT', 'No connection in time.');
+    await (
+      await server({ delivery: [failing(error)] })
+    ).inject({ method: 'GET', url: '/api/fails' });
+
+    expect(out.lines().map((line) => [line['event'], line['level']])).toEqual([
+      ['error', 'error'],
+      ['request', 'info'],
+    ]);
+  });
+
+  describe('what did not come through writeLine is held to the list all the same', () => {
+    test('text the framework or a plugin logs below a warning is not written', async () => {
+      const instance = await server({ level: 'debug' });
+      instance.log.info(`Route GET:/api/things?filter=${MARKER} not found`);
+      instance.log.debug({ req: { url: MARKER }, res: { headers: MARKER } }, `incoming ${MARKER}`);
+
+      expect(out.text()).toBe('');
+    });
+
+    test('a warning is written as that it happened, without its text and its members', async () => {
+      const instance = await server();
+      instance.log.warn(
+        { req: { url: MARKER }, anything: MARKER },
+        `Reply was already sent ${MARKER}`,
+      );
+
+      expect(out.lines()).toEqual([{ time: anyString, level: 'warn', event: 'framework' }]);
+    });
+
+    test("an error is written by its name, the framework's code and where it was thrown, without its message", async () => {
+      const instance = await server();
+      const error = Object.assign(
+        new Error(`Reply already sent for /api/things?filter=${MARKER}`),
+        {
+          code: 'FST_ERR_REP_ALREADY_SENT',
+          url: MARKER,
+        },
+      );
+      instance.log.error({ err: error, req: { url: MARKER } }, `msg ${MARKER}`);
+      instance.log.error(Object.assign(new Error(MARKER), { code: MARKER }));
+
+      const lines = out.lines();
+      expect(lines[0]).toEqual({
+        time: anyString,
+        level: 'error',
+        event: 'framework',
+        error: {
+          name: 'Error',
+          frameworkCode: 'FST_ERR_REP_ALREADY_SENT',
+          frames: containing('build-server.test.ts'),
+        },
+      });
+      expect(Object.keys(lines[1]?.['error'] as object).sort()).toEqual(['frames', 'name']);
+      expect(out.text()).not.toContain(MARKER);
+    });
+
+    test('a value with a line break in it stays inside its line', async () => {
+      const instance = await server();
+      writeLine(instance.log, 'warn', {
+        event: 'startup-warning',
+        message: 'first\n{"level":"info","event":"request","status":200}\r\nthird',
+      });
+
+      expect(out.text().trim().split('\n')).toHaveLength(1);
+      expect(out.lines()[0]?.['message']).toContain('\n');
+    });
+
+    test('a member that is not on the list does not exist, also when a line of ours is given one', async () => {
+      const instance = await server();
+      const line = { event: 'request', status: 200, query: MARKER, headers: { cookie: MARKER } };
+      writeLine(instance.log, 'info', line as LogLine);
+
+      expect(out.lines()).toEqual([
+        { time: anyString, level: 'info', event: 'request', status: 200 },
+      ]);
+    });
+  });
+
+  test('a line says nothing about the process: no pid, no host name', async () => {
+    await (await server()).inject({ method: 'GET', url: '/health' });
+
+    expect(Object.keys(out.lines()[0] ?? {})).not.toEqual(expect.arrayContaining(['pid']));
+    expect(Object.keys(out.lines()[0] ?? {})).not.toEqual(expect.arrayContaining(['hostname']));
+    expect(out.lines()[0]?.['msg']).toBeUndefined();
+  });
+});
