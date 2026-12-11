@@ -13,13 +13,13 @@ import { runMigrations } from '../migrations/run-migrations.ts';
 import { buildStorageModel, EMPTY_STORAGE_MODEL } from '../migrations/storage-model.ts';
 import { migrationBetween } from '../migrations/testing/migration-chain.ts';
 import { parseConnectionString } from '../parse-connection-string.ts';
+import { publishDocument } from '../publishing/publish-document.ts';
 import {
   type PublishedContext,
   publishedContext,
   type WorkingContext,
   workingContext,
 } from '../request-context.ts';
-import { copyToPublished } from '../testing/fill-published.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { createDocument } from '../writes/create-document.ts';
 import { updateDocument } from '../writes/update-document.ts';
@@ -29,7 +29,7 @@ import { content } from './testing/reading-fixtures.ts';
 // Reading on a real database (plan repository, ADR 0073 to 0077). The
 // working state is read as a user of the admin role and the published state
 // as a user of the delivery role, which is what the server does. The
-// superuser fills "published", until publishing exists, and looks at tables.
+// documents of "published" got there by a publish; the superuser only looks at tables.
 
 const NAME = 'skelatest_reads';
 
@@ -53,6 +53,13 @@ async function refusal(action: Promise<unknown>): Promise<CmsError> {
     throw error;
   }
   throw new Error('Expected a refusal.');
+}
+
+/** Publishes a document of the tests in the version it has now. */
+async function publishAsItIs(key: string): Promise<void> {
+  const id = ids[key] ?? '';
+  const { _version: version } = await readDocument(working(), content, id);
+  await publishDocument(working(), content, { id, version });
 }
 
 /** The documents of the tests, by a short name. */
@@ -153,11 +160,9 @@ beforeAll(async () => {
       await updateDocument(working('en'), content, { id: created.id, version: 1 }, seed.en);
     }
   }
-  await copyToPublished(
-    installation,
-    content,
-    SEEDS.filter((seed) => seed.isPublished).map((seed) => ids[seed.key] ?? ''),
-  );
+  for (const seed of SEEDS.filter((candidate) => candidate.isPublished)) {
+    await publishAsItIs(seed.key);
+  }
 });
 
 afterAll(async () => {
@@ -177,11 +182,10 @@ describe('the two perspectives', () => {
       _version: 2,
       _createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) as unknown,
       _updatedAt: expect.stringMatching(/Z$/) as unknown,
-      // The helper that fills "published" here does not record it on the
-      // working row, as a publish does. The status after a real publish
-      // is shown in the tests of publishing.
-      _status: 'draft',
-      _publishedAt: null,
+      _status: 'published',
+      _publishedAt: expect.stringMatching(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+      ) as unknown,
       title: 'Čaj od šipka',
       slug: 'caj',
       content: '100% prirodno',
@@ -674,9 +678,11 @@ describe('dates and times', () => {
 });
 
 describe('fallback', () => {
-  // English: "Čaj od šipka" is translated, "Ćevapi" has an empty title
-  // (a translator saved nothing), "Džem" has a title and no slug, and the
-  // rest have no English at all.
+  // English: "Čaj od šipka" is translated, "Ćevapi" has an empty title and
+  // a slug, "Džem" has a title and no slug, and the rest have no English at
+  // all. The empty title has a slug next to it on purpose: a locale that
+  // holds no value at all is not published (ADR 0083), so an empty string
+  // reaches "published" only in a row that holds something else.
   beforeAll(async () => {
     const versionOf = async (key: string) =>
       (await readDocument(working(), content, ids[key]))._version;
@@ -684,7 +690,7 @@ describe('fallback', () => {
       working('en'),
       content,
       { id: ids['cevapi'] ?? '', version: await versionOf('cevapi') },
-      { title: '', slug: null },
+      { title: '', slug: 'kebabs' },
     );
     await updateDocument(
       working('en'),
@@ -692,7 +698,8 @@ describe('fallback', () => {
       { id: ids['dzem'] ?? '', version: await versionOf('dzem') },
       { title: 'Jam', slug: null },
     );
-    await copyToPublished(installation, content, [ids['cevapi'] ?? '', ids['dzem'] ?? '']);
+    await publishAsItIs('cevapi');
+    await publishAsItIs('dzem');
   });
 
   const english = (
@@ -714,7 +721,7 @@ describe('fallback', () => {
   test('without it a read returns what its locale holds, the empty string included', async () => {
     expect(await byKey({})).toEqual({
       caj: ['Rosehip tea', 'tea'],
-      cevapi: ['', null],
+      cevapi: ['', 'kebabs'],
       dzem: ['Jam', null],
       djumbir: [null, null],
       cimet: [null, null],
@@ -727,7 +734,7 @@ describe('fallback', () => {
     expect(await byKey({ fallback: true })).toEqual({
       caj: ['Rosehip tea', 'tea'],
       // The empty title of the translator is no value: the rule of "required".
-      cevapi: ['Ćevapi', 'cevapi'],
+      cevapi: ['Ćevapi', 'kebabs'],
       // The title is English, the slug is not there and falls back.
       dzem: ['Jam', 'dzem'],
       djumbir: ['Đumbir', 'djumbir'],
@@ -740,7 +747,7 @@ describe('fallback', () => {
 
   test('the working perspective behaves alike, and still has the draft', async () => {
     const found = await byKey({ fallback: true }, working('en'));
-    expect(found).toMatchObject({ cevapi: ['Ćevapi', 'cevapi'], dzem: ['Jam', 'dzem'] });
+    expect(found).toMatchObject({ cevapi: ['Ćevapi', 'kebabs'], dzem: ['Jam', 'dzem'] });
     expect(found['draft']).toEqual(['Tajni nacrt', 'nacrt']);
     expect((await byKey({ fallback: true }))['draft']).toBeUndefined();
   });
@@ -840,13 +847,13 @@ describe('fallback', () => {
   test('one document is read with it too', async () => {
     expect(await readDocument(published('en'), content, ids['cevapi'])).toMatchObject({
       title: '',
-      slug: null,
+      slug: 'kebabs',
     });
     expect(
       await readDocument(published('en'), content, ids['cevapi'], { fallback: true }),
     ).toMatchObject({
       title: 'Ćevapi',
-      slug: 'cevapi',
+      slug: 'kebabs',
       content: '100 posto',
     });
     expect(
