@@ -188,8 +188,17 @@ export const ERROR_CODES = {
 
   /** A query of the data layer failed in the database or on the way to it. The details hold the SQLSTATE and the names of the constraint, the table and the column; never the driver's message or detail, which quote data. */
   DB_QUERY_FAILED: 'DB_QUERY_FAILED',
-  /** The database ended a transaction of the data layer to resolve a conflict with another one: a deadlock (SQLSTATE 40P01) or a serialization failure (40001). Nothing was written, and the same operation may be sent again. The details hold the SQLSTATE. */
+  /** The database ended a transaction of the data layer for a reason that sending it again may not meet: a deadlock (SQLSTATE 40P01), a serialization failure (40001), a lock that was not granted in time (55P03), or a transaction that stood idle too long (25P03). Nothing was written, and the same operation may be sent again. The details hold the SQLSTATE. */
   DB_TRANSACTION_ABORTED: 'DB_TRANSACTION_ABORTED',
+  /** The database cancelled a statement of the data layer that ran longer than the server allows (SQLSTATE 57014). Nothing was written. Sending the same request again will most likely take as long. */
+  DB_QUERY_CANCELLED: 'DB_QUERY_CANCELLED',
+  /** No connection of a pool could be had in time: every one is in use, or the database does not answer. The request did nothing. */
+  DB_POOL_TIMEOUT: 'DB_POOL_TIMEOUT',
+
+  // --- The server: its startup ---
+
+  /** A variable of the environment that the server reads has a value it does not accept. The server does not guess: it stops. */
+  SERVER_INVALID_ENVIRONMENT: 'SERVER_INVALID_ENVIRONMENT',
 
   // --- Outcomes of an API call ---
   //

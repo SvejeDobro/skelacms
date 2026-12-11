@@ -6,12 +6,19 @@ const SYSTEM_CODE = /^E[A-Z0-9_]{1,40}$/;
 /** The longest name PostgreSQL keeps, in bytes. */
 const MAX_NAME_BYTES = 63;
 /**
- * The classes in which the database ended a transaction because of another
- * one, and not because of what this one asked: a deadlock and a
- * serialization failure. The whole transaction is rolled back, and running
- * it again may pass.
+ * The ways in which the database ends a transaction for a reason that is
+ * not in what the transaction asked, each with what it tells the reader
+ * (plan repository, ADR 0096). The whole transaction is rolled back, and
+ * running it again may pass.
  */
-const ABORTED_FOR_ANOTHER = new Set(['40P01', '40001']);
+const ABORTED: ReadonlyMap<string, string> = new Map([
+  ['40P01', 'The database ended the transaction to resolve a conflict with another one'],
+  ['40001', 'The database ended the transaction to resolve a conflict with another one'],
+  ['55P03', 'A lock was not granted in time: another operation holds what this one needs'],
+  ['25P03', 'The database ended the session because its transaction stood idle too long'],
+]);
+/** A statement that ran longer than the pool allows, and was cancelled. */
+const CANCELLED = '57014';
 
 /**
  * The error of a query that failed, without anything the database said
@@ -28,9 +35,10 @@ const ABORTED_FOR_ANOTHER = new Set(['40P01', '40001']);
  * The same principle as `withoutSecrets`, for data instead of passwords.
  * An error that is a `CmsError` already is returned as it is.
  *
- * A deadlock and a serialization failure get a code of their own,
- * `DB_TRANSACTION_ABORTED`, so that a caller can tell "send it again" from
- * "this will fail again".
+ * Three ways of giving up have codes of their own (ADR 0096), so that a
+ * caller can tell them apart: `DB_TRANSACTION_ABORTED` means "nothing was
+ * changed, send it again", `DB_QUERY_CANCELLED` means "this was too slow,
+ * and will be again", and everything else is `DB_QUERY_FAILED`.
  */
 export function queryFailed(error: unknown): CmsError {
   if (error instanceof CmsError) return error;
@@ -45,10 +53,18 @@ export function queryFailed(error: unknown): CmsError {
   const table = name(source['table']);
   const column = name(source['column']);
 
-  if (sqlState !== undefined && ABORTED_FOR_ANOTHER.has(sqlState)) {
+  const aborted = sqlState === undefined ? undefined : ABORTED.get(sqlState);
+  if (sqlState !== undefined && aborted !== undefined) {
     return new CmsError(
       ERROR_CODES.DB_TRANSACTION_ABORTED,
-      `The database ended the transaction to resolve a conflict with another one (SQLSTATE ${sqlState}). Nothing was written; the operation may be sent again.`,
+      `${aborted} (SQLSTATE ${sqlState}). Nothing was written; the operation may be sent again.`,
+      { details: { sqlState } },
+    );
+  }
+  if (sqlState === CANCELLED) {
+    return new CmsError(
+      ERROR_CODES.DB_QUERY_CANCELLED,
+      `The database cancelled a statement that ran longer than the server allows (SQLSTATE ${sqlState}). Nothing was written. The same request would most likely take as long again.`,
       { details: { sqlState } },
     );
   }

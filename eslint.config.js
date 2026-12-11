@@ -116,6 +116,24 @@ const DATABASE_URL = [
 ];
 
 /**
+ * The environment is read once, at the start of a command, and passed on
+ * as a value (ADR 0094): `readEnvironment` and the commands receive the
+ * variables, they do not reach for them. So `process.env` appears in the
+ * entry file of a command and in the test helpers, and nowhere else, and
+ * no code can decide by a variable nobody listed. Syntax, not meaning: it
+ * catches `process.env`, its destructuring and the import from
+ * node:process, not `process` passed around under another name.
+ */
+const PROCESS_ENV = [
+  {
+    selector:
+      "MemberExpression[object.name='process'][property.name='env'], MemberExpression[object.name='process'][property.value='env'], VariableDeclarator[init.name='process'] > ObjectPattern > Property[key.name='env'], ImportDeclaration[source.value=/^(node:)?process$/]",
+    message:
+      'The environment is read in the entry file of a command and passed on as a value (ADR 0094). Take the variables as an argument, as readEnvironment and runCli do.',
+  },
+];
+
+/**
  * Every value in a query is a parameter (ADR 0066). Kysely has ways around
  * that; they are allowed in the files listed for this rule below, and the
  * list is empty.
@@ -237,6 +255,7 @@ export default defineConfig(
       SQL_NAMES,
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
+      PROCESS_ENV,
     ),
   },
   {
@@ -253,16 +272,32 @@ export default defineConfig(
       SQL_NAMES,
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
+      PROCESS_ENV,
     ),
   },
   {
     // A test may write SQL that mentions search_path, to show what is refused.
     files: TESTS,
-    rules: restricted(HASH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL, SQL_NAMES),
+    rules: restricted(
+      HASH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+      SQL_NAMES,
+      PROCESS_ENV,
+    ),
   },
   {
     files: SOURCE.map((pattern) => `${pattern}/*.test.ts`),
-    rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL, SQL_NAMES),
+    rules: restricted(
+      BARREL,
+      HASH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+      SQL_NAMES,
+      PROCESS_ENV,
+    ),
   },
   {
     // The data layer: the one place that may put a name into a query
@@ -278,6 +313,7 @@ export default defineConfig(
       UNPARAMETERIZED_SQL,
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
+      PROCESS_ENV,
     ),
   },
   {
@@ -294,6 +330,7 @@ export default defineConfig(
       DATABASE_URL,
       UNPARAMETERIZED_SQL,
       CONNECTION_CAST,
+      PROCESS_ENV,
     ),
   },
   {
@@ -309,11 +346,19 @@ export default defineConfig(
       DATABASE_URL,
       UNPARAMETERIZED_SQL,
       PUBLISHED_SCHEMA,
+      PROCESS_ENV,
     ),
   },
   {
     files: ['packages/core/src/data/**/*.test.ts'],
-    rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL),
+    rules: restricted(
+      BARREL,
+      HASH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+      PROCESS_ENV,
+    ),
   },
   {
     // The one exemption from the search_path rule (ADR 0026). This file enforces
@@ -328,6 +373,7 @@ export default defineConfig(
       UNPARAMETERIZED_SQL,
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
+      PROCESS_ENV,
     ),
   },
   {
@@ -341,6 +387,7 @@ export default defineConfig(
       UNPARAMETERIZED_SQL,
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
+      PROCESS_ENV,
     ),
   },
   {
@@ -351,6 +398,22 @@ export default defineConfig(
       HASH,
       SEARCH_PATH,
       UNPARAMETERIZED_SQL,
+      CONNECTION_CAST,
+      PUBLISHED_SCHEMA,
+    ),
+  },
+  {
+    // The entry file of the CLI: the one place of a command that reads the
+    // environment, to pass it on (ADR 0094). Every other rule applies.
+    files: ['packages/cli/src/bin.ts'],
+    rules: restricted(
+      BARREL,
+      HASH,
+      SEARCH_PATH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+      SQL_NAMES,
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
     ),

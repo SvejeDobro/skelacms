@@ -19,6 +19,16 @@ export { runMigrations } from './data/migrations/run-migrations.ts';
 export type { MigrateInput, MigrateResult } from './data/migrations/run-migrations.ts';
 export type { LoginUserSql } from './data/login-user-sql.ts';
 export type { InstallationRoles } from './data/role-names.ts';
+export {
+  ENV_VARIABLE,
+  MIGRATE_ON_START_VARIABLE,
+  readEnvironment,
+} from './startup/read-environment.ts';
+export type {
+  EnvironmentName,
+  EnvironmentProblem,
+  ServerEnvironment,
+} from './startup/read-environment.ts';
 export { CmsError } from './errors/cms-error.ts';
 export type { CmsErrorOptions } from './errors/cms-error.ts';
 export { ERROR_CODES } from './errors/error-codes.ts';
@@ -56,8 +66,19 @@ export { LOCKFILE_NAME, readLockedIds } from './schema/lockfile/schema-lockfile.
 export type { LockedIds } from './schema/lockfile/schema-lockfile.ts';
 export { updateSchemaLock } from './schema/lockfile/update-schema-lock.ts';
 export type { SchemaLockInput, SchemaLockResult } from './schema/lockfile/update-schema-lock.ts';
-export { openAdminDatabase, openDeliveryDatabase } from './data/database.ts';
-export type { AdminHandle, Database, DatabaseHandle, DeliveryHandle } from './data/database.ts';
+export {
+  ADMIN_LIMITS,
+  DELIVERY_LIMITS,
+  openAdminDatabase,
+  openDeliveryDatabase,
+} from './data/database.ts';
+export type {
+  AdminHandle,
+  Database,
+  DatabaseHandle,
+  DatabaseOptions,
+  DeliveryHandle,
+} from './data/database.ts';
 export { DEVELOPMENT_USER } from './data/request-context.ts';
 export type {
   Actor,

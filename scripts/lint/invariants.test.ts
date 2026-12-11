@@ -195,9 +195,13 @@ describe('search_path', () => {
   test('the file that refuses it in migrations may name it, and is held to every other rule', async () => {
     const refuser = 'packages/core/src/data/migrations/sql-statements.ts';
     expect(await problems(text, refuser)).toEqual([]);
-    expect(await problems("export const a = process.env['DATABASE_URL'];\n", refuser)).toHaveLength(
-      1,
-    );
+    // Whatever object it is read from: the rule is about the name.
+    expect(
+      await problems(
+        "export const a = (env: NodeJS.ProcessEnv) => env['DATABASE_URL'];\n",
+        refuser,
+      ),
+    ).toHaveLength(1);
     expect(await problems(text, 'packages/core/src/data/migrations/migration-sql.ts')).toHaveLength(
       2,
     );
@@ -226,7 +230,7 @@ describe('opening a database connection', () => {
 
 describe('DATABASE_URL', () => {
   const text =
-    "export const a = process.env['DATABASE_URL'];\nexport const b = process.env.DATABASE_URL;\nexport const { DATABASE_URL } = process.env;\n";
+    "declare const env: NodeJS.ProcessEnv;\nexport const a = env['DATABASE_URL'];\nexport const b = env.DATABASE_URL;\nexport const { DATABASE_URL } = env;\n";
 
   test('is not read in product code, in tests or in scripts', async () => {
     expect(await problems(text, PRODUCT)).toHaveLength(3);
@@ -244,6 +248,49 @@ describe('DATABASE_URL', () => {
       await problems(
         "export const env = { DATABASE_URL: 'postgres://dev@localhost/dev' };\n",
         TEST,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('the environment (ADR 0094)', () => {
+  const BIN = 'packages/cli/src/bin.ts';
+  const forms = [
+    'export const a = process.env;\n',
+    "export const a = process.env['SKELACMS_ENV'];\n",
+    "export const a = process['env'];\n",
+    'export const { env } = process;\n',
+    "import { env } from 'node:process';\nexport const a = env;\n",
+    "import process2 from 'process';\nexport const a = process2;\n",
+  ];
+
+  test.each(forms)('%j is refused in product code, in tests and in scripts', async (text) => {
+    for (const path of [PRODUCT, OUTSIDE, TEST, OUTSIDE_TEST, SCRIPT, API_PACKAGE, CONNECTION]) {
+      const found = await problems(text, path);
+      expect(found, path).toHaveLength(1);
+      expect(found[0]).toContain('The environment is read in the entry file of a command');
+    }
+  });
+
+  test.each(forms)(
+    '%j is allowed in the entry file of the CLI and in the test helpers',
+    async (text) => {
+      expect(await problems(text, BIN)).toEqual([]);
+      expect(await problems(text, HELPER)).toEqual([]);
+    },
+  );
+
+  test('the entry file of the CLI keeps every other rule', async () => {
+    expect(await problems("export const a = process.env['DATABASE_URL'];\n", BIN)).toEqual([
+      expect.stringContaining('DATABASE_URL is the development superuser'),
+    ]);
+  });
+
+  test('other uses of process, and variables passed as an argument, are not the environment', async () => {
+    expect(
+      await problems(
+        "export const a = process.pid;\nexport const b = process.cwd();\nexport const c = (io: { env: Record<string, string> }) => io.env['X'];\n",
+        PRODUCT,
       ),
     ).toEqual([]);
   });
