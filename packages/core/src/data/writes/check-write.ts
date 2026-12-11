@@ -255,6 +255,19 @@ interface Found {
   readonly message: string;
 }
 
+/**
+ * Checks a value that is already stored against the rules of its field as
+ * they are now: the same rules, in the same order, as for a value that is
+ * being written. Publishing uses it (plan repository, ADR 0086).
+ */
+export function checkStored(
+  name: string,
+  field: FieldDefinition,
+  value: string,
+): Found | undefined {
+  return checkValue(name, fieldRules(field), value);
+}
+
 function checkValue(name: string, rules: FieldRules, value: string): Found | undefined {
   // The size comes first: nothing below may look at a text of any size.
   // A UTF-16 code unit is at least one byte in UTF-8, so a longer string

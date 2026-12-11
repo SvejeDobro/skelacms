@@ -1,0 +1,94 @@
+import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import { columnName } from '../migrations/database-names.ts';
+import { checkStored, type WriteProblem } from '../writes/check-write.ts';
+
+/** The values of one row, by column, as text or nothing. */
+export type StoredRow = Readonly<Record<string, string | null>>;
+
+export interface PublishToCheck {
+  readonly collection: CollectionDefinition;
+  /** The locales of the project. A row in any other locale is not published. */
+  readonly locales: readonly string[];
+  readonly defaultLocale: string;
+  /** The main row of the document in the working state. */
+  readonly main: StoredRow;
+  /** Its rows in the locale table, by locale. */
+  readonly localized: ReadonlyMap<string, StoredRow>;
+}
+
+export interface CheckedPublish {
+  /**
+   * The locales that are being published, in the order of the project: the
+   * default one, and every other that holds a value (ADR 0083).
+   */
+  readonly locales: readonly string[];
+  /** Everything that blocks the publish: every locale and every field, not the first. */
+  readonly problems: readonly WriteProblem[];
+}
+
+/** No value and the empty string are both empty: the one meaning `required` and fallback use. */
+const isEmpty = (value: string | null | undefined): value is null | undefined | '' =>
+  value === null || value === undefined || value === '';
+
+/**
+ * Decides which locales a publish publishes and whether the document may be
+ * published as it is stored (plan repository, ADR 0083, 0086).
+ *
+ * - A locale is being published when a localized field that `published`
+ *   has a column for holds a value in it. The default locale always is.
+ * - In what is being published every field with `required` holds a
+ *   value, and every value passes the rules of its field as they are now.
+ *   The value was checked when it was written, with the definition of that
+ *   day; the constraints of `published` are today's.
+ *
+ * A message never repeats a value.
+ */
+export function checkPublish(publish: PublishToCheck): CheckedPublish {
+  const { collection, defaultLocale } = publish;
+  const fields = Object.entries(collection.fields);
+  const localizedFields = fields.filter(([, field]) => field.localized === true);
+
+  const locales = publish.locales.filter((locale) => {
+    if (locale === defaultLocale) return true;
+    const row = publish.localized.get(locale);
+    if (row === undefined) return false;
+    // A private field has no column in "published": its value alone publishes nothing.
+    return localizedFields.some(
+      ([name, field]) => field.private !== true && !isEmpty(row[columnName(name)]),
+    );
+  });
+
+  const problems: WriteProblem[] = [];
+  const check = (name: string, value: string | null | undefined, locale?: string): void => {
+    const field = collection.fields[name];
+    if (field === undefined) return;
+    const where = locale === undefined ? {} : { locale };
+    if (isEmpty(value)) {
+      // On publish `true` and `'always'` ask the same.
+      if (field.required === true || field.required === 'always') {
+        problems.push({
+          field: name,
+          ...where,
+          rule: 'required',
+          message:
+            locale === undefined
+              ? `"${name}" is required to publish.`
+              : `"${name}" is required to publish, in "${locale}".`,
+        });
+      }
+      return;
+    }
+    const found = checkStored(name, field, value);
+    if (found !== undefined) problems.push({ field: name, ...where, ...found });
+  };
+
+  for (const [name, field] of fields) {
+    if (field.localized === true) continue;
+    check(name, publish.main[columnName(name)]);
+  }
+  for (const locale of locales) {
+    const row = publish.localized.get(locale) ?? {};
+    for (const [name] of localizedFields) check(name, row[columnName(name)], locale);
+  }
+  return { locales, problems };
+}

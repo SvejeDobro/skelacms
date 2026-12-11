@@ -166,6 +166,22 @@ const CONNECTION_CAST = [
   },
 ];
 
+/**
+ * The admin connection touches the schema "published" in one directory
+ * only, the publishing module (ADR 0073, 0086). Everywhere else a schema is
+ * chosen as `WORKING`, or by `schemaOf` from the perspective of a context,
+ * whose handle is then the delivery one. Syntax, not meaning: it catches a
+ * schema written by hand, not one smuggled through a variable.
+ */
+const PUBLISHED_SCHEMA = [
+  {
+    selector:
+      "CallExpression[callee.property.name='withSchema']:not([arguments.0.type='Identifier'][arguments.0.name='WORKING']):not([arguments.0.type='CallExpression'][arguments.0.callee.name='schemaOf'])",
+    message:
+      'A schema is chosen as WORKING or by schemaOf(perspective). Only the publishing module (packages/core/src/data/publishing) names the schema "published" on the admin connection (ADR 0073, 0086).',
+  },
+];
+
 /** @param {{ selector: string, message: string }[][]} parts */
 const restricted = (...parts) => ({ 'no-restricted-syntax': ['error', ...parts.flat()] });
 
@@ -220,6 +236,7 @@ export default defineConfig(
       UNPARAMETERIZED_SQL,
       SQL_NAMES,
       CONNECTION_CAST,
+      PUBLISHED_SCHEMA,
     ),
   },
   {
@@ -235,6 +252,7 @@ export default defineConfig(
       UNPARAMETERIZED_SQL,
       SQL_NAMES,
       CONNECTION_CAST,
+      PUBLISHED_SCHEMA,
     ),
   },
   {
@@ -259,6 +277,23 @@ export default defineConfig(
       DATABASE_URL,
       UNPARAMETERIZED_SQL,
       CONNECTION_CAST,
+      PUBLISHED_SCHEMA,
+    ),
+  },
+  {
+    // The one directory in which the admin connection names the schema
+    // "published" (ADR 0073, 0086): a publish writes the snapshot there. It
+    // selects nothing from it, which publish-statements.test.ts shows. Every
+    // other rule applies. Do not add a second directory.
+    files: ['packages/core/src/data/publishing/**'],
+    rules: restricted(
+      BARREL,
+      HASH,
+      SEARCH_PATH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+      CONNECTION_CAST,
     ),
   },
   {
@@ -273,6 +308,7 @@ export default defineConfig(
       DATABASE_CLIENT,
       DATABASE_URL,
       UNPARAMETERIZED_SQL,
+      PUBLISHED_SCHEMA,
     ),
   },
   {
@@ -291,6 +327,7 @@ export default defineConfig(
       DATABASE_URL,
       UNPARAMETERIZED_SQL,
       CONNECTION_CAST,
+      PUBLISHED_SCHEMA,
     ),
   },
   {
@@ -303,12 +340,20 @@ export default defineConfig(
       DATABASE_URL,
       UNPARAMETERIZED_SQL,
       CONNECTION_CAST,
+      PUBLISHED_SCHEMA,
     ),
   },
   {
     // The test helpers: the development superuser and its connections live here.
     files: ['packages/core/src/data/testing/**'],
-    rules: restricted(BARREL, HASH, SEARCH_PATH, UNPARAMETERIZED_SQL, CONNECTION_CAST),
+    rules: restricted(
+      BARREL,
+      HASH,
+      SEARCH_PATH,
+      UNPARAMETERIZED_SQL,
+      CONNECTION_CAST,
+      PUBLISHED_SCHEMA,
+    ),
   },
   {
     // Loads DATABASE_URL from .env.local for the integration tests.
@@ -320,6 +365,7 @@ export default defineConfig(
       UNPARAMETERIZED_SQL,
       SQL_NAMES,
       CONNECTION_CAST,
+      PUBLISHED_SCHEMA,
     ),
   },
 

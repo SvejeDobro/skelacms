@@ -28,6 +28,20 @@
           "default": null
         },
         {
+          "key": "_published_at",
+          "name": "_published_at",
+          "type": "timestamptz(3)",
+          "isNullable": true,
+          "default": null
+        },
+        {
+          "key": "_published_version",
+          "name": "_published_version",
+          "type": "integer",
+          "isNullable": true,
+          "default": null
+        },
+        {
           "key": "_updated_at",
           "name": "_updated_at",
           "type": "timestamptz(3)",

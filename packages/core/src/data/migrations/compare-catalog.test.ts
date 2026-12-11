@@ -136,6 +136,12 @@ const system = (): CatalogRelation['columns'][number][] => [
   column('_version', 'integer', false),
 ];
 
+/** What the working row records about the published one (ADR 0084). */
+const PUBLISHED_STATE = (): CatalogRelation['columns'][number][] => [
+  column('_published_at', 'timestamp(3) with time zone'),
+  column('_published_version', 'integer'),
+];
+
 const PUBLISHED = [
   column('_published_at', 'timestamp(3) with time zone', false),
   column('_published_by', 'uuid'),
@@ -180,7 +186,7 @@ function articlesIn(schema: string): CatalogRelation[] {
       ...ours(schema),
       columns: [
         ...system(),
-        ...(schema === 'published' ? PUBLISHED : []),
+        ...(schema === 'published' ? PUBLISHED : PUBLISHED_STATE()),
         column('published_on', 'date'),
         column('status', 'text'),
       ],

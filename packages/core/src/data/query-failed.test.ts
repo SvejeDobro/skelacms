@@ -92,3 +92,27 @@ describe('queryFailed', () => {
     expect(queryFailed(ours)).toBe(ours);
   });
 });
+
+describe('a transaction the database ended because of another one', () => {
+  test.each(['40P01', '40001'])('SQLSTATE %s says that the operation may be sent again', (code) => {
+    const error = queryFailed(
+      Object.assign(new Error('deadlock detected'), {
+        code,
+        detail: 'Process 1 waits for ShareLock on transaction 2; Tajna 4711',
+        where: 'while inserting index tuple (0,1) in relation "x"; Tajna 4711',
+        table: 'orders',
+      }),
+    );
+    expect(error.code).toBe(ERROR_CODES.DB_TRANSACTION_ABORTED);
+    expect(error.details).toEqual({ sqlState: code });
+    expect(error.message).toContain('may be sent again');
+    expect(error.cause).toBeUndefined();
+    expect(everything(error)).not.toContain('Tajna');
+  });
+
+  test.each(['40002', '40003', '55P03', '23505', '57014'])('SQLSTATE %s does not', (code) => {
+    expect(queryFailed(Object.assign(new Error('x'), { code })).code).toBe(
+      ERROR_CODES.DB_QUERY_FAILED,
+    );
+  });
+});

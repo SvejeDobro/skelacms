@@ -28,12 +28,35 @@ describe('the storage model of articles', () => {
       'id',
       '_created_at',
       '_created_by',
+      '_published_at',
+      '_published_version',
       '_updated_at',
       '_updated_by',
       '_version',
       'published_on',
       'status',
     ]);
+  });
+
+  test('the working row says what is published in two columns that may be empty (ADR 0084)', () => {
+    const state = (schema: 'content' | 'published') =>
+      tableOf(model, schema, 'articles')
+        .columns.filter((column) => column.name.startsWith('_published_'))
+        .map((column) => [column.name, column.type, column.isNullable]);
+    expect(state('content')).toEqual([
+      ['_published_at', 'timestamptz(3)', true],
+      ['_published_version', 'integer', true],
+    ]);
+    expect(state('published')).toEqual([
+      ['_published_at', 'timestamptz(3)', false],
+      ['_published_by', 'uuid', true],
+      ['_published_version', 'integer', false],
+    ]);
+    expect(
+      columnNamesOf(tableOf(model, 'content', 'articles__locales')).filter((name) =>
+        name.startsWith('_published_'),
+      ),
+    ).toEqual([]);
   });
 
   test('the locale table holds the localized fields', () => {
@@ -160,14 +183,10 @@ describe('the twins differ in exactly the columns ADR 0053 names', () => {
     }),
   );
 
-  test('the published main table has the three published columns, and no private field', () => {
+  test('the published main table has who published beyond the working one, and no private field', () => {
     const working = columnNamesOf(tableOf(model, 'content', 'articles'));
     const published = columnNamesOf(tableOf(model, 'published', 'articles'));
-    expect(published.filter((name) => !working.includes(name))).toEqual([
-      '_published_at',
-      '_published_by',
-      '_published_version',
-    ]);
+    expect(published.filter((name) => !working.includes(name))).toEqual(['_published_by']);
     expect(working.filter((name) => !published.includes(name))).toEqual(['internal_note']);
   });
 
@@ -190,8 +209,10 @@ describe('the twins differ in exactly the columns ADR 0053 names', () => {
       const working = tableOf(model, 'content', name);
       const published = tableOf(model, 'published', name);
       const isPrivate = (text: string): boolean => /fld_aaaaaaaa|fld_bbbbbbbb/.test(text);
-      expect(published.columns.filter((column) => !column.name.startsWith('_published_'))).toEqual(
-        working.columns.filter((column) => !isPrivate(column.key)),
+      const isPublishedState = (column: { name: string }): boolean =>
+        column.name.startsWith('_published_');
+      expect(published.columns.filter((column) => !isPublishedState(column))).toEqual(
+        working.columns.filter((column) => !isPrivate(column.key) && !isPublishedState(column)),
       );
       expect(published.constraints).toEqual(
         working.constraints.filter((constraint) => !isPrivate(constraint.name)),

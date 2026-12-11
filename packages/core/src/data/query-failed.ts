@@ -5,6 +5,13 @@ const SQL_STATE = /^[0-9A-Z]{5}$/;
 const SYSTEM_CODE = /^E[A-Z0-9_]{1,40}$/;
 /** The longest name PostgreSQL keeps, in bytes. */
 const MAX_NAME_BYTES = 63;
+/**
+ * The classes in which the database ended a transaction because of another
+ * one, and not because of what this one asked: a deadlock and a
+ * serialization failure. The whole transaction is rolled back, and running
+ * it again may pass.
+ */
+const ABORTED_FOR_ANOTHER = new Set(['40P01', '40001']);
 
 /**
  * The error of a query that failed, without anything the database said
@@ -20,6 +27,10 @@ const MAX_NAME_BYTES = 63;
  *
  * The same principle as `withoutSecrets`, for data instead of passwords.
  * An error that is a `CmsError` already is returned as it is.
+ *
+ * A deadlock and a serialization failure get a code of their own,
+ * `DB_TRANSACTION_ABORTED`, so that a caller can tell "send it again" from
+ * "this will fail again".
  */
 export function queryFailed(error: unknown): CmsError {
   if (error instanceof CmsError) return error;
@@ -33,6 +44,14 @@ export function queryFailed(error: unknown): CmsError {
   const constraint = name(source['constraint']);
   const table = name(source['table']);
   const column = name(source['column']);
+
+  if (sqlState !== undefined && ABORTED_FOR_ANOTHER.has(sqlState)) {
+    return new CmsError(
+      ERROR_CODES.DB_TRANSACTION_ABORTED,
+      `The database ended the transaction to resolve a conflict with another one (SQLSTATE ${sqlState}). Nothing was written; the operation may be sent again.`,
+      { details: { sqlState } },
+    );
+  }
 
   return new CmsError(
     ERROR_CODES.DB_QUERY_FAILED,

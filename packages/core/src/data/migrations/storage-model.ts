@@ -151,6 +151,16 @@ const WORKING_COLUMNS: readonly StorageColumn[] = [
   system('_updated_by', 'uuid', true),
 ];
 
+/**
+ * What the working row records about the published one (ADR 0084): the
+ * version that is published and when, or nothing for a draft. Only publish
+ * and unpublish write them.
+ */
+const PUBLISHED_STATE_COLUMNS: readonly StorageColumn[] = [
+  system('_published_at', 'timestamptz(3)', true),
+  system('_published_version', 'integer', true),
+];
+
 const PUBLISHED_COLUMNS: readonly StorageColumn[] = [
   system('_published_at', 'timestamptz(3)'),
   system('_published_by', 'uuid', true),
@@ -374,7 +384,9 @@ function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): Stor
   const tables: StorageTable[] = [];
   for (const schema of ['content', 'published'] as const) {
     const systemColumns =
-      schema === 'published' ? [...WORKING_COLUMNS, ...PUBLISHED_COLUMNS] : WORKING_COLUMNS;
+      schema === 'published'
+        ? [...WORKING_COLUMNS, ...PUBLISHED_COLUMNS]
+        : [...WORKING_COLUMNS, ...PUBLISHED_STATE_COLUMNS];
     tables.push(table(definition.id, schema, main, systemColumns, [mainKey], shared));
     // The locale table exists when the collection has a localized field, in
     // both schemas alike, also when every localized field is private.

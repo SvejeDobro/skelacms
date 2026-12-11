@@ -1,11 +1,13 @@
 -- skelacms migration 0001
 -- from: v1:sha256:46632c95630c0ba9d814949458fe12fd1da038e5ee6564fe45741b070d24c1c2
--- to:   v1:sha256:c03e5c4ab8d6cc68e30df3129f6ba01de0c19a4f363f28a19ee8253bd4fb40f1
+-- to:   v1:sha256:5da59ebd93e3b53d202f7abe8bd13683024fd468dbfc33176504719737b9f4a3
 
 CREATE TABLE "content"."articles" (
   "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
   "_created_at" timestamp(3) with time zone NOT NULL,
   "_created_by" uuid,
+  "_published_at" timestamp(3) with time zone,
+  "_published_version" integer,
   "_updated_at" timestamp(3) with time zone NOT NULL,
   "_updated_by" uuid,
   "_version" integer NOT NULL,
