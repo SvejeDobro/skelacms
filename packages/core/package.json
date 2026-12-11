@@ -10,7 +10,8 @@
     "!src/**/*.test.ts"
   ],
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing/*": "./src/data/testing/*.ts"
   },
   "dependencies": {
     "ajv": "8.20.0",

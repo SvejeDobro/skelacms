@@ -13,6 +13,10 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@skelacms/core": "workspace:*"
+    "@skelacms/core": "workspace:*",
+    "secure-json-parse": "4.1.1"
+  },
+  "devDependencies": {
+    "fastify": "5.12.8"
   }
 }

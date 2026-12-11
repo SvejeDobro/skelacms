@@ -16,6 +16,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@skelacms/api-rest": "workspace:*",
     "@skelacms/core": "workspace:*",
     "fastify": "5.12.8"
   }

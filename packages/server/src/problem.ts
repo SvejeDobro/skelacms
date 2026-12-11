@@ -112,7 +112,28 @@ const OTHER_REFUSAL = refusedRequest(400, 'request', 'http', 'The request cannot
  * VALIDATION_FAILED or NOT_FOUND. Everything else is INTERNAL: neither the
  * message of an error nor its cause ever reaches a client (ADR 0048).
  */
+/**
+ * An error for a request the HTTP layer refuses, with its problem. Made by
+ * `refuse` only, which the server also hands to the API packages (ADR
+ * 0110): they cannot choose a code, and no status outside the list.
+ */
+class RequestRefused extends Error {
+  override readonly name = 'RequestRefused';
+  readonly problem: Problem;
+
+  constructor(problem: Problem) {
+    super('The request was refused.');
+    this.problem = problem;
+  }
+}
+
+/** The error that `problemOf` answers as a refusal of the request, with `VALIDATION_FAILED`. */
+export function refuse(...parts: Parameters<typeof refusedRequest>): Error {
+  return new RequestRefused(refusedRequest(...parts));
+}
+
 export function problemOf(error: unknown): Problem {
+  if (error instanceof RequestRefused) return error.problem;
   if (error instanceof CmsError) {
     const outcome = OUTCOMES[error.code];
     if (outcome === undefined || error.code === ERROR_CODES.INTERNAL) return INTERNAL;
@@ -125,7 +146,8 @@ export function problemOf(error: unknown): Problem {
   }
   if (typeof error !== 'object' || error === null) return INTERNAL;
   const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
-  const known = code === undefined ? undefined : FRAMEWORK[code];
+  // An own key only: a code such as "constructor" names nothing on the table.
+  const known = code !== undefined && Object.hasOwn(FRAMEWORK, code) ? FRAMEWORK[code] : undefined;
   if (known !== undefined) return known;
   // The parsers the framework uses mark what they refuse with a status of
   // their own: JSON with a "__proto__" key, for one.

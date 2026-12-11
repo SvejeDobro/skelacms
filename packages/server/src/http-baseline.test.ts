@@ -34,6 +34,9 @@ const things: ApiMount = (scope) => {
   scope.get('/fails', () => {
     throw new Error('boom');
   });
+  scope.get('/odd/:code', (request) => {
+    throw Object.assign(new Error('odd'), { code: (request.params as { code: string }).code });
+  });
   // Answers when the test lets it, or never.
   scope.get(
     '/slow/:id',
@@ -141,6 +144,18 @@ describe('the headers of every response (ADR 0101)', () => {
   ] as const)('the path %j is under %s', (url, api) => {
     expect(apiOf(url)).toBe(api);
   });
+});
+
+describe('an error whose code is the name of something every object has', () => {
+  test.each(['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf'])(
+    '%s names nothing on the table of the framework: the answer is INTERNAL',
+    async (code) => {
+      const response = await (await server()).inject({ method: 'GET', url: `/api/odd/${code}` });
+
+      expect(response.statusCode).toBe(500);
+      expect(response.json<{ code: string }>().code).toBe('INTERNAL');
+    },
+  );
 });
 
 describe('cross-origin requests are closed by default (ADR 0101)', () => {

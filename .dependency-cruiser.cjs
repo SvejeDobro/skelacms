@@ -29,7 +29,8 @@ module.exports = {
       comment: 'REST and GraphQL sit on the core and know nothing about each other or the admin.',
       severity: 'error',
       from: { path: '^packages/api-(rest|graphql)/' },
-      to: { path: '^(packages/(?!core/)|plugins/)', pathNot: '^packages/$1/' },
+      // Its own files are its own: the group is "rest" or "graphql".
+      to: { path: '^(packages/(?!core/)|plugins/)', pathNot: '^packages/api-$1/' },
     },
     {
       name: 'api-packages-are-independent',
@@ -146,11 +147,12 @@ module.exports = {
     },
     {
       name: 'only-entry-points-across-packages',
-      comment: 'Another package is imported by its name, never by a path into its src.',
+      comment:
+        'Another package is imported by its name, never by a path into its src. The one other entry is the test helpers of the core (@skelacms/core/testing/*), which only a test file may import (see the rule on "testing" directories).',
       severity: 'error',
       from: { path: '^(packages|plugins)/([^/]+)/' },
       to: {
-        path: '^(packages|plugins)/[^/]+/src/(?!index\\.ts$)',
+        path: '^(packages|plugins)/[^/]+/src/(?!index\\.ts$|data/testing/[^/]+\\.ts$)',
         pathNot: '^$1/$2/',
       },
     },
