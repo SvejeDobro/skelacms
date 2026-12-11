@@ -191,3 +191,17 @@ export function recordPublished(
 }
 
 const columnNameOf = (name: string): string => columnName(name);
+
+/**
+ * The order in which the rows of the locales are written: by locale code,
+ * in code units, whatever the order of the project's list in a context.
+ * Every publish then writes in the same order in every process.
+ *
+ * It does not rule a deadlock out. Two publishes that each take a slug the
+ * other still has published wait for each other in any order, because each
+ * deleted its old rows first; a test shows it, and the database ends one
+ * with `DB_TRANSACTION_ABORTED`.
+ */
+export function publishOrder(locales: readonly string[]): string[] {
+  return [...locales].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}

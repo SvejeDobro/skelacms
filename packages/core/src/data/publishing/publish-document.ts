@@ -14,6 +14,7 @@ import {
   insertPublishedLocale,
   insertPublishedMain,
   lockWorkingRow,
+  publishOrder,
   publishedTables,
   recordPublished,
   selectWorkingLocales,
@@ -44,6 +45,7 @@ import {
  * @throws CmsError `NOT_FOUND` when there is no document with that id
  * @throws CmsError `VERSION_CONFLICT` when the document has another version; the details hold it
  * @throws CmsError `UNIQUE_VIOLATION` when a published document already has a unique value; nothing is written
+ * @throws CmsError `DB_TRANSACTION_ABORTED` when the database ended the transaction for a deadlock; nothing is written, and the publish may be sent again
  * @throws CmsError `DB_QUERY_FAILED` when the database fails in any other way; nothing is written
  */
 export async function publishDocument<Collection extends CollectionDefinition>(
@@ -103,7 +105,7 @@ export async function publishDocument<Collection extends CollectionDefinition>(
       await deletePublished(transaction, collection, id).execute();
       await insertPublishedMain(transaction, collection, tables, id, actor).execute();
       if (tables.locales !== undefined) {
-        for (const locale of checked.locales) {
+        for (const locale of publishOrder(checked.locales)) {
           try {
             await insertPublishedLocale(
               transaction,

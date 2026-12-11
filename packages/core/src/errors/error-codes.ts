@@ -170,6 +170,8 @@ export const ERROR_CODES = {
 
   /** A query of the data layer failed in the database or on the way to it. The details hold the SQLSTATE and the names of the constraint, the table and the column; never the driver's message or detail, which quote data. */
   DB_QUERY_FAILED: 'DB_QUERY_FAILED',
+  /** The database ended a transaction of the data layer to resolve a conflict with another one: a deadlock (SQLSTATE 40P01) or a serialization failure (40001). Nothing was written, and the same operation may be sent again. The details hold the SQLSTATE. */
+  DB_TRANSACTION_ABORTED: 'DB_TRANSACTION_ABORTED',
 
   // --- Outcomes of an API call ---
   //

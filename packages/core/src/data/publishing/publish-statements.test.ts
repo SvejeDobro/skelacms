@@ -9,6 +9,7 @@ import {
   insertPublishedMain,
   lockWorkingRow,
   publishedTables,
+  publishOrder,
   recordPublished,
   selectWorkingLocales,
 } from './publish-statements.ts';
@@ -173,6 +174,26 @@ describe('a private field', () => {
       expect(sql).not.toContain('drop table');
       expect(parameters).toContain(hostile);
     }
+  });
+});
+
+describe('the order of the locales', () => {
+  test('is the order of their codes, whatever the order of the list', () => {
+    expect(publishOrder(['hr', 'en', 'de'])).toEqual(['de', 'en', 'hr']);
+    expect(publishOrder(['en', 'hr', 'de'])).toEqual(['de', 'en', 'hr']);
+    expect(publishOrder(['sr-Latn', 'sr', 'hr', 'en-GB', 'en'])).toEqual([
+      'en',
+      'en-GB',
+      'hr',
+      'sr',
+      'sr-Latn',
+    ]);
+  });
+
+  test('the list it was given is not changed', () => {
+    const given = ['hr', 'en'] as const;
+    publishOrder(given);
+    expect(given).toEqual(['hr', 'en']);
   });
 });
 

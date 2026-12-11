@@ -513,6 +513,91 @@ describe('at the same time', () => {
   });
 });
 
+describe('two publishes that take slugs from each other', () => {
+  const KEY = 4711;
+
+  /** Makes every publish stop after it deleted its old rows, until `release`. */
+  async function pauseAfterDelete(): Promise<() => Promise<void>> {
+    await installation.asSuperuser(
+      `create function public.pause_for_the_test() returns trigger language plpgsql as
+       'begin perform pg_catalog.pg_advisory_xact_lock_shared(${KEY}); return null; end';
+       create trigger pause_for_the_test after delete on published.pages__locales
+       for each row execute function public.pause_for_the_test()`,
+    );
+    const holder = await installation.connect(installation.deployUrl);
+    await holder.query(`select pg_catalog.pg_advisory_lock(${KEY})`);
+    return async () => {
+      await holder.query(`select pg_catalog.pg_advisory_unlock(${KEY})`);
+    };
+  }
+  async function waiting(): Promise<number> {
+    const [row] = await installation.asSuperuser<{ n: number }>(
+      `select count(*)::int as n from pg_catalog.pg_stat_activity
+       where datname = pg_catalog.current_database() and wait_event_type = 'Lock'`,
+    );
+    return row?.n ?? 0;
+  }
+  async function removePause(): Promise<void> {
+    await installation.asSuperuser(
+      `drop trigger if exists pause_for_the_test on published.pages__locales;
+       drop function if exists public.pause_for_the_test()`,
+    );
+  }
+
+  test('each takes what the other still has published: none passes, nothing changes, and a deadlock says "send it again"', async () => {
+    const a = await page({ title: 'A', slug: 'swap-p' });
+    await updateDocument(
+      working('en'),
+      pages,
+      { id: a.id, version: 1 },
+      { title: 'A', slug: 'swap-q' },
+    );
+    const b = await page({ title: 'B', slug: 'swap-r' });
+    await updateDocument(
+      working('en'),
+      pages,
+      { id: b.id, version: 1 },
+      { title: 'B', slug: 'swap-s' },
+    );
+    await publishDocument(working(), pages, { id: a.id, version: 2 });
+    await publishDocument(working(), pages, { id: b.id, version: 2 });
+    // In the working state B lets go of its Croatian slug and A takes it;
+    // A lets go of its English slug and B takes it.
+    await updateDocument(working(), pages, { id: b.id, version: 2 }, { slug: 'swap-r2' });
+    await updateDocument(working(), pages, { id: a.id, version: 2 }, { slug: 'swap-r' });
+    await updateDocument(working('en'), pages, { id: a.id, version: 3 }, { slug: 'swap-q2' });
+    await updateDocument(working('en'), pages, { id: b.id, version: 3 }, { slug: 'swap-q' });
+
+    const release = await pauseAfterDelete();
+    try {
+      const both = Promise.allSettled([
+        publishDocument(working('hr', admin), pages, { id: a.id, version: 4 }),
+        publishDocument(working('hr', second), pages, { id: b.id, version: 4 }),
+      ]);
+      for (let tries = 0; (await waiting()) < 2; tries += 1) {
+        if (tries > 100) throw new Error('The two publishes did not reach the pause.');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await release();
+      const results = await both;
+      const codes = results.map((result) =>
+        result.status === 'rejected' ? (result.reason as CmsError).code : 'published',
+      );
+      // One after the other, each would be refused: the slug it takes is
+      // still published by the other. At the same time each waits for the
+      // other, the database ends one, and the other is then refused.
+      expect([...codes].sort()).toEqual(['DB_TRANSACTION_ABORTED', 'UNIQUE_VIOLATION']);
+      // Nothing is half-written: both are published as they were.
+      expect(await publishedLocales(a.id)).toEqual({ en: 'A', hr: 'A' });
+      expect(await rowOf('published', a.id)).toMatchObject({ published_version: 2 });
+      expect(await rowOf('published', b.id)).toMatchObject({ published_version: 2 });
+      expect(await rowOf('content', a.id)).toMatchObject({ version: 4, published_version: 2 });
+    } finally {
+      await removePause();
+    }
+  });
+});
+
 describe('an unpublish', () => {
   test('leaves nothing of the document in any table of published, and clears the working row', async () => {
     const draft = await page();
