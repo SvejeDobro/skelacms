@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { type ApiMount, buildServer } from './build-server.ts';
-import { apiOf, isAllowedOrigin, isLoopbackHostHeader, LIMITS } from './http-baseline.ts';
+import { apiOf, isAllowedOrigin, isAllowedHostHeader, LIMITS } from './http-baseline.ts';
 import { problemOfClientError } from './problem.ts';
 import { captureLog } from './testing/capture.ts';
 
@@ -19,7 +19,7 @@ let release: (() => void) | undefined;
 
 interface Options {
   readonly development?: boolean;
-  readonly onNetwork?: boolean;
+  readonly allowedHosts?: readonly string[];
   readonly corsOrigins?: readonly string[];
   readonly more?: readonly ApiMount[];
 }
@@ -56,7 +56,7 @@ async function server(options: Options = {}): Promise<FastifyInstance> {
     environment: {
       isDevelopment: options.development ?? false,
       logLevel: 'info',
-      adminWithoutLoginOnNetwork: options.onNetwork ?? false,
+      allowedHosts: options.allowedHosts ?? [],
     },
     out,
     admin: [things],
@@ -384,23 +384,71 @@ describe('the Host header of a request to the admin API (ADR 0095)', () => {
     expect(response.statusCode).toBe(200);
   });
 
-  test('a development server that was put on the network in words answers to its name there', async () => {
-    const response = await withHost(
-      { development: true, onNetwork: true },
-      'GET',
-      '/admin/api/things/1',
-      '192.168.1.5:3000',
-    );
+  describe('a development server on the network (ADR 0111)', () => {
+    const listed = {
+      development: true,
+      allowedHosts: ['cms.dev.internal', '192.168.1.20', '[2001:db8::1]'],
+    };
 
-    expect(response.statusCode).toBe(200);
+    test.each([
+      'cms.dev.internal',
+      'cms.dev.internal:3000',
+      'CMS.Dev.Internal:3000',
+      '192.168.1.20:8080',
+      '[2001:db8::1]:3000',
+      'localhost:3000',
+      '127.0.0.1',
+    ])('answers to %s: a host it was told, or a loopback name', async (host) => {
+      const response = await withHost(listed, 'GET', '/admin/api/things/1', host);
+
+      expect(response.statusCode).toBe(200);
+    });
+
+    test.each([
+      'evil.example',
+      'cms.dev.internal.evil.example',
+      'evil-cms.dev.internal',
+      'dev.internal',
+      'x.cms.dev.internal',
+      '192.168.1.21',
+      '192.168.1.200',
+      '[2001:db8::2]',
+      '2001:db8::1',
+      'cms.dev.internal@evil.example',
+      'cms.dev.internal:3000:3000',
+      'cms.dev.internal/',
+      'cms.dev.internal.',
+    ])('and not to %j: the check is never off', async (host) => {
+      const response = await withHost(listed, 'POST', '/admin/api/things', host);
+
+      expect(response.statusCode).toBe(400);
+      expect(
+        response.json<{ details: { problems: { path: string }[] } }>().details.problems[0]?.path,
+      ).toBe('headers.host');
+      expect(handled).toBe(0);
+    });
+
+    test('a "*" that reached the server past the check of the environment opens nothing', async () => {
+      const response = await withHost(
+        { development: true, allowedHosts: ['*', '.*', ''] },
+        'GET',
+        '/admin/api/things/1',
+        'evil.example',
+      );
+
+      expect(response.statusCode).toBe(400);
+    });
   });
 
-  test('isLoopbackHostHeader takes one header', () => {
-    expect(isLoopbackHostHeader(undefined)).toBe(false);
-    expect(isLoopbackHostHeader('')).toBe(false);
-    expect(isLoopbackHostHeader(['localhost', 'localhost'])).toBe(false);
-    expect(isLoopbackHostHeader('localhost:99999')).toBe(true);
-    expect(isLoopbackHostHeader('localhost:3000 ')).toBe(false);
+  test('isAllowedHostHeader takes one header', () => {
+    const none = new Set<string>();
+
+    expect(isAllowedHostHeader(undefined, none)).toBe(false);
+    expect(isAllowedHostHeader('', none)).toBe(false);
+    expect(isAllowedHostHeader(['localhost', 'localhost'], none)).toBe(false);
+    expect(isAllowedHostHeader('localhost:99999', none)).toBe(true);
+    expect(isAllowedHostHeader('localhost:3000 ', none)).toBe(false);
+    expect(isAllowedHostHeader('localhost:', none)).toBe(false);
   });
 });
 

@@ -36,6 +36,7 @@ import { validateCollections } from '../schema/validation/validate-collections.t
 import { validateConfig } from '../schema/validation/validate-config.ts';
 import {
   ADMIN_ON_NETWORK_VARIABLE,
+  ALLOWED_HOSTS_VARIABLE,
   readEnvironment,
   type ServerEnvironment,
 } from './read-environment.ts';
@@ -299,7 +300,7 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
     warn({
       step: 'environment',
       code: ERROR_CODES.SERVER_ADMIN_WITHOUT_LOGIN_ON_NETWORK,
-      message: `The admin API has no login and the server listens on ${environment.host}, which is accepted only because ${ADMIN_ON_NETWORK_VARIABLE} is set. Whoever reaches that host can read and change every document.`,
+      message: `The admin API has no login and the server listens on ${environment.host}, which is accepted only because ${ADMIN_ON_NETWORK_VARIABLE} is set. Whoever reaches that host can read and change every document. A browser reaches the admin API only by the hosts that ${ALLOWED_HOSTS_VARIABLE} names.`,
     });
   }
   const settings = readDatabaseSettings(variables);

@@ -16,6 +16,8 @@ export const HOST_VARIABLE = 'SKELACMS_HOST';
 export const PORT_VARIABLE = 'SKELACMS_PORT';
 /** The setting that accepts an admin API without a login on the network, in development (ADR 0095). The name is the warning. */
 export const ADMIN_ON_NETWORK_VARIABLE = 'SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK';
+/** The hosts the admin API answers to when a development server is on the network (ADR 0111). */
+export const ALLOWED_HOSTS_VARIABLE = 'SKELACMS_ALLOWED_HOSTS';
 /** How much the server logs (ADR 0103). */
 export const LOG_LEVEL_VARIABLE = 'SKELACMS_LOG_LEVEL';
 
@@ -38,6 +40,22 @@ const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1
 /** Loose on purpose: the operating system is what refuses an address that does not exist. No zone, no brackets. */
 const IPV6 = /^(?=(?:.*:){2})[0-9a-fA-F:.]{2,45}$/;
 const PORT = /^[1-9]\d{0,4}$/;
+/** A host as a `Host` header names it, without its port: a name or an IPv4 address in lower case, or an IPv6 address in brackets. */
+const ALLOWED_HOST =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[[0-9a-f:.]{2,45}\])$/;
+/** More names than any development server answers to. */
+const MAX_ALLOWED_HOSTS = 20;
+
+/**
+ * The entries of `SKELACMS_ALLOWED_HOSTS`, in lower case, or `undefined`
+ * when the value is not a list of hosts: an entry with a scheme, a port, a
+ * path or a `*`, an empty entry, or too many.
+ */
+function allowedHostsOf(value: string): readonly string[] | undefined {
+  const entries = value.split(',').map((entry) => entry.trim().toLowerCase());
+  if (entries.length > MAX_ALLOWED_HOSTS) return undefined;
+  return entries.every((entry) => ALLOWED_HOST.test(entry)) ? [...new Set(entries)] : undefined;
+}
 
 /**
  * What the server was told by its environment, read once at startup.
@@ -63,6 +81,12 @@ export interface ServerEnvironment {
    * no login, is then open to the network. Said at every start.
    */
   readonly adminWithoutLoginOnNetwork: boolean;
+  /**
+   * The hosts, besides the loopback names, that the `Host` header of a
+   * request to the admin API may name (ADR 0111). Empty unless the unsafe
+   * setting is on, which requires the list.
+   */
+  readonly allowedHosts: readonly string[];
   readonly logLevel: LogLevel;
 }
 
@@ -146,6 +170,28 @@ export function readEnvironment(
     });
   }
 
+  // A development server on the network keeps the check of the Host header
+  // (ADR 0111): it names the hosts it answers to, or it does not start.
+  const givenHosts = variables[ALLOWED_HOSTS_VARIABLE];
+  const opened = isDevelopment && onNetwork === 'true';
+  let allowedHosts: readonly string[] = [];
+  if (opened) {
+    const hosts = givenHosts === undefined ? undefined : allowedHostsOf(givenHosts);
+    if (hosts === undefined) {
+      problems.push({
+        variable: ALLOWED_HOSTS_VARIABLE,
+        message: `With ${ADMIN_ON_NETWORK_VARIABLE} the admin API answers only to the hosts that ${ALLOWED_HOSTS_VARIABLE} names, and it ${givenHosts === undefined ? 'is not set' : 'is not a list of hosts'}. Write the names or addresses a browser reaches this server by, separated by commas, without a scheme, a port or a path: ${ALLOWED_HOSTS_VARIABLE}=cms.dev.internal,192.168.1.20. An IPv6 address goes in brackets. A page on any site could otherwise reach the admin API through a name that resolves to this server.`,
+      });
+    } else {
+      allowedHosts = hosts;
+    }
+  } else if (givenHosts !== undefined && onNetwork !== 'true') {
+    problems.push({
+      variable: ALLOWED_HOSTS_VARIABLE,
+      message: `${ALLOWED_HOSTS_VARIABLE} is read only by a development server with ${ADMIN_ON_NETWORK_VARIABLE}=true. It restricts nothing by itself; remove it.`,
+    });
+  }
+
   const givenLevel = variables[LOG_LEVEL_VARIABLE];
   const logLevel =
     givenLevel === undefined ? 'info' : LOG_LEVELS.find((candidate) => candidate === givenLevel);
@@ -170,6 +216,7 @@ export function readEnvironment(
     host,
     port,
     adminWithoutLoginOnNetwork: isDevelopment && isOnNetwork,
+    allowedHosts,
     logLevel,
   };
 }

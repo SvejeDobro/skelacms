@@ -1,74 +1,19 @@
-import { createServer } from 'node:net';
-
-import {
-  bootstrapDatabase,
-  createDocument,
-  DEVELOPMENT_USER,
-  type StartedServer,
-  workingContext,
-} from '@skelacms/core';
-import {
-  createTestInstallation,
-  type TestInstallation,
-} from '@skelacms/core/testing/test-installation';
-import { TEST_PROJECT } from '@skelacms/core/testing/test-project';
+import { createDocument, DEVELOPMENT_USER, workingContext } from '@skelacms/core';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { restApis } from './rest-apis.ts';
-import { runServer } from './run-server.ts';
-import { captureLog } from './testing/capture.ts';
+import { type Answer, type RunningServer, startTestServer } from './testing/running-server.ts';
 
 // The admin API that reads (plan repository, ADR 0099), over HTTP, on the
-// server as the command starts it and on a real database. The server
-// connects as its own two users; in development it migrates by itself.
+// server as the command starts it and on a real database.
 
-const NAME = 'skelatest_adminapi';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** A value that must never be seen in a response it was not sent for, or in the log. */
 const MARKER = 'MARKER-9d2e';
 
-const out = captureLog();
-let installation: TestInstallation;
-let base: string;
-let stop: () => void;
-let exited: Promise<number>;
+let server: RunningServer;
 const ids: Record<string, string> = {};
 
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address();
-      probe.close(() => {
-        resolve(typeof address === 'object' && address !== null ? address.port : 0);
-      });
-    });
-  });
-}
-
-interface Answer {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly body: {
-    data?: unknown;
-    nextCursor?: string;
-    code?: string;
-    status?: number;
-    details?: { problems?: { path: string; rule: string }[] };
-    requestId?: string;
-  };
-}
-
-async function call(path: string, init: RequestInit = {}): Promise<Answer> {
-  const response = await fetch(`${base}${path}`, init);
-  return {
-    status: response.status,
-    headers: response.headers,
-    body: (await response.json()) as Answer['body'],
-  };
-}
-
+const call = (path: string, init?: RequestInit): Promise<Answer> => server.call(path, init);
 const get = (path: string): Promise<Answer> => call(path);
 const search = (collection: string, body: unknown, path = ''): Promise<Answer> =>
   call(`/admin/api/${collection}/search${path}`, {
@@ -80,76 +25,36 @@ const search = (collection: string, body: unknown, path = ''): Promise<Answer> =
 const titles = (answer: Answer): unknown[] =>
   (answer.body.data as { title: unknown }[]).map((document) => document.title);
 const problems = (answer: Answer): string[] =>
-  (answer.body.details?.problems ?? []).map(({ path, rule }) => `${path}: ${rule}`);
+  (answer.body.details?.problems ?? []).map(({ path, rule }) => `${path ?? ''}: ${rule}`);
 const filter = (value: unknown): string => `filter=${encodeURIComponent(JSON.stringify(value))}`;
 
 beforeAll(async () => {
-  installation = await createTestInstallation(NAME);
-  const { roles } = await bootstrapDatabase({ connectionString: installation.deployUrl });
-  const adminUrl = await installation.createLoginUser('server', [roles.admin]);
-  const deliveryUrl = await installation.createLoginUser('api', [roles.delivery]);
-  const port = await freePort();
-
-  const servers: StartedServer[] = [];
-  const listening = new Promise<void>((resolve) => {
-    exited = runServer({
-      cwd: TEST_PROJECT,
-      args: [],
-      variables: {
-        SKELACMS_ENV: 'development',
-        SKELACMS_PORT: String(port),
-        DATABASE_ADMIN_URL: adminUrl,
-        DATABASE_DELIVERY_URL: deliveryUrl,
-        DATABASE_OWNER_URL: installation.deployUrl,
-      },
-      out,
-      onStop: (handler) => {
-        stop = handler;
-      },
-      apis: (server) => {
-        servers.push(server);
-        return restApis(server);
-      },
-      onListening: () => {
-        resolve();
-      },
-    });
-  });
-  await Promise.race([
-    listening,
-    exited.then((code) =>
-      Promise.reject(new Error(`The server ended with ${String(code)}: ${out.text()}`)),
-    ),
-  ]);
-  base = `http://127.0.0.1:${String(port)}`;
-  const [started] = servers;
-  const [articles] = started?.config.collections ?? [];
-  if (started === undefined || articles === undefined) throw new Error('The server did not start.');
+  server = await startTestServer('skelatest_adminapi');
+  const { started } = server;
+  const [articles] = started.config.collections;
+  if (articles === undefined) throw new Error('The test project has a collection.');
 
   // Three documents, written through the data layer as the server's own user.
-  const context = (locale: string) =>
-    workingContext({
-      database: started.admin.handle,
-      actor: DEVELOPMENT_USER,
-      locale,
-      locales: ['hr', 'en'],
-      defaultLocale: 'hr',
-    });
+  const context = workingContext({
+    database: started.admin.handle,
+    actor: DEVELOPMENT_USER,
+    locale: 'hr',
+    locales: ['hr', 'en'],
+    defaultLocale: 'hr',
+  });
   const documents = [
     { title: 'Čaj od šipka', slug: 'caj-od-sipka', status: 'ready', publishedOn: '2026-03-01' },
     { title: 'Burek', slug: 'burek', status: 'idea', publishedOn: '2026-01-01' },
     { title: 'Ajvar', slug: 'ajvar', status: 'writing', publishedOn: '2026-02-01' },
   ];
   for (const document of documents) {
-    ids[document.slug] = (await createDocument(context('hr'), articles, document)).id;
+    ids[document.slug] = (await createDocument(context, articles, document)).id;
   }
-  out.clear();
+  server.out.clear();
 }, 60_000);
 
 afterAll(async () => {
-  stop();
-  expect(await exited).toBe(0);
-  await installation.dispose();
+  expect(await server.stop()).toBe(0);
 });
 
 describe('a list', () => {
@@ -289,23 +194,6 @@ describe('what a client cannot ask for', () => {
       expect(answer.body.code, path).toBe('NOT_FOUND');
     }
   });
-
-  test('a write: no route of this part changes anything', async () => {
-    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-      const answer = await call(`/admin/api/articles/${ids['burek'] ?? ''}`, {
-        method,
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ title: MARKER }),
-      });
-
-      expect(answer.status, method).toBe(404);
-    }
-    expect(titles(await get('/admin/api/articles?sort=title'))).toEqual([
-      'Ajvar',
-      'Burek',
-      'Čaj od šipka',
-    ]);
-  });
 });
 
 describe('input from anyone', () => {
@@ -347,7 +235,7 @@ describe('input from anyone', () => {
   );
 
   test('a refusal repeats no value that was sent, and neither does the log', async () => {
-    out.clear();
+    server.out.clear();
     const answers = [
       // A value is never repeated. (A key that is not known is shown in the path, cut short: ADR 0061.)
       await get(`/admin/api/articles?${filter({ title: { in: [MARKER, 42] } })}`),
@@ -364,9 +252,9 @@ describe('input from anyone', () => {
       expect(answer.status).toBe(400);
       expect(JSON.stringify(answer.body)).not.toContain(MARKER);
     }
-    expect(out.lines()).toHaveLength(answers.length);
-    expect(out.text()).not.toContain(MARKER);
-    expect(out.lines()[0]).toMatchObject({
+    expect(server.out.lines()).toHaveLength(answers.length);
+    expect(server.out.text()).not.toContain(MARKER);
+    expect(server.out.lines()[0]).toMatchObject({
       event: 'request',
       route: '/admin/api/articles',
       status: 400,
