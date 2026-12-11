@@ -1,5 +1,4 @@
 import { icuCollationOf } from '../data/collation.ts';
-import type { DatabaseSettings } from '../data/database-settings.ts';
 import { hashStorageModel } from '../data/migrations/storage-hash.ts';
 import { EMPTY_STORAGE_MODEL } from '../data/migrations/storage-model.ts';
 import type { DatabaseAddress, PoolLimits } from '../data/parse-connection-string.ts';
@@ -146,23 +145,16 @@ export async function sessionIsEncrypted(connection: Queryable): Promise<boolean
 
 /**
  * A database on another host that is reached without verified TLS (ADR
- * 0104). That is accepted only through the unsafe setting, or in
- * development, and is said at every start.
+ * 0104). Only the unsafe setting lets such a connection string through, in
+ * any environment (ADR 0109), and it is said at every start.
  */
-export function weakTlsProblems(
-  variable: string,
-  address: DatabaseAddress,
-  settings: DatabaseSettings,
-): StartupProblem[] {
+export function weakTlsProblems(variable: string, address: DatabaseAddress): StartupProblem[] {
   if (address.local || address.tls === 'verified') return [];
   const how = address.tls === 'none' ? 'without TLS' : 'over TLS that does not verify the server';
-  const why = settings.withoutTls
-    ? `${WITHOUT_TLS_VARIABLE} is set`
-    : 'the server runs as development';
   return [
     {
       code: ERROR_CODES.DB_TLS_REQUIRED,
-      message: `${variable} (${address.redacted}) reaches a database on another host ${how}, which is accepted only because ${why}. The credentials and every document cross that network readable, or open to whoever answers for the host.`,
+      message: `${variable} (${address.redacted}) reaches a database on another host ${how}, which is accepted only because ${WITHOUT_TLS_VARIABLE} is set. The credentials and every document cross that network readable, or open to whoever answers for the host.`,
     },
   ];
 }

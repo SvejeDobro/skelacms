@@ -175,19 +175,17 @@ describe('TLS to the database (ADR 0104)', () => {
       '127.0.0.1/shop?sslmode=disable',
       'localhost/shop?sslmode=require',
     ]) {
-      expect(weakTlsProblems('DATABASE_ADMIN_URL', address(rest), strict)).toEqual([]);
+      expect(weakTlsProblems('DATABASE_ADMIN_URL', address(rest))).toEqual([]);
+      expect(weakTlsProblems('DATABASE_ADMIN_URL', address(rest, unsafe))).toEqual([]);
     }
   });
 
-  test('another host over verified TLS is not weak', () => {
-    expect(weakTlsProblems('DATABASE_ADMIN_URL', address('db.example.com/shop'), strict)).toEqual(
-      [],
-    );
+  test('another host over verified TLS is not weak, with the unsafe setting or without', () => {
+    expect(weakTlsProblems('DATABASE_ADMIN_URL', address('db.example.com/shop'))).toEqual([]);
     expect(
       weakTlsProblems(
         'DATABASE_ADMIN_URL',
         address('db.example.com/shop?sslmode=verify-full', unsafe),
-        unsafe,
       ),
     ).toEqual([]);
   });
@@ -196,17 +194,16 @@ describe('TLS to the database (ADR 0104)', () => {
     ['sslmode=disable', 'without TLS'],
     ['sslmode=require', 'does not verify'],
     ['sslmode=verify-ca', 'does not verify'],
-  ])('another host with %s is weak, and the warning says why it was accepted', (parameter, how) => {
-    const weak = address(`db.example.com/shop?${parameter}`, unsafe);
+  ])('another host with %s, let through by the unsafe setting, is weak', (parameter, how) => {
+    const weak = weakTlsProblems(
+      'DATABASE_ADMIN_URL',
+      address(`db.example.com/shop?${parameter}`, unsafe),
+    );
 
-    const bySetting = weakTlsProblems('DATABASE_ADMIN_URL', weak, unsafe);
-    const byDevelopment = weakTlsProblems('DATABASE_ADMIN_URL', weak, strict);
-
-    expect(bySetting.map((problem) => problem.code)).toEqual(['DB_TLS_REQUIRED']);
-    expect(bySetting[0]?.message).toContain(how);
-    expect(bySetting[0]?.message).toContain('SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS is set');
-    expect(byDevelopment[0]?.message).toContain('runs as development');
-    expect(JSON.stringify([bySetting, byDevelopment])).not.toContain(PASSWORD);
+    expect(weak.map((problem) => problem.code)).toEqual(['DB_TLS_REQUIRED']);
+    expect(weak[0]?.message).toContain(how);
+    expect(weak[0]?.message).toContain('SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS is set');
+    expect(JSON.stringify(weak)).not.toContain(PASSWORD);
   });
 
   test('a connection opened with TLS that the database sees none on is broken', () => {
