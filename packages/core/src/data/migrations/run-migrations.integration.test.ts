@@ -301,11 +301,25 @@ describe('an applied migration is frozen', () => {
     expect(await applied()).toEqual([1, 2]);
   });
 
-  test('its snapshot changed, although it still describes the same model', async () => {
-    // The same JSON with other whitespace: the same storage hash, so the chain holds.
-    const files = withFile(CHAIN, '0002_add_teaser.json', (json) => `${json}\n`);
-    const error = await refusedWith(migrate(files), ERROR_CODES.DB_MIGRATION_HISTORY_MISMATCH);
-    expect(error.message).toContain('0002_add_teaser.json was changed');
+  test('its snapshot laid out again by a formatter or by git is the same snapshot', async () => {
+    const files = withFile(
+      CHAIN,
+      '0002_add_teaser.json',
+      (json) => `${JSON.stringify(JSON.parse(json), null, 4)}\n`.replaceAll('\n', '\r\n'),
+    );
+    expect((await migrate(files)).migrations.map((migration) => migration.number)).toEqual([3]);
+  });
+
+  test('its snapshot with a changed value is refused', async () => {
+    const files = withFile(CHAIN, '0002_add_teaser.json', (json) => json.replace('"text"', '"date"'));
+    await refusedWith(migrate(files), ERROR_CODES.DB_MIGRATION_BROKEN_CHAIN);
+    expect(await applied()).toEqual([1, 2]);
+  });
+
+  test('its SQL checked out with Windows line endings is refused, and the message says what to do', async () => {
+    const files = withFile(CHAIN, '0001_create_articles.sql', (sql) => sql.replaceAll('\n', '\r\n'));
+    const error = await refusedWith(migrate(files), ERROR_CODES.DB_MIGRATION_LINE_ENDINGS);
+    expect(error.message).toContain('migrations/** text eol=lf');
     expect(await applied()).toEqual([1, 2]);
   });
 

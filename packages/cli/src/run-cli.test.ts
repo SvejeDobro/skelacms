@@ -642,6 +642,24 @@ describe('schema check and the migration files', () => {
     expect(result.err).toContain('0001_initial.json');
   });
 
+  test('a snapshot laid out again by a formatter or by git still passes', async () => {
+    change('0001_initial.json', (json) =>
+      `${JSON.stringify(JSON.parse(json), null, 4)}\n`.replaceAll('\n', '\r\n'),
+    );
+
+    expect((await check()).code).toBe(0);
+  });
+
+  test('SQL with Windows line endings fails, with the line for .gitattributes', async () => {
+    change('0001_initial.sql', (sql) => sql.replaceAll('\n', '\r\n'));
+
+    const result = await check();
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('DB_MIGRATION_LINE_ENDINGS');
+    expect(result.err).toContain('migrations/** text eol=lf');
+  });
+
   test('the last snapshot changed fails the same way', async () => {
     change('0002_add_body.json', (json) => json.replace('"text"', '"date"'));
 

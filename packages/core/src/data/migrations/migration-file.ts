@@ -20,7 +20,10 @@ const FILE_NAME = /^(\d{4})_([a-z0-9]+(?:_[a-z0-9]+)*)\.(sql|json)$/;
 
 /** What is needed in `.gitattributes` where git converts line endings. */
 const LINE_ENDINGS_HINT =
-  'It has Windows line endings. A migration is checked byte by byte, so add "migrations/** text eol=lf" to .gitattributes and check the files out again.';
+  'It has Windows line endings (CRLF). The SQL of a migration is checked byte by byte, because it is the code that runs. Git converts line endings on checkout where core.autocrlf is set: add the line "migrations/** text eol=lf" to .gitattributes, then check the file out again (git rm --cached, git checkout). An editor or a formatter can do the same: keep both away from this folder.';
+const BYTE_ORDER_MARK_HINT =
+  'It starts with a byte order mark (BOM), which an editor added. The SQL of a migration is checked byte by byte: save the file as UTF-8 without BOM, or restore it with git checkout.';
+const BYTE_ORDER_MARK = String.fromCodePoint(0xfeff);
 
 export interface MigrationHeader {
   readonly number: number;
@@ -173,12 +176,13 @@ export function readMigrations(
       );
       continue;
     }
-    if (sql.includes('\r') || snapshotText.includes('\r')) {
-      const which = sql.includes('\r') ? sqlFile : snapshotFile;
+    // The SQL is code: its bytes are what was reviewed and what is recorded.
+    // A snapshot is data, read as a model, so how it is laid out is nothing.
+    if (sql.startsWith(BYTE_ORDER_MARK) || sql.includes('\r')) {
       invalid(
-        ERROR_CODES.DB_MIGRATION_INVALID_FILE,
-        which,
-        `${which} cannot be used. ${LINE_ENDINGS_HINT}`,
+        ERROR_CODES.DB_MIGRATION_LINE_ENDINGS,
+        sqlFile,
+        `${sqlFile} cannot be used. ${sql.startsWith(BYTE_ORDER_MARK) ? BYTE_ORDER_MARK_HINT : LINE_ENDINGS_HINT}`,
       );
       continue;
     }
@@ -188,7 +192,10 @@ export function readMigrations(
       invalid(ERROR_CODES.DB_MIGRATION_INVALID_FILE, sqlFile, header);
       continue;
     }
-    const snapshot = parseSnapshot(snapshotFile, snapshotText);
+    const snapshot = parseSnapshot(
+      snapshotFile,
+      snapshotText.startsWith(BYTE_ORDER_MARK) ? snapshotText.slice(1) : snapshotText,
+    );
     if (typeof snapshot === 'string') {
       invalid(
         ERROR_CODES.DB_MIGRATION_INVALID_SNAPSHOT,
@@ -207,7 +214,9 @@ export function readMigrations(
       sql,
       snapshot,
       sqlChecksum: hashBytes(sql),
-      snapshotChecksum: hashBytes(snapshotText),
+      // Of the model, written the one way tooling writes it: a formatter or
+      // git may lay the file out again, and a changed value still changes this.
+      snapshotChecksum: hashBytes(formatSnapshot(snapshot)),
     });
   }
 
