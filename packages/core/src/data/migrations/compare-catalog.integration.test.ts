@@ -110,12 +110,15 @@ describe('a database that is what the model says', () => {
     ).toEqual([
       ['c', 'CHECK ((char_length(title) <= 200))'],
       ['c', 'CHECK (((slug COLLATE "C") ~ \'^[a-z0-9]+(-[a-z0-9]+)*$\'::text))'],
+      ['c', 'CHECK ((char_length(slug) <= 200))'],
       ['f', 'FOREIGN KEY (_document_id) REFERENCES content.articles(id) ON DELETE CASCADE'],
       ['u', 'UNIQUE (_document_id, _locale)'],
       ['p', 'PRIMARY KEY (id)'],
     ]);
     expect(locales?.constraints.every((constraint) => constraint.isPlain)).toBe(true);
-    expect(locales?.constraints[2]?.references).toEqual({
+    expect(
+      locales?.constraints.find((constraint) => constraint.kind === 'f')?.references,
+    ).toEqual({
       schema: 'content',
       table: 'articles',
       columns: ['id'],

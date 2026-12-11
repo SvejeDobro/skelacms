@@ -96,7 +96,7 @@ export async function updateDocument<Collection extends CollectionDefinition>(
   let rows: { main: Record<string, unknown>; locale: Record<string, unknown> };
   try {
     rows = await context.database.transaction().execute(async (transaction) => {
-      // The hooks run first. One may read the document, without a lock:
+      // The hooks run first (ADR 0072). One may read the document, without a lock:
       // every save increments the version and the UPDATE below checks it,
       // so a save that slipped in between fails this one as a conflict.
       const values = await runBeforeWrite(

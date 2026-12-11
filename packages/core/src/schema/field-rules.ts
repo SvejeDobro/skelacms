@@ -1,7 +1,7 @@
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
 import type { CollectionDefinition } from './collection-definition.ts';
-import type { FieldDefinition } from './field-definition.ts';
+import type { FieldDefinition, SlugField } from './field-definition.ts';
 
 /**
  * The rules a value of a field must keep, derived from its definition
@@ -24,6 +24,30 @@ export const MAX_TEXT_BYTES = 1_048_576;
  * input and by nothing else.
  */
 export const MAX_LENGTH_WITH_PATTERN = 1000;
+
+/**
+ * The longest slug, in characters (plan repository, ADR 0071). A `slug`
+ * field that names no `maxLength` has this one, and may name a lower one.
+ * A slug is indexed, and an index entry has a size limit.
+ */
+export const MAX_SLUG_LENGTH = 200;
+
+/**
+ * The limit of a slug field: its own, or the one every slug has.
+ *
+ * @throws CmsError `CONFIG_INVALID_LIMIT` when the definition names a limit that no slug can have.
+ *   The config validator refuses such a definition, so this is a definition that did not pass it.
+ */
+export function slugLimit(field: SlugField): number {
+  const limit = field.maxLength ?? MAX_SLUG_LENGTH;
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_SLUG_LENGTH) {
+    throw new CmsError(
+      ERROR_CODES.CONFIG_INVALID_LIMIT,
+      `The maxLength of a slug is a whole number from 1 to ${MAX_SLUG_LENGTH}. This definition did not pass the config validator.`,
+    );
+  }
+  return limit;
+}
 
 /**
  * The flags every pattern of a definition is compiled with: the config
@@ -51,7 +75,7 @@ export type FieldRules =
       /** Only ever beside a `maxLength` of at most `MAX_LENGTH_WITH_PATTERN`. */
       readonly pattern?: string;
     }
-  | { readonly kind: 'slug'; readonly maxLength?: number }
+  | { readonly kind: 'slug'; readonly maxLength: number }
   | { readonly kind: 'enum'; readonly options: readonly string[] }
   | { readonly kind: 'date'; readonly min?: string; readonly max?: string };
 
@@ -88,10 +112,7 @@ export function fieldRules(field: FieldDefinition): FieldRules {
       };
     }
     case 'slug':
-      return {
-        kind: 'slug',
-        ...(field.maxLength === undefined ? {} : { maxLength: field.maxLength }),
-      };
+      return { kind: 'slug', maxLength: slugLimit(field) };
     case 'enum':
       return { kind: 'enum', options: field.options.map((option) => option.value) };
     case 'date':

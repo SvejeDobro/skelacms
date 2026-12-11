@@ -59,7 +59,8 @@ const field: fc.Arbitrary<Omit<FieldDefinition, 'id'>> = fc.oneof(
       // As the config validator demands: no pattern without a maxLength.
       ...(pattern === undefined || maxLength === undefined ? {} : { pattern }),
     })),
-  fc.option(fc.integer({ min: 0, max: 6 }), { nil: undefined }).map((maxLength) => ({
+  // A slug has a limit from 1 to 200 (ADR 0071).
+  fc.option(fc.integer({ min: 1, max: 6 }), { nil: undefined }).map((maxLength) => ({
     type: 'slug' as const,
     from: 'alpha',
     ...(maxLength === undefined ? {} : { maxLength }),

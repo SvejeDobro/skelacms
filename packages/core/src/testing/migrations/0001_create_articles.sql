@@ -1,6 +1,6 @@
 -- skelacms migration 0001
 -- from: v1:sha256:46632c95630c0ba9d814949458fe12fd1da038e5ee6564fe45741b070d24c1c2
--- to:   v1:sha256:a3af9118be112378184bf3abed0d86872fd1f5f6043f534a0771dd693a7d52a7
+-- to:   v1:sha256:c03e5c4ab8d6cc68e30df3129f6ba01de0c19a4f363f28a19ee8253bd4fb40f1
 
 CREATE TABLE "content"."articles" (
   "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
@@ -46,6 +46,7 @@ CREATE TABLE "content"."articles__locales" (
   "title" text,
   CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check" CHECK (pg_catalog.char_length("title") <= 200),
   CONSTRAINT "col_7d5ycgx6_fld_tifuuzpi_format_check" CHECK (("slug" COLLATE pg_catalog."C") ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  CONSTRAINT "col_7d5ycgx6_fld_tifuuzpi_max_length_check" CHECK (pg_catalog.char_length("slug") <= 200),
   CONSTRAINT "col_7d5ycgx6_locales_document_fk" FOREIGN KEY ("_document_id") REFERENCES "content"."articles" ("id") ON DELETE CASCADE,
   CONSTRAINT "col_7d5ycgx6_locales_document_locale_key" UNIQUE ("_document_id", "_locale"),
   CONSTRAINT "col_7d5ycgx6_locales_pk" PRIMARY KEY ("id")
@@ -64,6 +65,7 @@ CREATE TABLE "published"."articles__locales" (
   "title" text,
   CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check" CHECK (pg_catalog.char_length("title") <= 200),
   CONSTRAINT "col_7d5ycgx6_fld_tifuuzpi_format_check" CHECK (("slug" COLLATE pg_catalog."C") ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  CONSTRAINT "col_7d5ycgx6_fld_tifuuzpi_max_length_check" CHECK (pg_catalog.char_length("slug") <= 200),
   CONSTRAINT "col_7d5ycgx6_locales_document_fk" FOREIGN KEY ("_document_id") REFERENCES "published"."articles" ("id") ON DELETE CASCADE,
   CONSTRAINT "col_7d5ycgx6_locales_document_locale_key" UNIQUE ("_document_id", "_locale"),
   CONSTRAINT "col_7d5ycgx6_locales_pk" PRIMARY KEY ("id")

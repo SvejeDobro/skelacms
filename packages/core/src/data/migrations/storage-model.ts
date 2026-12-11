@@ -1,6 +1,7 @@
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { FieldDefinition } from '../../schema/field-definition.ts';
+import { slugLimit } from '../../schema/field-rules.ts';
 import type { ConfigIssue } from '../../schema/validation/config-issue.ts';
 import {
   columnName,
@@ -205,7 +206,8 @@ function checksOf(
       if (field.maxLength !== undefined) checks.push(maxLength(field.maxLength));
       break;
     case 'slug':
-      if (field.maxLength !== undefined) checks.push(maxLength(field.maxLength));
+      // Every slug has a limit (ADR 0071).
+      checks.push(maxLength(slugLimit(field)));
       checks.push({
         kind: 'check',
         name: OBJECT_NAMES.slugFormat(collectionId, field.id),

@@ -1,15 +1,10 @@
 import type { SlugField } from '../../schema/field-definition.ts';
+import { slugLimit } from '../../schema/field-rules.ts';
 import { columnName, localeTableName, mainTableName } from '../migrations/database-names.ts';
 import { type WriteValue, writeRefused } from '../writes/check-write.ts';
 import { WORKING } from '../writes/written-document.ts';
 import type { BeforeWriteHook, HookContext, WriteToHook } from './hook.ts';
 import { slugify } from './slugify.ts';
-
-/**
- * The longest slug that is generated for a field without a `maxLength`.
- * A slug is indexed, and an index entry has a size limit.
- */
-export const GENERATED_SLUG_LIMIT = 200;
 
 /**
  * Generates a slug from its source field when the slug is empty
@@ -40,7 +35,7 @@ export const generateSlug: BeforeWriteHook = async (context, write) => {
     if (typeof source !== 'string' || source === '') continue;
     if (write.operation === 'update' && (await hasSlug(context, write.id, name, field))) continue;
 
-    const slug = slugify(source, field.maxLength ?? GENERATED_SLUG_LIMIT);
+    const slug = slugify(source, slugLimit(field));
     if (slug === '') {
       throw writeRefused(context.collection, [
         {

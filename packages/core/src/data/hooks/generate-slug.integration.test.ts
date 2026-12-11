@@ -131,6 +131,32 @@ describe('on a create', () => {
     },
   );
 
+  test('a slug of 201 characters is a validation error, never an error of the database', async () => {
+    const error = await refusal(create({ title: 'Naslov', slug: 'a'.repeat(201) }));
+    expect(error.code).toBe('VALIDATION_FAILED');
+    expect(error.details).toMatchObject({
+      problems: [{ field: 'slug', locale: 'hr', rule: 'maxLength' }],
+    });
+    expect((await create({ title: 'Naslov', slug: 'a'.repeat(200) })).slug).toHaveLength(200);
+  });
+
+  test('the database holds the same limit, for a write that would get past the check', async () => {
+    const error: unknown = await admin.handle
+      .withSchema('content')
+      .insertInto('articles__locales')
+      .values({
+        _document_id: (await create({ title: 'Naslov' })).id,
+        _locale: 'en',
+        slug: 'a'.repeat(201),
+      })
+      .execute()
+      .catch((caught: unknown) => caught);
+    expect(error).toMatchObject({
+      code: '23514',
+      constraint: 'col_7d5ycgx6_fld_tifuuzpi_max_length_check',
+    });
+  });
+
   test('such a title is saved when a slug comes with it', async () => {
     expect((await create({ title: '日本', slug: 'japan' })).slug).toBe('japan');
   });

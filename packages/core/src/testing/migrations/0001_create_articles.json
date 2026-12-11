@@ -165,6 +165,15 @@
           }
         },
         {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_tifuuzpi_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "slug",
+            "max": 200
+          }
+        },
+        {
           "kind": "foreignKey",
           "name": "col_7d5ycgx6_locales_document_fk",
           "columns": [
@@ -402,6 +411,15 @@
           "check": {
             "rule": "slugFormat",
             "column": "slug"
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_tifuuzpi_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "slug",
+            "max": 200
           }
         },
         {
