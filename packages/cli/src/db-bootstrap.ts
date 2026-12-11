@@ -1,4 +1,9 @@
-import { bootstrapDatabase, loginUserSql, OWNER_URL_VARIABLE } from '@skelacms/core';
+import {
+  bootstrapDatabase,
+  loginUserSql,
+  OWNER_URL_VARIABLE,
+  readDatabaseSettings,
+} from '@skelacms/core';
 
 import type { CliIo } from './cli-io.ts';
 import { UsageError } from './usage-error.ts';
@@ -25,7 +30,13 @@ export async function dbBootstrap(options: DbBootstrapOptions, io: CliIo): Promi
     );
   }
 
-  const result = await bootstrapDatabase({ connectionString, rolePrefix: options.rolePrefix });
+  const result = await bootstrapDatabase({
+    connectionString,
+    rolePrefix: options.rolePrefix,
+    // The owner's connection carries the strongest credentials there are:
+    // the same rule for TLS as for the server (ADR 0104).
+    settings: readDatabaseSettings(io.env),
+  });
   const sql = loginUserSql(result);
 
   io.out(

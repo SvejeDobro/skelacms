@@ -296,6 +296,41 @@ describe('the environment (ADR 0094)', () => {
   });
 });
 
+describe('the TLS options of a connection (ADR 0104)', () => {
+  const forms = [
+    'export const a = { rejectUnauthorized: false };\n',
+    "export const a = { 'rejectUnauthorized': true };\n",
+    'export const a = { checkServerIdentity: () => undefined };\n',
+    "import { connect } from 'node:tls';\nexport const a = connect;\n",
+    "import tls from 'tls';\nexport const a = tls;\n",
+    'export const a = (env: NodeJS.ProcessEnv) => env.NODE_TLS_REJECT_UNAUTHORIZED;\n',
+    "export const a = 'NODE_TLS_REJECT_UNAUTHORIZED';\n",
+  ];
+
+  test.each(forms)(
+    '%j is refused in product code, in tests, in the helpers and in scripts',
+    async (text) => {
+      for (const path of [
+        PRODUCT,
+        OUTSIDE,
+        TEST,
+        HELPER,
+        SCRIPT,
+        API_PACKAGE,
+        'packages/cli/src/bin.ts',
+      ]) {
+        const found = await problems(text, path);
+        expect(found, path).toHaveLength(1);
+        expect(found[0]).toContain('The TLS options of a connection are built in');
+      }
+    },
+  );
+
+  test.each(forms)('%j is allowed in the one file that builds them', async (text) => {
+    expect(await problems(text, CONNECTION)).toEqual([]);
+  });
+});
+
 describe('code made from text, and loose comparisons', () => {
   test('eval and new Function are refused', async () => {
     const found = await problems(

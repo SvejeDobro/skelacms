@@ -67,6 +67,14 @@ export type { LockedIds } from './schema/lockfile/schema-lockfile.ts';
 export { updateSchemaLock } from './schema/lockfile/update-schema-lock.ts';
 export type { SchemaLockInput, SchemaLockResult } from './schema/lockfile/update-schema-lock.ts';
 export {
+  CA_FILE_VARIABLE,
+  DEFAULT_DATABASE_SETTINGS,
+  readDatabaseSettings,
+  WITHOUT_TLS_VARIABLE,
+} from './data/database-settings.ts';
+export type { DatabaseSettings } from './data/database-settings.ts';
+export type { TlsLevel } from './data/connection-security.ts';
+export {
   ADMIN_LIMITS,
   DELIVERY_LIMITS,
   openAdminDatabase,

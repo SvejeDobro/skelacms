@@ -3,6 +3,7 @@ import type { Client } from 'pg';
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
 import { type DatabaseAddress, parseConnectionString } from './parse-connection-string.ts';
+import type { DatabaseSettings } from './database-settings.ts';
 import type { InstallationRoles } from './role-names.ts';
 import { checkServerVersion } from './server-version.ts';
 
@@ -14,6 +15,8 @@ export const DELIVERY_URL_VARIABLE = 'DATABASE_DELIVERY_URL';
 export interface ServerConnections {
   readonly adminConnectionString: string;
   readonly deliveryConnectionString: string;
+  /** What the environment says about the connection: see `readDatabaseSettings`. Without it a database on another host needs verified TLS. */
+  readonly settings?: DatabaseSettings | undefined;
 }
 
 /** One thing a connection of the server is or may do, and must not. */
@@ -331,10 +334,15 @@ async function readInstallation(
 export async function checkServerConnections(
   connections: ServerConnections,
 ): Promise<ConnectionProblem[]> {
-  const adminAddress = parseConnectionString(connections.adminConnectionString, ADMIN_URL_VARIABLE);
+  const adminAddress = parseConnectionString(
+    connections.adminConnectionString,
+    ADMIN_URL_VARIABLE,
+    connections.settings,
+  );
   const deliveryAddress = parseConnectionString(
     connections.deliveryConnectionString,
     DELIVERY_URL_VARIABLE,
+    connections.settings,
   );
   const problems: ConnectionProblem[] = [];
   const add = (

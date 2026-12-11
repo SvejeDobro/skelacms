@@ -1,4 +1,4 @@
-# Dependabot updates the GitHub Actions only.
+# Dependabot updates the GitHub Actions and the PostgreSQL image of CI.
 #
 # npm dependencies are not its job: an upgrade there is a pull request of
 # its own, made by hand (CONTRIBUTING.md, "Dependencies and the supply chain").
@@ -11,5 +11,17 @@ updates:
     # Nothing younger than seven days. Longer than the three days for npm
     # packages (minimumReleaseAge), because an action runs with the widest
     # privileges we have. The reason is in CONTRIBUTING.md.
+    cooldown:
+      default-days: 7
+  # The image of the test databases, pinned to a digest in
+  # .github/postgres/Dockerfile. Dependabot reads Dockerfiles, not the
+  # images named in a workflow, so its pull request changes that file only
+  # and fails scripts/lint/pinned-images.test.ts until the service container
+  # in .github/workflows/ci.yml names the same digest. That edit is made by
+  # hand, in the same pull request.
+  - package-ecosystem: docker
+    directory: /.github/postgres
+    schedule:
+      interval: weekly
     cooldown:
       default-days: 7

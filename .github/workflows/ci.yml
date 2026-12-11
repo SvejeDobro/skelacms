@@ -49,7 +49,10 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:18
+        # Pinned to a digest, like the actions to a commit. The same image as in
+        # .github/postgres/Dockerfile, which Dependabot updates; a test fails
+        # when the two differ.
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           # The same names as scripts/setup-dev.sh, so tests run the same way locally.
           POSTGRES_USER: skelacms
@@ -76,4 +79,11 @@ jobs:
       - name: Check the Node version
         run: node --version && node scripts/check-node-version.ts
       - run: pnpm install --frozen-lockfile
+      # A second PostgreSQL, with TLS and a certificate made for this run, on
+      # port 5433 (ADR 0104). Not a service container: it needs the
+      # certificate first. The script waits until it is ready and writes
+      # DATABASE_TLS_URL and DATABASE_TLS_CA_FILE for the tests, which fail
+      # in CI when the two are missing.
+      - name: Start PostgreSQL with TLS
+        run: ./scripts/ci/postgres-with-tls.sh "$RUNNER_TEMP/postgres-tls"
       - run: pnpm test:integration

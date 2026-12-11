@@ -35,6 +35,11 @@ configuration, skelacms.config.ts, with schema.lock.json and the folder
 "migrations" next to it. The configuration names the locales and imports
 the collections. It is read as text and never run.
 
+A database on another host is reached over verified TLS only. Its certificate
+authority is named with sslrootcert in the connection string or with
+SKELACMS_DATABASE_CA_FILE. Only SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS=true
+accepts such a database without verified TLS.
+
 Options for the schema commands, "db generate" and "db migrate":
   --config <path>     The configuration of the project. Default:
                       skelacms.config.ts in the folder the command runs in.
