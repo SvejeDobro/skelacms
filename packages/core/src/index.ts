@@ -54,6 +54,13 @@ export { LOCKFILE_NAME, readLockedIds } from './schema/lockfile/schema-lockfile.
 export type { LockedIds } from './schema/lockfile/schema-lockfile.ts';
 export { updateSchemaLock } from './schema/lockfile/update-schema-lock.ts';
 export type { SchemaLockInput, SchemaLockResult } from './schema/lockfile/update-schema-lock.ts';
+export { openDatabase } from './data/database.ts';
+export type { Database, DatabaseHandle } from './data/database.ts';
+export { DEVELOPMENT_USER } from './data/request-context.ts';
+export type { Actor, RequestContext } from './data/request-context.ts';
+export { createDocument } from './data/writes/create-document.ts';
+export type { SystemFields, WrittenDocument } from './data/writes/create-document.ts';
+export type { WriteProblem, WriteRule } from './data/writes/check-write.ts';
 export { writeShapeSchema } from './schema/document-schema.ts';
 export type { JsonSchema } from './schema/document-schema.ts';
 export { validateCollections } from './schema/validation/validate-collections.ts';

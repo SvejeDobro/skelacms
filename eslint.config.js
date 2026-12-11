@@ -115,6 +115,27 @@ const DATABASE_URL = [
   },
 ];
 
+/**
+ * Every value in a query is a parameter (ADR 0066). Kysely has ways around
+ * that; they are allowed in the files listed for this rule below, and the
+ * list is empty.
+ */
+const KYSELY = "ImportDeclaration[source.value='kysely']";
+const UNPARAMETERIZED_SQL = [
+  {
+    selector:
+      "MemberExpression[object.name='sql'][property.name=/^(raw|lit)$/], MemberExpression[object.name='sql'][property.value=/^(raw|lit)$/], MemberExpression[object.name='CompiledQuery'][property.name='raw'], MemberExpression[object.name='CompiledQuery'][property.value='raw']",
+    message:
+      'sql.raw, sql.lit and CompiledQuery.raw put text into a query without a parameter (ADR 0066). Use the sql template tag, whose values are parameters. An exception is a file listed in eslint.config.js, with its reason.',
+  },
+  {
+    // Under another name the rule above would not see the call.
+    selector: `${KYSELY} > ImportSpecifier[imported.name=/^(sql|CompiledQuery)$/]:not([local.name=/^(sql|CompiledQuery)$/]), ${KYSELY} > ImportNamespaceSpecifier, ${KYSELY} > ImportDefaultSpecifier`,
+    message:
+      'Import sql and CompiledQuery from kysely under their own names, and never the whole module, so the rule on unparameterized SQL sees them.',
+  },
+];
+
 /** @param {{ selector: string, message: string }[][]} parts */
 const restricted = (...parts) => ({ 'no-restricted-syntax': ['error', ...parts.flat()] });
 
@@ -159,43 +180,53 @@ export default defineConfig(
 
   // The invariants. From the general to the particular: the last block that
   // matches a file gives its list.
-  { files: ['**/*.ts'], rules: restricted(HASH, SEARCH_PATH, DATABASE_CLIENT, DATABASE_URL) },
+  {
+    files: ['**/*.ts'],
+    rules: restricted(HASH, SEARCH_PATH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL),
+  },
   {
     // No barrel files inside a package: only the entry point re-exports.
     files: SOURCE,
     ignores: ENTRY_POINTS,
-    rules: restricted(BARREL, HASH, SEARCH_PATH, DATABASE_CLIENT, DATABASE_URL),
+    rules: restricted(
+      BARREL,
+      HASH,
+      SEARCH_PATH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+    ),
   },
   {
     // A test may write SQL that mentions search_path, to show what is refused.
     files: TESTS,
-    rules: restricted(HASH, DATABASE_CLIENT, DATABASE_URL),
+    rules: restricted(HASH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL),
   },
   {
     files: SOURCE.map((pattern) => `${pattern}/*.test.ts`),
-    rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL),
+    rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL),
   },
   {
     // The one exemption from the search_path rule (ADR 0026). This file enforces
     // the same invariant: it refuses search_path in migration files, and has to
     // name it to do so. Every other rule applies to it. Do not add a second file.
     files: ['packages/core/src/data/migrations/sql-statements.ts'],
-    rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL),
+    rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL),
   },
   {
     // The one place that opens a connection.
     files: ['packages/core/src/data/parse-connection-string.ts'],
-    rules: restricted(BARREL, HASH, SEARCH_PATH, DATABASE_URL),
+    rules: restricted(BARREL, HASH, SEARCH_PATH, DATABASE_URL, UNPARAMETERIZED_SQL),
   },
   {
     // The test helpers: the development superuser and its connections live here.
     files: ['packages/core/src/data/testing/**'],
-    rules: restricted(BARREL, HASH, SEARCH_PATH),
+    rules: restricted(BARREL, HASH, SEARCH_PATH, UNPARAMETERIZED_SQL),
   },
   {
     // Loads DATABASE_URL from .env.local for the integration tests.
     files: ['vitest.config.ts'],
-    rules: restricted(HASH, SEARCH_PATH, DATABASE_CLIENT),
+    rules: restricted(HASH, SEARCH_PATH, DATABASE_CLIENT, UNPARAMETERIZED_SQL),
   },
 
   {

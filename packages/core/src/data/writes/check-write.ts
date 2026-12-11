@@ -68,7 +68,9 @@ export type WriteRule =
   /** Not the format of the field: a slug, a date. */
   | 'format'
   | 'min'
-  | 'max';
+  | 'max'
+  /** The locale of the write is not a locale of the project. */
+  | 'locale';
 
 export interface WriteProblem {
   /** The name of the field, or the key that was sent, shortened and without control characters. */

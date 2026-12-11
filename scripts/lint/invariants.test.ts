@@ -272,3 +272,45 @@ describe('the rule that was there before', () => {
     expect(await problems(text, 'packages/core/src/index.ts')).toEqual([]);
   });
 });
+
+describe('unparameterized SQL', () => {
+  const KYSELY = "import { CompiledQuery, sql } from 'kysely';\n";
+  const everywhere = [PRODUCT, TEST, HELPER, CONNECTION, SCRIPT];
+
+  test('the sql template tag is allowed: its values are parameters', async () => {
+    expect(
+      await problems(`${KYSELY}export const a = (v: string) => sql\`select \${v}\`;\n`, PRODUCT),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ['sql.raw', 'sql.raw(text)'],
+    ['sql.lit', 'sql.lit(text)'],
+    ["sql['raw']", "sql['raw'](text)"],
+    ['CompiledQuery.raw', 'CompiledQuery.raw(text)'],
+  ])('%s is refused in every file: the list of exceptions is empty', async (_name, call) => {
+    for (const filePath of everywhere) {
+      const found = await problems(
+        `${KYSELY}export const a = (text: string) => ${call};\n`,
+        filePath,
+      );
+      expect(found, filePath).toHaveLength(1);
+      expect(found[0]).toContain('without a parameter');
+    }
+  });
+
+  test.each([
+    [
+      'sql under another name',
+      "import { sql as s } from 'kysely';\nexport const a = s.raw('x');\n",
+    ],
+    [
+      'CompiledQuery under another name',
+      "import { CompiledQuery as Q } from 'kysely';\nexport const a = Q.raw('x');\n",
+    ],
+    ['the whole module', "import * as k from 'kysely';\nexport const a = k.sql.raw('x');\n"],
+  ])('%s is refused, because the rule could not see the call', async (_name, text) => {
+    const found = await problems(text, PRODUCT);
+    expect(found.some((message) => message.includes('under their own names'))).toBe(true);
+  });
+});

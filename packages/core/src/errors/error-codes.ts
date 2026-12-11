@@ -166,6 +166,8 @@ export const ERROR_CODES = {
 
   /** A write was refused: its input is not what the definition accepts. The details list every problem, without the values. */
   VALIDATION_FAILED: 'VALIDATION_FAILED',
+  /** A unique field has a value that another document holds. The details name the field and the locale, never the value. */
+  UNIQUE_VIOLATION: 'UNIQUE_VIOLATION',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
