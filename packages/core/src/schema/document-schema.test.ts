@@ -2,8 +2,9 @@ import { describe, expect, test } from 'vitest';
 
 import { articles } from '../testing/collections/articles/collection.ts';
 import type { CollectionDefinition } from './collection-definition.ts';
-import { writeDescriptionSchema, writeShapeSchema } from './document-schema.ts';
+import { writeShapeSchema } from './document-schema.ts';
 import { fieldRules } from './field-rules.ts';
+import { writeDescriptionSchema } from './write-description-schema.ts';
 
 const notes: CollectionDefinition = {
   schemaVersion: 1,

@@ -7,7 +7,7 @@ import type {
   SlugField,
   TextField,
 } from '../field-definition.ts';
-import { MAX_LENGTH_WITH_PATTERN } from '../field-rules.ts';
+import { MAX_LENGTH_WITH_PATTERN, PATTERN_FLAGS } from '../field-rules.ts';
 import { isIsoDate } from './identifiers.ts';
 import { quoteList } from './quote-list.ts';
 
@@ -182,7 +182,7 @@ function checkText(field: TextField, path: string, report: Report): void {
       );
     }
     try {
-      pattern = new RegExp(field.pattern, 'u');
+      pattern = new RegExp(field.pattern, PATTERN_FLAGS);
     } catch (error) {
       report(
         `${path}.pattern`,

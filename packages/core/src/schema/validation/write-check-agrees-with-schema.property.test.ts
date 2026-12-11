@@ -4,8 +4,9 @@ import { expect, test } from 'vitest';
 
 import { checkWrite } from '../../data/writes/check-write.ts';
 import type { CollectionDefinition } from '../collection-definition.ts';
-import { writeDescriptionSchema, writeShapeSchema } from '../document-schema.ts';
+import { writeShapeSchema } from '../document-schema.ts';
 import type { FieldDefinition } from '../field-definition.ts';
+import { writeDescriptionSchema } from '../write-description-schema.ts';
 
 // The check of the data layer and the JSON Schema that describes a write
 // come from one list of rules (plan repository, ADR 0068). This test keeps
@@ -20,8 +21,24 @@ import type { FieldDefinition } from '../field-definition.ts';
 // `required`, read-only fields, and dates that do not exist or are outside
 // their limits. The generators below stay clear of all of them.
 
-/** Patterns that cannot backtrack. Never a generated one. */
-const HARMLESS_PATTERNS = ['^[a-z]*$', '^[A-Z0-9-]+$', '^a', 'b$', '^.{0,3}$'] as const;
+/**
+ * Patterns that cannot backtrack. Never a generated one.
+ *
+ * The last three mean something else without the flag "u": a property of a
+ * character, a character outside the Basic Multilingual Plane counted as
+ * one, and such a character in a class. Ajv compiles a pattern with "u";
+ * if the check ever used other flags, these are the patterns that show it.
+ */
+const HARMLESS_PATTERNS = [
+  '^[a-z]*$',
+  '^[A-Z0-9-]+$',
+  '^a',
+  'b$',
+  '^.{0,3}$',
+  '^\\p{L}+$',
+  '^.$',
+  '^[🙂a]+$',
+] as const;
 
 const NAMES = ['alpha', 'beta', 'gamma', 'delta'] as const;
 const OPTIONS = ['a', 'b', 'idea', 'A', ''] as const;
@@ -73,10 +90,29 @@ const collection: fc.Arbitrary<CollectionDefinition> = fc
     ),
   }));
 
+/** Values chosen to sit on the edges of the patterns and formats above. */
+const SAMPLES = [
+  ...OPTIONS,
+  'abc',
+  'ABC-1',
+  'a-b',
+  'a--b',
+  '-a',
+  'Ab',
+  'čć',
+  '🙂🙂',
+  '🙂',
+  'č',
+  'p',
+  'pL',
+  'a🙂',
+  'p{L}',
+] as const;
+
 /** Text without NUL and without lone surrogates: what both sides can judge. */
 const text = fc.oneof(
   fc.string({ unit: 'grapheme', maxLength: 8 }).filter((value) => !value.includes('\0')),
-  fc.constantFrom(...OPTIONS, 'abc', 'ABC-1', 'a-b', 'a--b', '-a', 'Ab', 'čć', '🙂🙂'),
+  fc.constantFrom(...SAMPLES),
   // Real dates, and strings that are not written as a date at all.
   fc.constantFrom('2026-12-11', '2024-02-29', '1999-01-01', '2026-1-1', '11.12.2026.', '2026'),
 );
@@ -135,6 +171,30 @@ test('the check of the data layer and Ajv on the description agree', () => {
   expect(accepted).toBeGreaterThan(100);
   expect(refused).toBeGreaterThan(100);
 });
+
+test.each(HARMLESS_PATTERNS)(
+  'the pattern %s means the same to the check and to Ajv, on every sample',
+  (pattern) => {
+    // Every pair, not a random choice of them: a pattern compiled with
+    // other flags than Ajv's differs on a few values only.
+    const given: CollectionDefinition = {
+      schemaVersion: 1,
+      id: 'col_aaaaaaaa',
+      name: 'notes',
+      labels: { singular: { en: 'Note' }, plural: { en: 'Notes' } },
+      drafts: true,
+      fields: { alpha: { id: 'fld_aaaaaaab', type: 'text', maxLength: 6, pattern } },
+    };
+    const bySchema = ajv.compile(writeDescriptionSchema(given));
+    for (const sample of SAMPLES) {
+      expect([sample, accepts(given, { alpha: sample })]).toEqual([
+        sample,
+        bySchema({ alpha: sample }),
+      ]);
+    }
+    ajv.removeSchema();
+  },
+);
 
 test('what the check accepts has the shape that is run', () => {
   fc.assert(

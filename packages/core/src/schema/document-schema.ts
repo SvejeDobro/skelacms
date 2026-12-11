@@ -1,12 +1,13 @@
 import type { CollectionDefinition } from './collection-definition.ts';
-import { DATE_PATTERN, type FieldRules, SLUG_PATTERN, writableFields } from './field-rules.ts';
+import { type FieldRules, writableFields } from './field-rules.ts';
 
 /**
- * The two JSON Schemas of what a write sends (plan repository, ADR 0068).
- * Both come from the list of rules of each field.
+ * The JSON Schema that is run on what a write sends (plan repository,
+ * ADR 0068). It comes from the list of rules of each field.
  *
- * They are two on purpose, and must not be merged:
- * - the shape is what an API package compiles and runs on a request;
+ * There is a second schema of a write, the description, in a module of its
+ * own. The two must not be merged:
+ * - the shape, here, is what an API package compiles and runs on a request;
  * - the description is documentation, for OpenAPI and the SDK, and is
  *   never compiled for checking a request.
  *
@@ -24,19 +25,8 @@ export function writeShapeSchema(collection: CollectionDefinition): JsonSchema {
   return objectOf(collection, () => ({ type: ['string', 'null'] }));
 }
 
-/**
- * The description of a write, with every rule JSON Schema can express.
- * Documentation only.
- *
- * What it cannot say, and only the data layer checks: the size of a text in
- * bytes, NUL characters and lone surrogates, `required` (which depends on
- * the operation and the locale), that a date exists, and the limits of a date.
- */
-export function writeDescriptionSchema(collection: CollectionDefinition): JsonSchema {
-  return objectOf(collection, describe);
-}
-
-function objectOf(
+/** The object schema of a write, with one property for each writable field. */
+export function objectOf(
   collection: CollectionDefinition,
   property: (rules: FieldRules) => JsonSchema,
 ): JsonSchema {
@@ -47,27 +37,4 @@ function objectOf(
       writableFields(collection).map(({ name, rules }) => [name, property(rules)]),
     ),
   };
-}
-
-function describe(rules: FieldRules): JsonSchema {
-  const type = ['string', 'null'];
-  switch (rules.kind) {
-    case 'text':
-      return {
-        type,
-        ...(rules.minLength === undefined ? {} : { minLength: rules.minLength }),
-        ...(rules.maxLength === undefined ? {} : { maxLength: rules.maxLength }),
-        ...(rules.pattern === undefined ? {} : { pattern: rules.pattern }),
-      };
-    case 'slug':
-      return {
-        type,
-        ...(rules.maxLength === undefined ? {} : { maxLength: rules.maxLength }),
-        pattern: SLUG_PATTERN,
-      };
-    case 'enum':
-      return { enum: [...rules.options, null] };
-    case 'date':
-      return { type, format: 'date', pattern: DATE_PATTERN };
-  }
 }

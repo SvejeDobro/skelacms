@@ -54,5 +54,7 @@ export { LOCKFILE_NAME, readLockedIds } from './schema/lockfile/schema-lockfile.
 export type { LockedIds } from './schema/lockfile/schema-lockfile.ts';
 export { updateSchemaLock } from './schema/lockfile/update-schema-lock.ts';
 export type { SchemaLockInput, SchemaLockResult } from './schema/lockfile/update-schema-lock.ts';
+export { writeShapeSchema } from './schema/document-schema.ts';
+export type { JsonSchema } from './schema/document-schema.ts';
 export { validateCollections } from './schema/validation/validate-collections.ts';
 export type { ValidationOptions } from './schema/validation/validate-collections.ts';

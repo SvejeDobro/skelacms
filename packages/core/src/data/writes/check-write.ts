@@ -6,6 +6,7 @@ import {
   fieldRules,
   type FieldRules,
   MAX_TEXT_BYTES,
+  PATTERN_FLAGS,
   SLUG_PATTERN,
 } from '../../schema/field-rules.ts';
 import { isIsoDate } from '../../schema/validation/identifiers.ts';
@@ -296,7 +297,7 @@ function checkValue(name: string, rules: FieldRules, value: string): Found | und
       // Last, and only on a value that passed the length check. The rules
       // hold a pattern only for a field with a small maxLength (ADR 0061):
       // that bound is what limits how long a bad pattern can run.
-      if (rules.pattern !== undefined && !new RegExp(rules.pattern, 'u').test(value)) {
+      if (rules.pattern !== undefined && !new RegExp(rules.pattern, PATTERN_FLAGS).test(value)) {
         return { rule: 'pattern', message: `"${name}" does not match its pattern.` };
       }
       return undefined;

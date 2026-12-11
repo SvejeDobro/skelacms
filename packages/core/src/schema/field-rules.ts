@@ -26,6 +26,13 @@ export const MAX_TEXT_BYTES = 1_048_576;
 export const MAX_LENGTH_WITH_PATTERN = 1000;
 
 /**
+ * The flags every pattern of a definition is compiled with: the config
+ * validator and the check of a write use them, and they are the flags Ajv
+ * uses for `pattern`, so that the published schema means the same.
+ */
+export const PATTERN_FLAGS = 'u';
+
+/**
  * The format of a slug (ADR 0053). Linear: no nested quantifier.
  *
  * An empty string is not a slug. A slug is generated before the check of a
