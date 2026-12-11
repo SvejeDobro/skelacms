@@ -25,10 +25,9 @@ type FieldValue<Field extends FieldDefinition> = Field extends EnumField
  *
  * **A localized field may be empty in both, whatever it requires.** The
  * type describes a read in any locale: `'always'` holds in the default
- * locale only (ADR 0059), a document may be published with a locale
- * unfinished until publishing decides otherwise (pull request 8), and a
- * read returns what its locale holds unless it asks for fallback (ADR
- * 0079). The type does not know the locale or the option, so it says what
+ * locale only on a save (ADR 0059), a locale that holds no value is not
+ * published at all (ADR 0083), and a read returns what its locale holds
+ * unless it asks for fallback (ADR 0079). The type does not know the locale or the option, so it says what
  * is true in every case.
  */
 type Empty<
