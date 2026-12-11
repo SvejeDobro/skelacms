@@ -370,8 +370,10 @@ export default defineConfig(
   },
 
   {
-    // Tool configuration files must use a default export.
-    files: ['*.config.js', '*.config.ts'],
+    // Tool configuration files must use a default export. The configuration
+    // of a skela cms project is one: the tools and the server look for its
+    // default export (plan repository, ADR 0093).
+    files: ['*.config.js', '*.config.ts', '**/skelacms.config.ts'],
     rules: { 'no-restricted-exports': 'off' },
   },
 

@@ -1,0 +1,208 @@
+import { describe, expect, test } from 'vitest';
+
+import { articles } from '../../testing/collections/articles/collection.ts';
+import config from '../../testing/skelacms.config.ts';
+import { defineConfig } from '../project-config.ts';
+import { validateConfig } from './validate-config.ts';
+
+const valid = { locales: ['hr', 'en'], defaultLocale: 'hr', collections: [] };
+
+/** The issues as "path: CODE", which is what a test should match on. */
+const issues = (input: unknown): string[] =>
+  validateConfig(input).map(({ path, code }) => `${path}: ${code}`);
+
+describe('a valid configuration', () => {
+  test('has locales, a default locale that is one of them, and collections', () => {
+    expect(validateConfig(valid)).toEqual([]);
+    expect(validateConfig({ ...valid, locales: ['pt-BR', 'sr-Latn-RS', 'hr'] })).toEqual([]);
+  });
+
+  test('the configuration of this repository is one', () => {
+    expect(validateConfig(config)).toEqual([]);
+  });
+
+  test('defineConfig returns its argument unchanged', () => {
+    const input = { locales: ['hr', 'en'], defaultLocale: 'hr', collections: [articles] } as const;
+
+    expect(defineConfig(input)).toBe(input);
+  });
+
+  test('the types refuse a default locale that is not listed, and an empty list', () => {
+    // @ts-expect-error "de" is not one of the locales
+    defineConfig({ locales: ['hr', 'en'], defaultLocale: 'de', collections: [] });
+    // @ts-expect-error a project has at least one locale
+    defineConfig({ locales: [], defaultLocale: 'hr', collections: [] });
+    // The value check says the same to a file that was not type checked.
+    expect(issues({ ...valid, defaultLocale: 'de' })).toEqual([
+      'defaultLocale: CONFIG_UNKNOWN_LOCALE',
+    ]);
+  });
+});
+
+describe('the shape', () => {
+  test.each<[string, unknown]>([
+    ['a string', 'hr'],
+    ['a list', [valid]],
+    ['null', null],
+    ['undefined', undefined],
+    ['an instance of a class', new Map()],
+  ])('%s is not a configuration', (_name, input) => {
+    expect(issues(input)).toEqual([': CONFIG_INVALID_OPTION_VALUE']);
+  });
+
+  test('every option that is missing is reported, not the first', () => {
+    expect(issues({})).toEqual([
+      'locales: CONFIG_MISSING_OPTION',
+      'defaultLocale: CONFIG_MISSING_OPTION',
+      'collections: CONFIG_MISSING_OPTION',
+    ]);
+  });
+
+  test('an unknown key is an error, and the message names the options there are', () => {
+    const found = validateConfig({ ...valid, locale: 'hr', drafts: true });
+
+    expect(found.map(({ path, code }) => `${path}: ${code}`)).toEqual([
+      'locale: CONFIG_UNKNOWN_OPTION',
+      'drafts: CONFIG_UNKNOWN_OPTION',
+    ]);
+    expect(found[0]?.message).toContain('"locales", "defaultLocale", "collections"');
+  });
+
+  test('a key a client could not have written safely is cut short and cleaned in the message', () => {
+    const [issue] = validateConfig({ ...valid, ['x'.repeat(500) + '\n\x1b[31m']: 1 });
+
+    expect(issue?.code).toBe('CONFIG_UNKNOWN_OPTION');
+    expect(issue?.message.length).toBeLessThan(250);
+    expect(issue?.message).not.toContain('\x1b');
+  });
+
+  test.each<[string, unknown]>([
+    ['a string', 'hr'],
+    ['an empty list', []],
+    ['an object', { hr: true }],
+    ['null', null],
+  ])('locales as %s are refused', (_name, locales) => {
+    expect(issues({ ...valid, locales })).toEqual(['locales: CONFIG_INVALID_OPTION_VALUE']);
+  });
+
+  test.each<[string, unknown]>([
+    ['a number', 7],
+    ['an empty string', ''],
+    ['uppercase', 'HR'],
+    ['an underscore', 'pt_BR'],
+    ['a name of a collation', 'hr-x-icu"; drop table x; --'],
+    ['a quote', 'hr"'],
+    ['a space', 'hr '],
+    ['a line break', 'hr\n'],
+    ['one letter', 'h'],
+    ['a part that is too long', 'hr-abcdefghi'],
+    ['null', null],
+  ])('a locale that is %s does not have the shape of a locale', (_name, locale) => {
+    const found = validateConfig({ ...valid, locales: ['hr', locale] });
+
+    expect(found.map(({ path, code }) => `${path}: ${code}`)).toEqual([
+      'locales[1]: CONFIG_INVALID_LOCALE',
+    ]);
+    // The message does not repeat what was written.
+    if (typeof locale === 'string' && locale.length > 3) {
+      expect(found[0]?.message).not.toContain(locale);
+    }
+  });
+
+  test('a locale listed twice is refused, and the default locale is then not judged', () => {
+    expect(issues({ ...valid, locales: ['hr', 'en', 'hr'], defaultLocale: 'de' })).toEqual([
+      'locales[2]: CONFIG_DUPLICATE_LOCALE',
+    ]);
+  });
+
+  test('the default locale is one of the locales, exactly as written', () => {
+    expect(issues({ ...valid, defaultLocale: 'de' })).toEqual([
+      'defaultLocale: CONFIG_UNKNOWN_LOCALE',
+    ]);
+    expect(issues({ ...valid, defaultLocale: 'HR' })).toEqual([
+      'defaultLocale: CONFIG_UNKNOWN_LOCALE',
+    ]);
+    expect(issues({ ...valid, defaultLocale: ['hr'] })).toEqual([
+      'defaultLocale: CONFIG_INVALID_OPTION_VALUE',
+    ]);
+  });
+
+  test('collections are a list; what is in it is the check of the collections', () => {
+    expect(issues({ ...valid, collections: { articles } })).toEqual([
+      'collections: CONFIG_INVALID_OPTION_VALUE',
+    ]);
+    expect(issues({ ...valid, collections: [{ nonsense: true }] })).toEqual([]);
+  });
+});
+
+describe('no secret in the configuration (ADR 0093)', () => {
+  const PASSWORD = 'hunter2-s3cret';
+
+  test.each([
+    'url',
+    'databaseUrl',
+    'DATABASE_ADMIN_URL',
+    'password',
+    'dbPassword',
+    'secret',
+    'sessionSecret',
+    'token',
+    'apiToken',
+    'TOKEN',
+    'credential',
+    'awsCredentials',
+  ])('the key "%s" is refused with the code for a secret, not as an unknown key', (key) => {
+    const found = validateConfig({ ...valid, [key]: PASSWORD });
+
+    expect(found.map(({ path, code }) => `${path}: ${code}`)).toEqual([
+      `${key}: CONFIG_SECRET_IN_CONFIGURATION`,
+    ]);
+    expect(found[0]?.message).toContain('environment');
+    expect(JSON.stringify(found)).not.toContain(PASSWORD);
+  });
+
+  test('such a key is found at any depth, also inside a list and under a key that is not known', () => {
+    expect(
+      issues({
+        ...valid,
+        delivery: { corsOrigins: ['https://shop.example'], auth: [{ token: PASSWORD }] },
+      }),
+    ).toEqual([
+      'delivery.auth[0].token: CONFIG_SECRET_IN_CONFIGURATION',
+      'delivery: CONFIG_UNKNOWN_OPTION',
+    ]);
+  });
+
+  test.each([
+    `postgres://app:${PASSWORD}@db.example/shop`,
+    `postgresql://app:${PASSWORD}@db.example/shop`,
+    `POSTGRES://app:${PASSWORD}@db.example/shop`,
+  ])('a connection string is refused wherever it stands, and is not repeated: %s', (value) => {
+    const found = validateConfig({ ...valid, database: value, extra: { list: [value] } });
+
+    expect(found.map(({ path, code }) => `${path}: ${code}`)).toEqual([
+      'database: CONFIG_SECRET_IN_CONFIGURATION',
+      'extra.list[0]: CONFIG_SECRET_IN_CONFIGURATION',
+      'database: CONFIG_UNKNOWN_OPTION',
+      'extra: CONFIG_UNKNOWN_OPTION',
+    ]);
+    expect(JSON.stringify(found)).not.toContain(PASSWORD);
+    expect(JSON.stringify(found)).not.toContain('db.example');
+  });
+
+  test('the definitions are not searched: a field may be named "token"', () => {
+    const collection = {
+      name: 'sessions',
+      fields: { token: { type: 'text' }, url: { type: 'text' } },
+    };
+
+    expect(issues({ ...valid, collections: [collection] })).toEqual([]);
+  });
+
+  test('a value that contains itself ends the search', () => {
+    const loop: Record<string, unknown> = {};
+    loop['again'] = loop;
+
+    expect(issues({ ...valid, loop })).toEqual(['loop: CONFIG_UNKNOWN_OPTION']);
+  });
+});

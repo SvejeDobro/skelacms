@@ -1,12 +1,19 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
-import { LOCKFILE_NAME, MIGRATIONS_DIRECTORY } from '@skelacms/core';
+import {
+  CONFIG_FILE_NAME,
+  CONFIG_ISSUE_OWNER,
+  type ConfigIssue,
+  ERROR_CODES,
+  LOCKFILE_NAME,
+  MIGRATIONS_DIRECTORY,
+  type SourcePosition,
+  validateConfig,
+} from '@skelacms/core';
+import { readConfigText } from '@skelacms/schema-source';
 
 import { UsageError } from './usage-error.ts';
-
-/** The name of a definition file inside the folder of its collection (ADR 0022). */
-const DEFINITION_FILE = 'collection.ts';
 
 export interface DefinitionFile {
   /** Absolute path. */
@@ -14,11 +21,40 @@ export interface DefinitionFile {
   /** The path as messages show it: relative to where the command runs. */
   readonly shownAs: string;
   readonly text: string;
+  /** The name the configuration imports from the file, which the file must export. */
+  readonly importedAs: string;
+  /** Where that import is in the configuration. */
+  readonly importPosition: SourcePosition;
 }
 
-export interface Project {
+/** Where the configuration of a project is, and with it the project. */
+export interface ProjectLocation {
+  /** The folder of the configuration: the root of the project (ADR 0093). */
+  readonly root: string;
+  /** Absolute path of the configuration file. */
+  readonly configPath: string;
+  /** The path as messages show it: relative to where the command runs. */
+  readonly configShownAs: string;
+  /** Any path, as messages show it. */
+  readonly shown: (path: string) => string;
+}
+
+export interface Project extends ProjectLocation {
+  /**
+   * What is wrong with the configuration file: its source, its imports and
+   * its values. With any issue the rest of the project is not judged.
+   */
+  readonly issues: readonly ConfigIssue[];
+  /**
+   * What the configuration holds besides its collections, as read from its
+   * text and checked. Empty when there are issues.
+   */
+  readonly settings: Readonly<Record<string, unknown>>;
+  /** The locales of the project. Empty when there are issues. */
+  readonly locales: readonly string[];
+  /** The definition files the configuration imports, in the order it lists them. */
   readonly files: readonly DefinitionFile[];
-  /** The lockfile sits next to the collections folder, in the project root (ADR 0044). */
+  /** The lockfile sits next to the configuration (ADR 0093). */
   readonly lockfilePath: string;
   readonly lockfileShownAs: string;
   /** `undefined` when the project has no lockfile yet. */
@@ -26,38 +62,131 @@ export interface Project {
 }
 
 /**
- * Reads the definition files and the schema lockfile of a project.
+ * Finds the configuration of the project: `skelacms.config.ts` in the
+ * folder the command runs in, or the file `--config` names. Nothing of it
+ * is read.
  *
- * A collection is a folder inside the collections folder with a
- * `collection.ts` in it. Other folders and files are left alone.
- *
- * @param cwd       the folder the command runs in
- * @param directory the collections folder, absolute or relative to `cwd`
+ * @param cwd    the folder the command runs in
+ * @param config the value of `--config`, absolute or relative to `cwd`
  */
-export function readProject(cwd: string, directory: string): Project {
-  const collectionsPath = resolve(cwd, directory);
-  if (!existsSync(collectionsPath) || !statSync(collectionsPath).isDirectory()) {
+export function locateProject(cwd: string, config: string | undefined): ProjectLocation {
+  const configPath = resolve(cwd, config ?? CONFIG_FILE_NAME);
+  if (!existsSync(configPath) || !statSync(configPath).isFile()) {
     throw new UsageError(
-      `There is no folder "${directory}". Say where the collections are with --dir <folder>.`,
+      config === undefined
+        ? `There is no ${CONFIG_FILE_NAME} in this folder. Run the command in the root of the project, or name the configuration with --config <path>.`
+        : `There is no file "${config}". --config names the configuration of the project, a file such as ${CONFIG_FILE_NAME}.`,
     );
   }
-  const shown = (path: string): string => relative(cwd, path).replaceAll('\\', '/');
+  const shown = (path: string): string => relative(cwd, path).replaceAll('\\', '/') || '.';
+  return { root: dirname(configPath), configPath, configShownAs: shown(configPath), shown };
+}
 
-  const files: DefinitionFile[] = [];
-  // Sorted, so that the output does not depend on the file system.
-  for (const name of readdirSync(collectionsPath).sort()) {
-    const path = join(collectionsPath, name, DEFINITION_FILE);
-    if (!existsSync(path)) continue;
-    files.push({ path, shownAs: shown(path), text: readFileSync(path, 'utf8') });
-  }
+/** Whether a path is the folder or something inside it. Both are absolute. */
+function isInside(folder: string, path: string): boolean {
+  const fromFolder = relative(folder, path);
+  return fromFolder !== '' && !fromFolder.startsWith('..') && !isAbsolute(fromFolder);
+}
 
-  const lockfilePath = join(dirname(collectionsPath), LOCKFILE_NAME);
-  return {
-    files,
+/**
+ * Reads the configuration of a project, the definition files it imports
+ * and the schema lockfile (plan repository, ADR 0093).
+ *
+ * Nothing is imported: the configuration is read from its text, as the
+ * definitions are (ADR 0045), and its relative imports are followed by
+ * reading the files they name. An import that leaves the folder of the
+ * configuration is refused, and so is one that only looks as if it stayed:
+ * the real path of the file, behind any link, must be inside too.
+ *
+ * @param cwd    the folder the command runs in
+ * @param config the value of `--config`
+ */
+export function readProject(cwd: string, config: string | undefined): Project {
+  const location = locateProject(cwd, config);
+  const { root, configPath, configShownAs, shown } = location;
+  const lockfilePath = join(root, LOCKFILE_NAME);
+  const lockfile = {
     lockfilePath,
     lockfileShownAs: shown(lockfilePath),
     lockfileText: existsSync(lockfilePath) ? readFileSync(lockfilePath, 'utf8') : undefined,
   };
+  const withIssues = (issues: readonly ConfigIssue[]): Project => ({
+    ...location,
+    ...lockfile,
+    issues,
+    settings: {},
+    locales: [],
+    files: [],
+  });
+
+  const reading = readConfigText(readFileSync(configPath, 'utf8'), configShownAs);
+  if (reading.settings === undefined) return withIssues(reading.issues);
+
+  // The value check, with each issue pointed at the place in the file.
+  const settings = {
+    ...reading.settings,
+    ...(reading.collections === undefined ? {} : { collections: [] }),
+  };
+  // They are printed in the order of the file; one without a place comes last.
+  const place = (issue: ConfigIssue): number =>
+    issue.position === undefined
+      ? Number.MAX_SAFE_INTEGER
+      : issue.position.line * 100_000 + issue.position.column;
+  const issues: ConfigIssue[] = validateConfig(settings)
+    .map((issue): ConfigIssue => {
+      const position = reading.positions.get(issue.path);
+      return position === undefined ? issue : { ...issue, position };
+    })
+    .sort((a, b) => place(a) - place(b));
+
+  const files: DefinitionFile[] = [];
+  const realRoot = realpathSync(root);
+  for (const collection of reading.collections ?? []) {
+    const refuse = (message: string): void => {
+      issues.push({
+        collection: CONFIG_ISSUE_OWNER,
+        path: '',
+        code: ERROR_CODES.CONFIG_SOURCE_IMPORT_NOT_RESOLVED,
+        message,
+        position: collection.position,
+      });
+    };
+    const from = `The import of "${collection.name}"`;
+    const path = resolve(root, collection.specifier);
+
+    if (!collection.specifier.endsWith('.ts')) {
+      refuse(
+        `${from} names no TypeScript file. Write the path with its extension: './collections/${collection.name}/collection.ts'.`,
+      );
+    } else if (!isInside(root, path)) {
+      refuse(
+        `${from} leaves the project. A definition file is inside the folder of the configuration.`,
+      );
+    } else if (!existsSync(path) || !statSync(path).isFile()) {
+      refuse(`${from} names a file that is not there: ${shown(path)}.`);
+    } else if (!isInside(realRoot, realpathSync(path))) {
+      refuse(
+        `${from} follows a link out of the project. A definition file is inside the folder of the configuration.`,
+      );
+    } else if (files.some((file) => file.path === path)) {
+      refuse(
+        `${from} names a file that another import already names. A file defines one collection.`,
+      );
+    } else {
+      files.push({
+        path,
+        shownAs: shown(path),
+        text: readFileSync(path, 'utf8'),
+        importedAs: collection.name,
+        importPosition: collection.position,
+      });
+    }
+  }
+  if (issues.length > 0) return withIssues(issues);
+
+  // The value check has shown that the locales are a list of locales.
+  const locales = (settings as { locales?: readonly string[] }).locales ?? [];
+  return { ...location, ...lockfile, issues: [], settings: reading.settings, locales, files };
 }
 
 export interface MigrationsFolder {
@@ -73,15 +202,12 @@ export interface MigrationsFolder {
 
 /**
  * Reads the migrations folder of a project: `migrations`, next to the
- * collections folder (ADR 0050). Every regular file is read: a file that is
- * no migration is a problem to report, not one to skip. Subfolders are left
- * alone.
- *
- * @param cwd       the folder the command runs in
- * @param directory the collections folder, absolute or relative to `cwd`
+ * configuration (ADR 0050, 0093). Every regular file is read: a file that
+ * is no migration is a problem to report, not one to skip. Subfolders are
+ * left alone.
  */
-export function readMigrationsFolder(cwd: string, directory: string): MigrationsFolder {
-  const path = join(dirname(resolve(cwd, directory)), MIGRATIONS_DIRECTORY);
+export function readMigrationsFolder(project: ProjectLocation): MigrationsFolder {
+  const path = join(project.root, MIGRATIONS_DIRECTORY);
   const exists = existsSync(path) && statSync(path).isDirectory();
   // Sorted, so that the output does not depend on the file system.
   const files = exists
@@ -91,5 +217,5 @@ export function readMigrationsFolder(cwd: string, directory: string): Migrations
         .sort()
         .map((name) => ({ name, content: readFileSync(join(path, name), 'utf8') }))
     : [];
-  return { path, shownAs: relative(cwd, path).replaceAll('\\', '/') || '.', exists, files };
+  return { path, shownAs: project.shown(path), exists, files };
 }

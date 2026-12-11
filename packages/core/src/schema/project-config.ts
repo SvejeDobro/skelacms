@@ -1,0 +1,37 @@
+import type { CollectionDefinition } from './collection-definition.ts';
+
+/** The name of the configuration file, in the root of a project (plan repository, ADR 0093). */
+export const CONFIG_FILE_NAME = 'skelacms.config.ts';
+
+/**
+ * The configuration of a project (plan repository, ADR 0093): what the
+ * tooling and the server must agree on. It is the same in every
+ * environment and holds no secret; what differs between a laptop and
+ * production comes from the environment.
+ */
+export interface ProjectConfig {
+  /** The locales of the project, at least one. */
+  readonly locales: readonly string[];
+  /** The locale in which `required: 'always'` holds (ADR 0059). One of `locales`. */
+  readonly defaultLocale: string;
+  /** The collections, each imported from its definition file. */
+  readonly collections: readonly CollectionDefinition[];
+}
+
+/**
+ * Declares the configuration of a project. It returns its argument
+ * unchanged, as `defineCollection` does: the tools read the file from its
+ * text and never import it (ADR 0045), so anything this function did to the
+ * value would be seen by the server and by nothing else.
+ *
+ * The file must contain literals only, and name its collections by
+ * imports. That, and everything else TypeScript cannot express, is checked
+ * by `skelacms schema check`.
+ */
+export function defineConfig<const Locales extends readonly [string, ...string[]]>(config: {
+  readonly locales: Locales;
+  readonly defaultLocale: Locales[number];
+  readonly collections: readonly CollectionDefinition[];
+}): ProjectConfig {
+  return config;
+}

@@ -1,5 +1,6 @@
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
+import { LOCALE_SHAPE } from '../schema/locale.ts';
 import type { AdminHandle, DeliveryHandle } from './database.ts';
 
 /**
@@ -41,8 +42,7 @@ interface ContextBase {
   readonly locales: readonly string[];
   /**
    * The locale in which `required: 'always'` holds for localized fields
-   * (ADR 0059). **Temporary:** until the project configuration exists, the
-   * caller passes the first locale given to the tooling.
+   * (ADR 0059). The project configuration names it (ADR 0093).
    */
   readonly defaultLocale: string;
 }
@@ -78,13 +78,6 @@ export interface ContextInput<Handle> {
   readonly locales: readonly string[];
   readonly defaultLocale: string;
 }
-
-/**
- * The shape of a locale of a project: `hr`, `en`, `pt-BR`. A locale becomes
- * part of the name of a collation (ADR 0077), so its shape is held here,
- * where the list is taken in.
- */
-const LOCALE_SHAPE = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 
 /**
  * The locale of a context, taken **from the list** of the project's locales.

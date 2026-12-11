@@ -156,7 +156,7 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 
 ## The schema lockfile
 
-`schema.lock.json` records every id ever used and one hash per collection (ADR 0041, 0044). The collections that the tests use are in `packages/core/src/testing/collections`, and their lockfile is next to that folder. `pnpm schema:check` checks them, and CI runs it.
+`schema.lock.json` records every id ever used and one hash per collection (ADR 0041, 0044). The project that the tests use is `packages/core/src/testing`: its configuration is `skelacms.config.ts`, its collections are in `collections`, and the lockfile and the folder `migrations` are next to the configuration, as in a project of its own (ADR 0093). `pnpm schema:check` checks them, and CI runs it.
 
 - **The file is written by `skelacms schema lock` and never edited by hand.** After changing a test collection, run `pnpm schema:lock` and commit the lockfile with the change.
 - **Ids are never written by hand either.** Leave the `id` out of a new collection or field; the lock fills it in.
@@ -164,8 +164,11 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 - **A merge conflict in the lockfile is expected** when two branches change the same collection. Take either side of the conflict, then run the lock again. Do not merge the two sides by hand. If the branches also generated migrations, see "The database".
 - **"Up to date" means byte for byte** what the lock would write now. The order of keys is part of the hash everywhere, also where it carries no meaning: swapping `{ en, hr }` to `{ hr, en }` in a label makes the lockfile out of date. Run the lock again.
 - **The lockfile always has LF line endings.** This repository's `.gitattributes` sees to it. A project of its own needs the line `schema.lock.json text eol=lf`; without it Git on Windows checks the file out with CRLF, and the check says so.
-- **`--dir` and `--locales` are temporary.** They stand in for the project configuration, which has no format yet.
-- **The CLI never imports a definition file.** It reads the definition's value from the source text, which the source check has shown to be literals only (ADR 0045), so `schema check` and `schema lock` run no code of the project. The server imports the same file, and the hash in the lockfile is what shows that both arrive at the same value. For that reason `defineCollection` must always return its argument unchanged, and a definition file may import it from `@skelacms/core` only. The source check enforces the module name; the test collections inside `core` import the package by its own name.
+- **The project configuration is `skelacms.config.ts`** (ADR 0093): one `export default defineConfig({ locales, defaultLocale, collections })`, written with literals only. It imports `defineConfig` from `@skelacms/core` and each definition by a relative path that ends in `.ts` and stays inside its folder, and nothing else; `collections` lists the imported names. The commands look for it in the folder they run in, or take `--config <path>`.
+- **Nothing secret and nothing that differs per environment goes into the configuration.** A key whose name contains `url`, `password`, `secret`, `token` or `credential`, and a value that is a connection string, are refused by `schema check`. A new key of the configuration is a decision with an ADR; an unknown key is an error.
+- **A definition file that the configuration does not import does not exist for any tool.** `schema check` names such a file in a warning. It finds them by reading every `.ts` file under the folder of the configuration, outside `node_modules` and folders that start with a dot.
+- **One traversal reads every literal.** `read-literal.ts` in `schema-source` is the only list of the forms a definition or a configuration may be written in. A new kind of file is read with it, not with a second list.
+- **The CLI never imports the configuration or a definition file.** It reads the value from the source text, which the source check has shown to be literals only (ADR 0045), so `schema check` and `schema lock` run no code of the project. The server imports the same file, and the hash in the lockfile is what shows that both arrive at the same value. For that reason `defineCollection` must always return its argument unchanged, and a definition file may import it from `@skelacms/core` only. The source check enforces the module name; the test collections inside `core` import the package by its own name.
 - **The CLI itself runs from TypeScript source, inside this workspace only.** Node does not remove types from files under `node_modules`, so a published CLI will need a build step.
 
 ## The database
@@ -299,7 +302,7 @@ The target is OWASP ASVS 5.0.0, level 2 (ADR 0049). [docs/security/asvs.md](docs
 | Booleans                   | `is`, `has`, `can`, `should` prefix | `isPublished`          |
 | Error classes              | end in `Error`                      | `ValidationError`      |
 
-- Named exports only. A default export is allowed only where a tool requires it, as in configuration files.
+- Named exports only. A default export is allowed only where a tool requires it, as in configuration files; `skelacms.config.ts` is one, and the lint rule exempts files of that name.
 - A file is named after its main export.
 - No abbreviations except the ones everyone uses (`id`, `url`, `db`).
 

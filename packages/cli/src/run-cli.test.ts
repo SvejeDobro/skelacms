@@ -5,27 +5,35 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
+import { readDefinitions } from './read-definitions.ts';
+import { readProject } from './read-project.ts';
 import { runCli } from './run-cli.ts';
 
 // These tests run the commands on a real project on disk: a temporary
-// folder with collections in it. The project has no node_modules, which
-// also shows that a definition's import is never resolved (ADR 0045).
+// folder with a configuration and collections in it. The project has no
+// node_modules, which also shows that an import of the configuration or of
+// a definition is never resolved (ADR 0045, 0093).
 
 const IMPORT = "import { defineCollection } from '@skelacms/core';";
 const CORE = join(import.meta.dirname, '../../core');
 
 let project: string;
 
+/** The configuration a test wrote itself. Without one, `run` writes the one below before every command. */
+let ownConfig: string | undefined;
+
 beforeEach(() => {
   project = mkdtempSync(join(tmpdir(), 'skelacms-cli-'));
   mkdirSync(join(project, 'collections'));
+  ownConfig = undefined;
 });
 
 afterEach(() => {
@@ -43,6 +51,39 @@ function writeCollection(name: string, text: string): void {
 
 function readCollection(name: string): string {
   return readFileSync(collectionPath(name), 'utf8');
+}
+
+const CONFIG_IMPORT = "import { defineConfig } from '@skelacms/core';";
+
+function configPath(): string {
+  return join(project, 'skelacms.config.ts');
+}
+
+function writeConfig(text: string): void {
+  ownConfig = text;
+  writeFileSync(configPath(), text);
+}
+
+/**
+ * A configuration with the locale "en" that imports every collection the
+ * project has on disk now, by the name its file exports.
+ */
+function configOfWhatIsThere(): string {
+  const names = readdirSync(join(project, 'collections'))
+    .sort()
+    .filter((name) => existsSync(collectionPath(name)));
+  const exported = names.map(
+    (name) => /export const (\w+)/.exec(readCollection(name))?.[1] ?? name,
+  );
+  return `${CONFIG_IMPORT}
+${names.map((name, index) => `import { ${exported[index]} } from './collections/${name}/collection.ts';`).join('\n')}
+
+export default defineConfig({
+  locales: ['en'],
+  defaultLocale: 'en',
+  collections: [${exported.join(', ')}],
+});
+`;
 }
 
 function lockfilePath(): string {
@@ -63,6 +104,7 @@ interface Run {
 let env: Record<string, string | undefined> = {};
 
 async function run(...args: string[]): Promise<Run> {
+  if (ownConfig === undefined) writeFileSync(configPath(), configOfWhatIsThere());
   const out: string[] = [];
   const err: string[] = [];
   const code = await runCli(args, {
@@ -74,11 +116,9 @@ async function run(...args: string[]): Promise<Run> {
   return { code, out: out.join('\n'), err: err.join('\n') };
 }
 
-const check = (...args: string[]): Promise<Run> =>
-  run('schema', 'check', '--locales', 'en', ...args);
-const lock = (...args: string[]): Promise<Run> => run('schema', 'lock', '--locales', 'en', ...args);
-const generate = (...args: string[]): Promise<Run> =>
-  run('db', 'generate', '--locales', 'en', ...args);
+const check = (...args: string[]): Promise<Run> => run('schema', 'check', ...args);
+const lock = (...args: string[]): Promise<Run> => run('schema', 'lock', ...args);
+const generate = (...args: string[]): Promise<Run> => run('db', 'generate', ...args);
 
 function migrationPath(name: string): string {
   return join(project, 'migrations', name);
@@ -111,7 +151,7 @@ const TITLE = "    title: { id: 'fld_tttttttt', type: 'text' },";
 const BODY = "    body: { id: 'fld_bbbbbbbb', type: 'text' },";
 
 describe('the command line', () => {
-  test('without a command, and with --help, it prints the help and marks the temporary options', async () => {
+  test('without a command, and with --help, it prints the help, and the temporary options are gone', async () => {
     const bare = await run();
     const help = await run('--help');
 
@@ -119,28 +159,30 @@ describe('the command line', () => {
     expect(help.code).toBe(0);
     expect(help.out).toContain('skelacms schema check');
     expect(help.out).toContain('skelacms schema lock');
-    expect(help.out.match(/TEMPORARY/g)).toHaveLength(2);
+    expect(help.out).toContain('--config <path>');
+    expect(help.out).not.toMatch(/TEMPORARY|--dir|--locales/);
   });
 
   test.each([
-    [
-      'an unknown command',
-      ['schema', 'publish', '--locales', 'en'],
-      'There is no command "schema publish"',
-    ],
+    ['an unknown command', ['schema', 'publish'], 'There is no command "schema publish"'],
     ['an unknown option', ['schema', 'check', '--force'], '--force'],
-    ['no locales', ['schema', 'check'], '--locales hr,en'],
-    ['an empty list of locales', ['schema', 'check', '--locales', ','], 'at least one locale'],
     [
-      '--retire with the check',
-      ['schema', 'check', '--locales', 'en', '--retire', 'fld_bbbbbbbb'],
-      'never retires',
+      'the option for the locales, which is gone',
+      ['schema', 'check', '--locales', 'en'],
+      '--locales',
     ],
     [
-      'a collections folder that is not there',
-      ['schema', 'check', '--locales', 'en', '--dir', 'nowhere'],
-      'There is no folder "nowhere"',
+      'the option for the folder, which is gone',
+      ['schema', 'check', '--dir', 'collections'],
+      '--dir',
     ],
+    ['--retire with the check', ['schema', 'check', '--retire', 'fld_bbbbbbbb'], 'never retires'],
+    [
+      'a configuration that is not there',
+      ['schema', 'check', '--config', 'nowhere/skelacms.config.ts'],
+      'There is no file "nowhere/skelacms.config.ts"',
+    ],
+    ['a folder for --config', ['schema', 'check', '--config', 'collections'], 'There is no file'],
   ])('%s is a usage error with exit code 2', async (_name, args, message) => {
     const result = await run(...args);
 
@@ -287,11 +329,18 @@ export const notes = defineCollection({ schemaVersion: 1, name: 'notes', fields:
     expect(readCollection('notes')).toBe(text);
   });
 
-  test('--dir points at a collections folder elsewhere, and the lockfile goes next to it', async () => {
+  test('--config names a configuration elsewhere, and the lockfile goes next to it', async () => {
     mkdirSync(join(project, 'cms/content/notes'), { recursive: true });
     writeFileSync(join(project, 'cms/content/notes/collection.ts'), notes(TITLE));
+    writeFileSync(
+      join(project, 'cms/project.config.ts'),
+      `${CONFIG_IMPORT}
+import { notes } from './content/notes/collection.ts';
+export default defineConfig({ locales: ['en'], defaultLocale: 'en', collections: [notes] });
+`,
+    );
 
-    const result = await lock('--dir', 'cms/content');
+    const result = await lock('--config', 'cms/project.config.ts');
 
     expect(result.out).toBe('Wrote cms/schema.lock.json. Commit it with the definitions.');
     expect(existsSync(join(project, 'cms/schema.lock.json'))).toBe(true);
@@ -605,7 +654,6 @@ describe('db generate', () => {
     expect(migrationFiles()).toEqual([]);
     expect((await check('--name', 'x')).code).toBe(2);
     expect((await generate('--retire', 'fld_bbbbbbbb')).code).toBe(2);
-    expect((await run('db', 'generate')).code).toBe(2);
     expect((await run('--help')).out).toContain('skelacms db generate');
   });
 });
@@ -714,14 +762,327 @@ describe('schema check and the migration files', () => {
   });
 });
 
+describe('the configuration of the project (ADR 0093)', () => {
+  const config = (
+    body: string,
+    imports = "import { notes } from './collections/notes/collection.ts';",
+  ) => `${CONFIG_IMPORT}\n${imports}\n\nexport default defineConfig({\n${body}\n});\n`;
+
+  beforeEach(() => {
+    writeCollection('notes', notes(TITLE));
+  });
+
+  test('what the tools read from the text is what an import gives, key for key and in the same order', async () => {
+    for (const path of [
+      join(CORE, 'src/testing/skelacms.config.ts'),
+      join(import.meta.dirname, 'testing/project/skelacms.config.ts'),
+    ]) {
+      const project = readProject(CORE, path);
+      const read = readDefinitions(project.files);
+      const fromText = { ...project.settings, collections: read.collections };
+      const imported = ((await import(path)) as { default: unknown }).default;
+
+      expect(project.issues).toEqual([]);
+      expect(read.issues).toEqual([]);
+      expect(fromText).toEqual(imported);
+      // toEqual does not look at the order of keys, and the hashes do.
+      const sameOrder = (value: { collections: unknown[] }): string =>
+        JSON.stringify({ ...value, collections: value.collections });
+      expect(sameOrder(fromText)).toBe(
+        sameOrder({
+          ...Object.fromEntries(
+            Object.entries(imported as object).filter(([key]) => key !== 'collections'),
+          ),
+          collections: (imported as { collections: unknown[] }).collections,
+        }),
+      );
+    }
+  });
+
+  test('the collections are in the order of the list, not of the imports', () => {
+    const project = readProject(import.meta.dirname, 'testing/project/skelacms.config.ts');
+
+    expect(project.files.map((file) => file.importedAs)).toEqual(['notes', 'events']);
+    expect(project.locales).toEqual(['hr', 'en', 'pt-BR']);
+  });
+
+  test('the locales of the checks are the locales of the configuration', async () => {
+    writeCollection(
+      'notes',
+      notes(TITLE).replace("{ en: 'Note' }", "{ en: 'Note', hr: 'Bilješka' }"),
+    );
+
+    expect((await check()).err).toContain('CONFIG_UNKNOWN_LOCALE');
+
+    writeConfig(
+      config("  locales: ['en', 'hr'],\n  defaultLocale: 'hr',\n  collections: [notes],"),
+    );
+    expect((await lock()).code).toBe(0);
+  });
+
+  test('a problem of its values has a file, a line and a column, and nothing else is judged', async () => {
+    writeConfig(
+      config(
+        "  locales: ['en', 'EN'],\n  defaultLocale: 'en',\n  collections: [notes],\n  drafts: true,",
+      ),
+    );
+
+    for (const command of [check, lock, generate]) {
+      const result = await command();
+
+      expect(result.code).toBe(1);
+      expect(result.out).toBe('');
+      expect(result.err).toContain('skelacms.config.ts:5:19 (locales[1])\n  CONFIG_INVALID_LOCALE');
+      expect(result.err).toContain('skelacms.config.ts:8:3 (drafts)\n  CONFIG_UNKNOWN_OPTION');
+      expect(result.err).toContain('2 problems.');
+      expect(result.err).not.toContain('CONFIG_LOCKFILE');
+    }
+    expect(existsSync(lockfilePath())).toBe(false);
+    expect(migrationFiles()).toEqual([]);
+  });
+
+  test('an option that is missing is reported at the file', async () => {
+    writeConfig(config("  locales: ['en'],\n  collections: [notes],"));
+
+    const result = await check();
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('skelacms.config.ts (defaultLocale)\n  CONFIG_MISSING_OPTION');
+  });
+
+  test('a problem of its source has a position too, and the file is never run', async () => {
+    const marker = join(project, 'ran.txt');
+    writeConfig(
+      `${CONFIG_IMPORT}
+import { writeFileSync } from 'node:fs';
+import { notes } from './collections/notes/collection.ts';
+writeFileSync(${JSON.stringify(marker)}, 'ran');
+export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLocale: 'en', collections: [notes] });
+`,
+    );
+
+    for (const command of [check, lock, generate]) {
+      const result = await command();
+
+      expect(result.code).toBe(1);
+      expect(result.err).toContain('skelacms.config.ts:2:1\n  CONFIG_SOURCE_UNEXPECTED_STATEMENT');
+      expect(result.err).toContain('skelacms.config.ts:4:1\n  CONFIG_SOURCE_UNEXPECTED_STATEMENT');
+      expect(result.err).toContain('CONFIG_SOURCE_NOT_A_LITERAL');
+    }
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(lockfilePath())).toBe(false);
+  });
+
+  test('a secret in it is refused, with its place and without its value', async () => {
+    const PASSWORD = 'hunter2-s3cret';
+    writeConfig(
+      config(
+        `  locales: ['en'],\n  defaultLocale: 'en',\n  collections: [notes],\n  databaseUrl: 'postgres://app:${PASSWORD}@db.example/shop',\n  delivery: { apiToken: '${PASSWORD}' },`,
+      ),
+    );
+
+    const result = await check();
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain(
+      'skelacms.config.ts:8:3 (databaseUrl)\n  CONFIG_SECRET_IN_CONFIGURATION',
+    );
+    expect(result.err).toContain(
+      'skelacms.config.ts:9:15 (delivery.apiToken)\n  CONFIG_SECRET_IN_CONFIGURATION',
+    );
+    expect(result.err).toContain('environment');
+    expect(result.out + result.err).not.toContain(PASSWORD);
+    expect(result.out + result.err).not.toContain('db.example');
+  });
+
+  describe('an import must lead to a definition file inside the project', () => {
+    const body = "  locales: ['en'],\n  defaultLocale: 'en',\n  collections: [notes],";
+    let outside: string;
+
+    beforeEach(() => {
+      // A real definition, next to the project and not in it.
+      outside = mkdtempSync(join(tmpdir(), 'skelacms-outside-'));
+      writeFileSync(join(outside, 'collection.ts'), notes(TITLE));
+    });
+
+    afterEach(() => {
+      rmSync(outside, { recursive: true, force: true });
+    });
+
+    async function refused(imports: string, message: string): Promise<void> {
+      writeConfig(config(body, imports));
+
+      for (const command of [check, lock, generate]) {
+        const result = await command();
+
+        expect(result.code, imports).toBe(1);
+        expect(result.err).toContain('skelacms.config.ts:2:1\n  CONFIG_SOURCE_IMPORT_NOT_RESOLVED');
+        expect(result.err).toContain(message);
+      }
+      expect(existsSync(lockfilePath())).toBe(false);
+    }
+
+    test('a path that leaves the folder of the configuration is refused', async () => {
+      const up = relative(project, join(outside, 'collection.ts')).replaceAll('\\', '/');
+
+      await refused(`import { notes } from './${up}';`, 'leaves the project');
+      await refused(`import { notes } from '${up}';`, 'leaves the project');
+      await refused(
+        "import { notes } from './collections/../../collection.ts';",
+        'leaves the project',
+      );
+    });
+
+    test('a link inside the project that leads out of it is refused', async () => {
+      mkdirSync(join(project, 'collections/linked'));
+      symlinkSync(
+        join(outside, 'collection.ts'),
+        join(project, 'collections/linked/collection.ts'),
+      );
+      await refused(
+        "import { notes } from './collections/linked/collection.ts';",
+        'follows a link out of the project',
+      );
+
+      rmSync(join(project, 'collections/linked'), { recursive: true });
+      symlinkSync(outside, join(project, 'collections/linked'));
+      await refused(
+        "import { notes } from './collections/linked/collection.ts';",
+        'follows a link out of the project',
+      );
+    });
+
+    test('a file that is not there, a folder and a path without ".ts" are refused', async () => {
+      await refused("import { notes } from './collections/gone/collection.ts';", 'is not there');
+      await refused("import { notes } from './collections/notes';", 'names no TypeScript file');
+      await refused(
+        "import { notes } from './collections/notes/collection';",
+        'names no TypeScript file',
+      );
+      await refused(
+        "import { notes } from './collections/notes/collection.js';",
+        'names no TypeScript file',
+      );
+      mkdirSync(join(project, 'collections/folder.ts'));
+      await refused("import { notes } from './collections/folder.ts';", 'is not there');
+    });
+
+    test('the configuration itself is not a definition file', async () => {
+      writeConfig(config(body, "import { notes } from './skelacms.config.ts';"));
+
+      const result = await check();
+
+      expect(result.code).toBe(1);
+      expect(result.err).toContain('CONFIG_SOURCE_');
+    });
+
+    test('the file must export the name the configuration imports', async () => {
+      writeConfig(
+        config(
+          "  locales: ['en'],\n  defaultLocale: 'en',\n  collections: [memos],",
+          "import { memos } from './collections/notes/collection.ts';",
+        ),
+      );
+
+      const result = await check();
+
+      expect(result.code).toBe(1);
+      expect(result.err).toContain('skelacms.config.ts:2:1\n  CONFIG_SOURCE_IMPORT_NOT_RESOLVED');
+      expect(result.err).toContain('exports "notes"');
+    });
+
+    test('two names from one file are refused: a file defines one collection', async () => {
+      writeConfig(
+        config(
+          "  locales: ['en'],\n  defaultLocale: 'en',\n  collections: [notes, memos],",
+          "import { notes, memos } from './collections/notes/collection.ts';",
+        ),
+      );
+
+      const result = await check();
+
+      expect(result.code).toBe(1);
+      expect(result.err).toContain('CONFIG_SOURCE_IMPORT_NOT_RESOLVED');
+      expect(result.err).toContain('another import already names');
+    });
+  });
+
+  describe('a definition file that the configuration does not import', () => {
+    const EVENTS = notes(
+      "    startsOn: { id: 'fld_ssssssss', type: 'date' },",
+      "\n  id: 'col_eeeeeeee',",
+    ).replaceAll('notes', 'events');
+    const ONLY_NOTES = config(
+      "  locales: ['en'],\n  defaultLocale: 'en',\n  collections: [notes],",
+    );
+
+    test('is named by the check in a warning, and the exit code stays 0', async () => {
+      writeConfig(ONLY_NOTES);
+      await lock();
+      await generate();
+      writeCollection('events', EVENTS);
+      mkdirSync(join(project, 'drafts'));
+      writeFileSync(join(project, 'drafts/old.ts'), EVENTS);
+
+      const result = await check();
+
+      expect(result.code).toBe(0);
+      expect(result.out).toBe(
+        '1 collection checked. schema.lock.json is up to date, and so is the 1 migration in migrations.',
+      );
+      expect(result.err.split('\n')).toEqual([
+        'Warning: collections/events/collection.ts defines a collection that skelacms.config.ts does not import. No tool and no server sees it. Import it and list it in "collections", or delete the file.',
+        'Warning: drafts/old.ts defines a collection that skelacms.config.ts does not import. No tool and no server sees it. Import it and list it in "collections", or delete the file.',
+      ]);
+    });
+
+    test('is named next to the problem its missing import causes', async () => {
+      writeCollection('events', EVENTS);
+      await lock();
+      writeConfig(ONLY_NOTES);
+
+      const result = await check();
+
+      expect(result.code).toBe(1);
+      expect(result.err).toContain(
+        'Warning: collections/events/collection.ts defines a collection',
+      );
+      expect(result.err).toContain('CONFIG_RETIREMENT_NOT_CONFIRMED');
+    });
+
+    test('files in node_modules and in folders that start with a dot are not looked at, and nothing is run', async () => {
+      const marker = join(project, 'ran.txt');
+      writeConfig(ONLY_NOTES);
+      await lock();
+      for (const folder of ['node_modules/some-package', '.cache', 'collections/.hidden']) {
+        mkdirSync(join(project, folder), { recursive: true });
+        writeFileSync(join(project, folder, 'collection.ts'), EVENTS);
+      }
+      // Mentions the name and defines nothing; it would write the marker if anything ran it.
+      writeFileSync(
+        join(project, 'collections/helper.ts'),
+        `import { writeFileSync } from 'node:fs';\n// defineCollection is used elsewhere\nwriteFileSync(${JSON.stringify(marker)}, 'ran');\n`,
+      );
+      writeFileSync(join(project, 'collections/types.d.ts'), EVENTS);
+
+      const result = await check();
+
+      expect(result.err).not.toContain('Warning');
+      expect(existsSync(marker)).toBe(false);
+    });
+  });
+});
+
 describe('the collections of this repository', () => {
   test('the articles collection and its lockfile pass the check', async () => {
     const out: string[] = [];
     const err: string[] = [];
-    const code = await runCli(
-      ['schema', 'check', '--dir', 'src/testing/collections', '--locales', 'hr,en'],
-      { cwd: CORE, env: {}, out: (text) => out.push(text), err: (text) => err.push(text) },
-    );
+    const code = await runCli(['schema', 'check', '--config', 'src/testing/skelacms.config.ts'], {
+      cwd: CORE,
+      env: {},
+      out: (text) => out.push(text),
+      err: (text) => err.push(text),
+    });
 
     expect(err).toEqual([]);
     expect(code).toBe(0);
@@ -760,12 +1121,16 @@ describe('db bootstrap', () => {
     expect((await run('db', 'bootstrap')).code).toBe(2);
   });
 
-  test('needs no --locales, and refuses the options of the schema commands', async () => {
+  test('needs no configuration, and refuses the options of the other commands', async () => {
     env = { DATABASE_OWNER_URL: 'not a url' };
 
     expect((await run('db', 'bootstrap')).code).toBe(1);
+    rmSync(configPath());
+    ownConfig = '';
+    expect((await run('db', 'bootstrap')).code).toBe(1);
     expect((await run('db', 'bootstrap', '--retire', 'fld_aaaaaaaa')).code).toBe(2);
-    expect((await run('schema', 'check', '--locales', 'en', '--role-prefix', 'acme')).code).toBe(2);
+    expect((await run('db', 'bootstrap', '--config', 'skelacms.config.ts')).code).toBe(2);
+    expect((await run('schema', 'check', '--role-prefix', 'acme')).code).toBe(2);
   });
 
   test('a connection string that cannot be read is a problem with a code, and its password is not printed', async () => {
@@ -827,9 +1192,9 @@ describe('db migrate', () => {
 
     expect((await run('db', 'migrate', '--role-prefix', 'acme')).code).toBe(2);
     expect((await run('db', 'migrate', '--retire', 'fld_aaaaaaaa')).code).toBe(2);
-    expect((await run('db', 'migrate', '--locales', 'en')).code).toBe(2);
+    expect((await run('db', 'migrate', '--name', 'add_teaser')).code).toBe(2);
     expect((await run('db', 'bootstrap', '--print-sql')).code).toBe(2);
-    expect((await run('schema', 'check', '--locales', 'en', '--print-sql')).code).toBe(2);
+    expect((await run('schema', 'check', '--print-sql')).code).toBe(2);
   });
 
   test('--lock-timeout is a whole number of seconds from 1 to 3600, and only for this command', async () => {
@@ -845,7 +1210,7 @@ describe('db migrate', () => {
       'DB_CONNECTION_FAILED',
     );
     expect((await run('db', 'bootstrap', '--lock-timeout', '30')).code).toBe(2);
-    expect((await run('schema', 'check', '--locales', 'en', '--lock-timeout', '30')).code).toBe(2);
+    expect((await run('schema', 'check', '--lock-timeout', '30')).code).toBe(2);
     expect((await run('--help')).out).toContain('--lock-timeout');
   });
 
@@ -872,15 +1237,29 @@ describe('db migrate', () => {
     expect(result.err).toContain('notes.txt');
   });
 
-  test('the folder is looked for next to the collections folder', async () => {
+  test('the folder is looked for next to the configuration, which is found and not read', async () => {
     env = { DATABASE_OWNER_URL: UNREACHABLE };
-    mkdirSync(join(project, 'src', 'collections'), { recursive: true });
     mkdirSync(join(project, 'src', 'migrations'), { recursive: true });
     writeFileSync(join(project, 'src', 'migrations', 'notes.txt'), '');
+    // Applying migrations needs nothing from the configuration, so a broken one does not stop it.
+    writeFileSync(join(project, 'src', 'skelacms.config.ts'), 'this is not TypeScript {');
 
-    expect((await run('db', 'migrate', '--dir', 'src/collections')).err).toContain('notes.txt');
+    const elsewhere = await run('db', 'migrate', '--config', 'src/skelacms.config.ts');
+    expect(elsewhere.err).toContain('notes.txt');
     // Without the option the project has no migrations, so the database is asked.
     expect((await run('db', 'migrate')).err).toContain('DB_CONNECTION_FAILED');
+  });
+
+  test('a folder without a configuration is not a project', async () => {
+    env = { DATABASE_OWNER_URL: UNREACHABLE };
+    rmSync(configPath(), { force: true });
+    ownConfig = '';
+
+    const result = await run('db', 'migrate');
+
+    expect(result.code).toBe(2);
+    expect(result.err).toContain('There is no skelacms.config.ts in this folder');
+    expect(result.err).not.toContain('DB_CONNECTION_FAILED');
   });
 
   test('a database that cannot be reached is a problem with a code, and the password is not printed', async () => {
