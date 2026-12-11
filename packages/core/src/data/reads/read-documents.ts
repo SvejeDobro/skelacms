@@ -321,6 +321,11 @@ interface Build {
  * what a filter tests, what a sort orders by and what a cursor is compared
  * with are one expression. For text, empty is no value or the empty
  * string: the rule `required` uses.
+ *
+ * The `NULLIF` is unreachable for a text since ADR 0097 (plan repository):
+ * a write stores an empty text as null and the columns refuse the empty
+ * string, so no test on a database can exercise it. That ADR keeps the
+ * rule of 0079 as it is; a unit test pins the SQL.
  */
 function columnOf(field: ReadableField, build: Build) {
   if (!field.localized) return sql`${sql.ref(`${MAIN}.${field.column}`)}`;
