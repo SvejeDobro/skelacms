@@ -8,6 +8,7 @@ import { openAdminDatabase } from './database.ts';
 import type { DatabaseSettings } from './database-settings.ts';
 import { type DatabaseAddress, parseConnectionString } from './parse-connection-string.ts';
 import { queryFailed } from './query-failed.ts';
+import { sessionIsEncrypted } from '../startup/startup-checks.ts';
 import { withEnvironment } from './testing/driver-environment.ts';
 import { tlsDatabase } from './testing/tls-database.ts';
 
@@ -170,6 +171,25 @@ describe.skipIf(server === undefined)('TLS to PostgreSQL (ADR 0104, 0107)', () =
 
       expect(session.ssl).toBe(false);
     });
+  });
+
+  describe('what the startup asks of the database (ADR 0104)', () => {
+    test.each([
+      [{ sslmode: 'verify-full', sslrootcert: ca }, true],
+      [{ sslmode: 'require' }, true],
+      [{}, false],
+      [{ sslmode: 'disable' }, false],
+    ] as const)(
+      'with %o the database says the session is encrypted: %s',
+      async (parameters, expected) => {
+        const client = await address('localhost', parameters).connect();
+        try {
+          expect(await sessionIsEncrypted(client)).toBe(expected);
+        } finally {
+          await client.end();
+        }
+      },
+    );
   });
 
   describe('verify-ca', () => {

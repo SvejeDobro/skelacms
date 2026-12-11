@@ -1,6 +1,6 @@
-import type { Client } from 'pg';
 
 import type { InstallationRoles } from '../role-names.ts';
+import type { Queryable } from '../queryable.ts';
 
 // What the database really holds in `content` and `published`, read from
 // the catalog (plan repository, ADR 0050). The comparison with a storage
@@ -125,7 +125,7 @@ interface Owned {
  *   They are passed as values, never put into SQL.
  */
 export async function readCatalog(
-  client: Client,
+  client: Queryable,
   roles: InstallationRoles,
 ): Promise<CatalogRelation[]> {
   const schemas = [...STORAGE_SCHEMAS];

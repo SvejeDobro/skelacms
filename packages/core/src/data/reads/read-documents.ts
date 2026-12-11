@@ -1,5 +1,6 @@
 import { type Expression, type ExpressionBuilder, sql, type SqlBool } from 'kysely';
 
+import { icuCollationOf } from '../collation.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { InferDocument, Perspective } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
@@ -365,7 +366,7 @@ function textCollation(context: RequestContext, query: CheckedQuery) {
   if (locale === undefined || locale !== context.locale) {
     throw new TypeError('A query is read in the locale of its context.');
   }
-  return sql.id(`${locale}-x-icu`);
+  return sql.id(icuCollationOf(locale));
 }
 
 type Collation = ReturnType<typeof sql.id>;

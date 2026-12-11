@@ -423,9 +423,12 @@ export function parseConnectionString(
         guards.set(client, guard);
         return guard;
       };
+      let ended: Promise<void> | undefined;
       return {
         options: {},
-        end: () => pool.end(),
+        // Once: the query builder ends the pool it was given only if it ever ran
+        // a statement, so the one who opened the pool ends it as well.
+        end: () => (ended ??= pool.end()),
         // The wait is ours and not the driver's: its error for the same
         // thing has no code, only a sentence that may change.
         connect: () =>

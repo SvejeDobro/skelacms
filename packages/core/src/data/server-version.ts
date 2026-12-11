@@ -1,6 +1,5 @@
-import type { Client } from 'pg';
-
 import { CmsError } from '../errors/cms-error.ts';
+import type { Queryable } from './queryable.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
 
 /** The oldest PostgreSQL major version that is supported (plan repository, ADR 0036). */
@@ -21,9 +20,10 @@ export function assertSupportedServerVersion(versionNumber: number): void {
 }
 
 /** Refuses a server that is older than the minimum version. */
-export async function checkServerVersion(client: Client): Promise<void> {
+export async function checkServerVersion(client: Queryable): Promise<void> {
   const result = await client.query<{ version: number }>(
     "select current_setting('server_version_num')::int as version",
+    [],
   );
   assertSupportedServerVersion(result.rows[0]?.version ?? Number.NaN);
 }

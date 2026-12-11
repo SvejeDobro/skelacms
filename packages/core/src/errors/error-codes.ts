@@ -196,11 +196,25 @@ export const ERROR_CODES = {
   DB_TLS_REQUIRED: 'DB_TLS_REQUIRED',
   /** No connection of a pool could be had in time: every one is in use, or the database does not answer. The request did nothing. */
   DB_POOL_TIMEOUT: 'DB_POOL_TIMEOUT',
+  /** A connection that was opened with TLS is not encrypted where it reaches the database: something in between, a connection pooler for one, passes it on in the clear. Found at startup, by asking the database. */
+  DB_CONNECTION_NOT_ENCRYPTED: 'DB_CONNECTION_NOT_ENCRYPTED',
+  /** A timeout that every connection of a pool is opened with is not in force on a connection of it: something between the server and the database drops the parameters of a connection. Found at startup. */
+  DB_LIMITS_NOT_IN_FORCE: 'DB_LIMITS_NOT_IN_FORCE',
+  /** The database is not at the storage hash of the definitions the server loaded: migrations are pending, or the server is older than the database. Found at startup. */
+  DB_STORAGE_HASH_MISMATCH: 'DB_STORAGE_HASH_MISMATCH',
+  /** The tables, columns, constraints, indexes, grants or owners in `content` and `published` are not what the definitions describe, although the storage hash agrees: the database was changed outside of migrations. Found at startup. */
+  DB_CATALOG_DIFFERS: 'DB_CATALOG_DIFFERS',
+  /** The database has no ICU collation for a locale of the project, so text of that locale can be neither matched nor sorted. Found at startup. */
+  DB_COLLATION_MISSING: 'DB_COLLATION_MISSING',
+  /** The version a collation was recorded with is not the one the database uses now: after an upgrade of ICU the order of text may have changed, and indexes built with the old order are wrong until they are rebuilt. A warning at startup, never a refusal. */
+  DB_COLLATION_VERSION_MISMATCH: 'DB_COLLATION_VERSION_MISMATCH',
 
   // --- The server: its startup ---
 
   /** A variable of the environment that the server reads has a value it does not accept. The server does not guess: it stops. */
   SERVER_INVALID_ENVIRONMENT: 'SERVER_INVALID_ENVIRONMENT',
+  /** A check that the server makes before it listens found something that stops it (ADR 0098). The details name the step and list every problem of it, each with its own code. */
+  SERVER_STARTUP_REFUSED: 'SERVER_STARTUP_REFUSED',
 
   // --- Outcomes of an API call ---
   //
