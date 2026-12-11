@@ -17,7 +17,7 @@ export const STORAGE_SCHEMAS = ['content', 'published'] as const;
 
 export interface CatalogColumn {
   readonly name: string;
-  /** As `format_type` writes it: `text`, `timestamp with time zone`, `character varying(20)`. */
+  /** As `format_type` writes it: `text`, `timestamp(3) with time zone`, `character varying(20)`. */
   readonly type: string;
   readonly isNullable: boolean;
   /** The default as PostgreSQL writes it back, or null. */

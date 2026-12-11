@@ -25,7 +25,7 @@ import {
 
 export type StorageSchema = 'content' | 'published';
 
-export type ColumnType = 'uuid' | 'text' | 'date' | 'integer' | 'timestamptz';
+export type ColumnType = 'uuid' | 'text' | 'date' | 'integer' | 'timestamptz(3)';
 
 /** The defaults a column may have. A name from this list, never SQL text. */
 export type ColumnDefault = 'uuidv7';
@@ -144,14 +144,14 @@ const ID: StorageColumn = {
 const WORKING_COLUMNS: readonly StorageColumn[] = [
   ID,
   system('_version', 'integer'),
-  system('_created_at', 'timestamptz'),
-  system('_updated_at', 'timestamptz'),
+  system('_created_at', 'timestamptz(3)'),
+  system('_updated_at', 'timestamptz(3)'),
   system('_created_by', 'uuid', true),
   system('_updated_by', 'uuid', true),
 ];
 
 const PUBLISHED_COLUMNS: readonly StorageColumn[] = [
-  system('_published_at', 'timestamptz'),
+  system('_published_at', 'timestamptz(3)'),
   system('_published_by', 'uuid', true),
   system('_published_version', 'integer'),
 ];

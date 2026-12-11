@@ -52,9 +52,9 @@ function commands(sql: string): string {
 // runner and its integration tests arrive with the next pull request.
 const ARTICLES_SQL = `CREATE TABLE "content"."articles" (
   "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
-  "_created_at" timestamp with time zone NOT NULL,
+  "_created_at" timestamp(3) with time zone NOT NULL,
   "_created_by" uuid,
-  "_updated_at" timestamp with time zone NOT NULL,
+  "_updated_at" timestamp(3) with time zone NOT NULL,
   "_updated_by" uuid,
   "_version" integer NOT NULL,
   "published_on" date,
@@ -67,12 +67,12 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "content"."articles" TO {{skelacms
 
 CREATE TABLE "published"."articles" (
   "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
-  "_created_at" timestamp with time zone NOT NULL,
+  "_created_at" timestamp(3) with time zone NOT NULL,
   "_created_by" uuid,
-  "_published_at" timestamp with time zone NOT NULL,
+  "_published_at" timestamp(3) with time zone NOT NULL,
   "_published_by" uuid,
   "_published_version" integer NOT NULL,
-  "_updated_at" timestamp with time zone NOT NULL,
+  "_updated_at" timestamp(3) with time zone NOT NULL,
   "_updated_by" uuid,
   "_version" integer NOT NULL,
   "published_on" date,

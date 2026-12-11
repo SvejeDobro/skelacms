@@ -37,7 +37,7 @@ const TYPES: Readonly<Record<ColumnType, string>> = {
   text: 'text',
   date: 'date',
   integer: 'integer',
-  timestamptz: 'timestamp with time zone',
+  'timestamptz(3)': 'timestamp(3) with time zone',
 };
 
 const DEFAULTS: Readonly<Record<ColumnDefault, string>> = {

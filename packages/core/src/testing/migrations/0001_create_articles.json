@@ -16,7 +16,7 @@
         {
           "key": "_created_at",
           "name": "_created_at",
-          "type": "timestamptz",
+          "type": "timestamptz(3)",
           "isNullable": false,
           "default": null
         },
@@ -30,7 +30,7 @@
         {
           "key": "_updated_at",
           "name": "_updated_at",
-          "type": "timestamptz",
+          "type": "timestamptz(3)",
           "isNullable": false,
           "default": null
         },
@@ -229,7 +229,7 @@
         {
           "key": "_created_at",
           "name": "_created_at",
-          "type": "timestamptz",
+          "type": "timestamptz(3)",
           "isNullable": false,
           "default": null
         },
@@ -243,7 +243,7 @@
         {
           "key": "_published_at",
           "name": "_published_at",
-          "type": "timestamptz",
+          "type": "timestamptz(3)",
           "isNullable": false,
           "default": null
         },
@@ -264,7 +264,7 @@
         {
           "key": "_updated_at",
           "name": "_updated_at",
-          "type": "timestamptz",
+          "type": "timestamptz(3)",
           "isNullable": false,
           "default": null
         },

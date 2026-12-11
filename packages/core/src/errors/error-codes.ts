@@ -173,6 +173,10 @@ export const ERROR_CODES = {
   VALIDATION_FAILED: 'VALIDATION_FAILED',
   /** A unique field has a value that another document holds. The details name the field and the locale, never the value. */
   UNIQUE_VIOLATION: 'UNIQUE_VIOLATION',
+  /** A save was based on a version that is no longer the current one. The details hold the current version. */
+  VERSION_CONFLICT: 'VERSION_CONFLICT',
+  /** There is no such document. The details name the collection, and nothing tells a document that does not exist from one that may not be seen. */
+  NOT_FOUND: 'NOT_FOUND',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

@@ -264,6 +264,13 @@ describe('a database changed by hand: one difference for one change', () => {
       ],
     ],
     [
+      'a system time that lost its precision (ADR 0069)',
+      'alter table ' + A + ' alter _created_at type timestamptz',
+      [
+        'the column content.articles._created_at has the type timestamp with time zone, and the snapshot says timestamp(3) with time zone',
+      ],
+    ],
+    [
       'a type narrowed',
       'alter table ' + L + ' alter body type varchar(50)',
       [

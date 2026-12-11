@@ -129,15 +129,15 @@ const column = (
 /** New objects each time: structuredClone keeps two references to one object as one. */
 const system = (): CatalogRelation['columns'][number][] => [
   column('id', 'uuid', false, 'uuidv7()'),
-  column('_created_at', 'timestamp with time zone', false),
+  column('_created_at', 'timestamp(3) with time zone', false),
   column('_created_by', 'uuid'),
-  column('_updated_at', 'timestamp with time zone', false),
+  column('_updated_at', 'timestamp(3) with time zone', false),
   column('_updated_by', 'uuid'),
   column('_version', 'integer', false),
 ];
 
 const PUBLISHED = [
-  column('_published_at', 'timestamp with time zone', false),
+  column('_published_at', 'timestamp(3) with time zone', false),
   column('_published_by', 'uuid'),
   column('_published_version', 'integer', false),
 ];
