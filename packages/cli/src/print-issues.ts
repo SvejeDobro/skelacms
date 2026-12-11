@@ -1,4 +1,4 @@
-import { type ConfigIssue, LOCKFILE_NAME } from '@skelacms/core';
+import { type ConfigIssue, LOCKFILE_NAME, type MigrationIssue } from '@skelacms/core';
 
 /** Where an issue is, in the words of the person who has to fix it. */
 function locationOf(
@@ -31,6 +31,22 @@ export function printIssues(
 ): void {
   for (const issue of issues) {
     print(locationOf(issue, fileOf, lockfileShownAs));
+    print(`  ${issue.code}: ${issue.message}`);
+    print('');
+  }
+  print(issues.length === 1 ? '1 problem.' : `${issues.length} problems.`);
+}
+
+/**
+ * Prints the issues of the migration files or of a migration that cannot
+ * be written, in the same blocks: what it is about, the code, the message.
+ */
+export function printMigrationIssues(
+  issues: readonly MigrationIssue[],
+  print: (text: string) => void,
+): void {
+  for (const issue of issues) {
+    print(issue.subject);
     print(`  ${issue.code}: ${issue.message}`);
     print('');
   }

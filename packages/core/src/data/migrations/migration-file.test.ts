@@ -160,14 +160,71 @@ describe('a file that is not what the tooling writes', () => {
     ]);
   });
 
-  test('Windows line endings are named as such, with the line for .gitattributes', () => {
-    for (const name of ['0002_add_teaser.sql', '0002_add_teaser.json']) {
-      const { issues } = readMigrations(
-        withFile(name, (content) => content.replaceAll('\n', '\r\n')),
+  test('SQL with Windows line endings is refused, and the message says why and what to do', () => {
+    const { issues } = readMigrations(
+      withFile('0002_add_teaser.sql', (content) => content.replaceAll('\n', '\r\n')),
+    );
+    expect(issues.map((issue) => [issue.code, issue.subject])).toEqual([
+      [ERROR_CODES.DB_MIGRATION_LINE_ENDINGS, '0002_add_teaser.sql'],
+    ]);
+    expect(issues[0]?.message).toContain('Windows line endings (CRLF)');
+    expect(issues[0]?.message).toContain('core.autocrlf');
+    expect(issues[0]?.message).toContain('migrations/** text eol=lf');
+  });
+
+  test('SQL with a byte order mark is refused the same way', () => {
+    const { issues } = readMigrations(
+      withFile('0002_add_teaser.sql', (content) => String.fromCodePoint(0xfeff) + content),
+    );
+    expect(issues.map((issue) => issue.code)).toEqual([ERROR_CODES.DB_MIGRATION_LINE_ENDINGS]);
+    expect(issues[0]?.message).toContain('byte order mark');
+    expect(issues[0]?.message).toContain('without BOM');
+  });
+
+  describe('a snapshot laid out again', () => {
+    const SNAPSHOT = '0002_add_teaser.json';
+    const checksumAfter = (change: (content: string) => string): string | undefined => {
+      const { issues, migrations } = readMigrations(withFile(SNAPSHOT, change));
+      expect(issues).toEqual([]);
+      return migrations[1]?.snapshotChecksum;
+    };
+    const original = readMigrations(CHAIN).migrations[1]?.snapshotChecksum;
+
+    test.each<[string, (content: string) => string]>([
+      // What Prettier does to the file: short arrays on one line.
+      [
+        'short arrays on one line, as a formatter writes them',
+        (content) => content.replace(/\[\n\s+("[^"\n]*"(?:,\n\s+"[^"\n]*")*)\n\s+\]/g, (_all, items: string) => `[${items.replace(/,\n\s+/g, ', ')}]`),
+      ],
+      ['Windows line endings', (content) => content.replaceAll('\n', '\r\n')],
+      ['a byte order mark', (content) => String.fromCodePoint(0xfeff) + content],
+      ['four spaces', (content) => `${JSON.stringify(JSON.parse(content), null, 4)}\n`],
+      ['one line', (content) => JSON.stringify(JSON.parse(content))],
+      ['no newline at the end', (content) => content.trimEnd()],
+      [
+        'its keys in another order',
+        (content) => {
+          const model = JSON.parse(content) as { modelVersion: number; tables: unknown[] };
+          return JSON.stringify({ tables: model.tables, modelVersion: model.modelVersion }, null, 2);
+        },
+      ],
+    ])('%s: the chain holds and the checksum is the same', (_what, change) => {
+      expect(change(CHAIN.find((file) => file.name === SNAPSHOT)?.content ?? '')).not.toBe(
+        CHAIN.find((file) => file.name === SNAPSHOT)?.content,
       );
-      expect(issues.map((issue) => issue.subject)).toEqual([name]);
-      expect(issues[0]?.message).toContain('migrations/** text eol=lf');
-    }
+      expect(checksumAfter(change)).toBe(original);
+    });
+
+    test('the checksum of a file as tooling writes it is the hash of its bytes', () => {
+      expect(original).toBe(hashBytes(CHAIN.find((file) => file.name === SNAPSHOT)?.content ?? ''));
+    });
+
+    test('a changed value is not a layout: it fails', () => {
+      const { issues } = readMigrations(
+        withFile(SNAPSHOT, (content) => content.replace('"text"', '"date"')),
+      );
+      expect(issues.map((issue) => issue.code)).toEqual([ERROR_CODES.DB_MIGRATION_BROKEN_CHAIN]);
+    });
   });
 
   test('a statement that controls the transaction or the role', () => {
@@ -262,19 +319,6 @@ describe('the chain', () => {
     ]);
     expect(issues[0]?.message).toContain(
       '0001_create_articles.json is not the state its migration ends in',
-    );
-  });
-
-  test('a snapshot rewritten with other formatting is the same model, and the chain holds', () => {
-    // The checksum of its bytes differs, which the runner compares for applied migrations.
-    const compact = withFile(
-      '0002_add_teaser.json',
-      (content) => JSON.stringify(JSON.parse(content)) + '\n',
-    );
-    const { issues, migrations } = readMigrations(compact);
-    expect(issues).toEqual([]);
-    expect(migrations[1]?.snapshotChecksum).not.toBe(
-      readMigrations(CHAIN).migrations[1]?.snapshotChecksum,
     );
   });
 

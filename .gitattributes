@@ -1,1 +1,6 @@
 * text=auto eol=lf
+# Written by tooling and compared byte for byte, or by checksum: never CRLF,
+# also where core.autocrlf is set. A project that uses skela cms needs the
+# same two lines (with "migrations/**" for a folder in its root).
+schema.lock.json text eol=lf
+**/migrations/** text eol=lf

@@ -20,6 +20,7 @@
     "node:check": "node scripts/check-node-version.ts",
     "schema:check": "node packages/cli/src/bin.ts schema check --dir packages/core/src/testing/collections --locales hr,en",
     "schema:lock": "node packages/cli/src/bin.ts schema lock --dir packages/core/src/testing/collections --locales hr,en",
+    "db:generate": "node packages/cli/src/bin.ts db generate --dir packages/core/src/testing/collections --locales hr,en",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:watch": "vitest --project unit"

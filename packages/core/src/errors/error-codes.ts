@@ -133,6 +133,10 @@ export const ERROR_CODES = {
   DB_MIGRATION_INVALID_SNAPSHOT: 'DB_MIGRATION_INVALID_SNAPSHOT',
   /** The migrations do not form one chain: a number is missing or used twice, or a hash does not continue the one before. */
   DB_MIGRATION_BROKEN_CHAIN: 'DB_MIGRATION_BROKEN_CHAIN',
+  /** The definitions changed and no migration was generated: the last snapshot is not their storage model. */
+  DB_MIGRATION_MISSING: 'DB_MIGRATION_MISSING',
+  /** The SQL file of a migration has Windows line endings or a byte order mark. Its content may be right, but its bytes are what is checked. */
+  DB_MIGRATION_LINE_ENDINGS: 'DB_MIGRATION_LINE_ENDINGS',
   /** `cms.installation` records a role name that the bootstrap could not have written. */
   DB_INSTALLATION_ROLES_INVALID: 'DB_INSTALLATION_ROLES_INVALID',
   /** The database has not been set up by the bootstrap: a schema or a table of `cms` is missing. */

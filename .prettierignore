@@ -1,3 +1,7 @@
 pnpm-lock.yaml
 **/dist
 **/coverage
+# Migrations and their snapshots are written by "skelacms db generate". A
+# snapshot survives a formatter (its checksum is of the model, not of the
+# bytes), but the files stay as tooling wrote them.
+**/migrations/
