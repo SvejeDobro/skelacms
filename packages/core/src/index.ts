@@ -20,13 +20,20 @@ export type { MigrateInput, MigrateResult } from './data/migrations/run-migratio
 export type { LoginUserSql } from './data/login-user-sql.ts';
 export type { InstallationRoles } from './data/role-names.ts';
 export {
+  ADMIN_ON_NETWORK_VARIABLE,
+  DEFAULT_HOST,
+  DEFAULT_PORT,
   ENV_VARIABLE,
+  HOST_VARIABLE,
+  LOG_LEVEL_VARIABLE,
   MIGRATE_ON_START_VARIABLE,
+  PORT_VARIABLE,
   readEnvironment,
 } from './startup/read-environment.ts';
 export type {
   EnvironmentName,
   EnvironmentProblem,
+  LogLevel,
   ServerEnvironment,
 } from './startup/read-environment.ts';
 export { STARTUP_STEPS, startUp } from './startup/start-up.ts';
@@ -34,6 +41,7 @@ export type {
   StartedServer,
   StartupInput,
   StartupStep,
+  StartupStepResult,
   StartupWarning,
 } from './startup/start-up.ts';
 export type { StartupProblem } from './startup/startup-checks.ts';

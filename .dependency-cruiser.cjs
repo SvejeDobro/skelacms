@@ -51,7 +51,7 @@ module.exports = {
       comment:
         'ADR 0041: only the CLI and the schema builder use the source check. It brings the TypeScript compiler, which no server and no browser bundle should load.',
       severity: 'error',
-      from: { path: '^packages/(core|api-rest|api-graphql|sdk|admin)/' },
+      from: { path: '^packages/(core|api-rest|api-graphql|server|sdk|admin)/' },
       to: { path: '^packages/schema-source/' },
     },
     {
@@ -86,6 +86,29 @@ module.exports = {
       severity: 'error',
       from: { path: '^(packages/(?!cli/)|plugins/)' },
       to: { path: '^packages/cli/' },
+    },
+    {
+      name: 'server-depends-only-on-core-and-the-apis',
+      comment:
+        'ADR 0092: the server owns the one Fastify instance and mounts what the API packages export. It does not depend on the CLI, the source check, the SDK or the admin.',
+      severity: 'error',
+      from: { path: '^packages/server/' },
+      to: { path: '^(packages/(?!(server|core|api-rest|api-graphql)/)|plugins/)' },
+    },
+    {
+      name: 'nothing-depends-on-the-server',
+      comment: 'ADR 0092: the server is an entry point. No package and no plugin imports it.',
+      severity: 'error',
+      from: { path: '^(packages/(?!server/)|plugins/)' },
+      to: { path: '^packages/server/' },
+    },
+    {
+      name: 'fastify-only-in-the-apis-and-the-server',
+      comment:
+        'ADR 0039: Fastify is confined to the API packages and the server. Its types do not cross the public API of the core or of plugins.',
+      severity: 'error',
+      from: { pathNot: '^packages/(server|api-rest|api-graphql)/' },
+      to: { path: 'node_modules/fastify/' },
     },
     {
       name: 'sdk-has-no-server-code',

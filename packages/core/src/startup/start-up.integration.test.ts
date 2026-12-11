@@ -22,6 +22,7 @@ import {
   type StartupInput,
   type StartupStep,
   type StartupWarning,
+  STARTUP_STEPS,
   startUp,
 } from './start-up.ts';
 
@@ -508,6 +509,48 @@ describe('the database against the definitions (ADR 0050, 0052)', () => {
     await installation.asSuperuser('grant select on published.articles to public');
 
     expect(await refusedAt(start(production()), 'catalog')).toContain('DB_CATALOG_DIFFERS');
+  });
+
+  test('what started says what every step came to, and shows the two databases without a password', async () => {
+    await migrate();
+    const server = await start(production());
+
+    expect(server.steps.map((entry) => entry.step)).toEqual([...STARTUP_STEPS]);
+    expect(server.steps.find((entry) => entry.step === 'migrate')?.result).toBe('skipped');
+    expect(
+      server.steps.filter((entry) => entry.step !== 'migrate').map((entry) => entry.result),
+    ).toEqual(Array.from({ length: STARTUP_STEPS.length - 1 }, () => 'passed'));
+    expect(server.databases.admin).toContain(new URL(adminUrl).username);
+    expect(server.databases.delivery).toContain(new URL(deliveryUrl).username);
+    expect(JSON.stringify(server.databases)).not.toContain(PASSWORD);
+  });
+
+  test('a step that warned says so, and a server that migrated did not skip the step', async () => {
+    const server = await start(
+      development({
+        DATABASE_ADMIN_URL: installation.superuserUrl,
+        SKELACMS_HOST: '0.0.0.0',
+        SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'true',
+      }),
+    );
+
+    const resultOf = (step: StartupStep) =>
+      server.steps.find((entry) => entry.step === step)?.result;
+    expect(resultOf('migrate')).toBe('passed');
+    expect(resultOf('connections')).toBe('warned');
+    expect(resultOf('environment')).toBe('warned');
+    expect(warnings.filter((warning) => warning.step === 'environment')).toEqual([
+      expect.objectContaining({ code: 'SERVER_ADMIN_WITHOUT_LOGIN_ON_NETWORK' }),
+    ]);
+    expect(warnings[0]?.message).toContain('0.0.0.0');
+  });
+
+  test('in development a host on the network without the setting stops the server before anything connects', async () => {
+    const error = await refusal(start(development({ SKELACMS_HOST: '0.0.0.0' })));
+
+    expect(error.code).toBe('SERVER_INVALID_ENVIRONMENT');
+    expect(filesRead).toBe(0);
+    expect(await sessionsOf(adminUrl, deliveryUrl, installation.deployUrl)).toBe(0);
   });
 
   test('in development with migrating on, a database changed by hand stops the server: the runner compares first (ADR 0108)', async () => {

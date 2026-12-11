@@ -215,6 +215,8 @@ export const ERROR_CODES = {
   SERVER_INVALID_ENVIRONMENT: 'SERVER_INVALID_ENVIRONMENT',
   /** A check that the server makes before it listens found something that stops it (ADR 0098). The details name the step and list every problem of it, each with its own code. */
   SERVER_STARTUP_REFUSED: 'SERVER_STARTUP_REFUSED',
+  /** The admin API, which has no login until authentication exists, is reachable from the network: the server runs as development on a host that is no loopback address, and the unsafe setting accepts it (ADR 0095). A warning at every start. */
+  SERVER_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'SERVER_ADMIN_WITHOUT_LOGIN_ON_NETWORK',
 
   // --- Outcomes of an API call ---
   //
@@ -222,6 +224,8 @@ export const ERROR_CODES = {
   // handle (plan repository, ADR 0063). Every other code has the prefix of
   // its area.
 
+  /** Something failed that the client can do nothing about. A response carries this code and the id of the request, and nothing else: the cause is in the log of the server (ADR 0048, 0099). The core never throws it; an API answers with it for every error that is not an outcome on this list. */
+  INTERNAL: 'INTERNAL',
   /** A write was refused: its input is not what the definition accepts. The details list every problem, without the values. */
   VALIDATION_FAILED: 'VALIDATION_FAILED',
   /** A unique field has a value that another document holds. The details name the field and the locale, never the value. */

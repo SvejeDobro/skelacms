@@ -26,6 +26,10 @@ describe('SKELACMS_ENV (ADR 0094)', () => {
       name: 'production',
       isDevelopment: false,
       migrateOnStart: false,
+      host: '127.0.0.1',
+      port: 3000,
+      adminWithoutLoginOnNetwork: false,
+      logLevel: 'info',
     });
   });
 
@@ -92,6 +96,147 @@ describe('SKELACMS_MIGRATE_ON_START (ADR 0094)', () => {
 
       expect(error.code).toBe('SERVER_INVALID_ENVIRONMENT');
       expect(variablesOf(error)).toEqual(['SKELACMS_MIGRATE_ON_START']);
+    },
+  );
+});
+
+describe('SKELACMS_HOST and SKELACMS_PORT (ADR 0095)', () => {
+  test.each(['development', 'test', 'production', undefined])(
+    'in %s the server listens on 127.0.0.1 unless it is told otherwise',
+    (name) => {
+      const environment = readEnvironment({ SKELACMS_ENV: name });
+
+      expect(environment.host).toBe('127.0.0.1');
+      expect(environment.port).toBe(3000);
+      expect(environment.adminWithoutLoginOnNetwork).toBe(false);
+    },
+  );
+
+  test.each(['127.0.0.1', '::1', 'localhost'])(
+    'in development %s is a loopback host and needs no setting',
+    (host) => {
+      const environment = readEnvironment({ SKELACMS_ENV: 'development', SKELACMS_HOST: host });
+
+      expect(environment.host).toBe(host);
+      expect(environment.adminWithoutLoginOnNetwork).toBe(false);
+    },
+  );
+
+  // The list is read as text and is closed: what "also means this machine" is not on it.
+  test.each([
+    '0.0.0.0',
+    '::',
+    '192.168.1.10',
+    '10.0.0.5',
+    '127.0.0.2',
+    '::ffff:127.0.0.1',
+    '0:0:0:0:0:0:0:1',
+  ])('in development the host %s stops the server: the admin API has no login', (host) => {
+    const error = refusal({ SKELACMS_ENV: 'development', SKELACMS_HOST: host });
+
+    expect(error.code).toBe('SERVER_INVALID_ENVIRONMENT');
+    expect(variablesOf(error)).toEqual(['SKELACMS_HOST']);
+    expect(error.message).toContain('has no login');
+    expect(error.message).toContain('SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK=true');
+  });
+
+  test('the unsafe setting accepts such a host, and the environment says so', () => {
+    const environment = readEnvironment({
+      SKELACMS_ENV: 'development',
+      SKELACMS_HOST: '0.0.0.0',
+      SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'true',
+    });
+
+    expect(environment.host).toBe('0.0.0.0');
+    expect(environment.adminWithoutLoginOnNetwork).toBe(true);
+  });
+
+  test('"false" for the unsafe setting is the same as leaving it out', () => {
+    const error = refusal({
+      SKELACMS_ENV: 'development',
+      SKELACMS_HOST: '0.0.0.0',
+      SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'false',
+    });
+
+    expect(variablesOf(error)).toEqual(['SKELACMS_HOST']);
+  });
+
+  test.each(['test', 'production', undefined])(
+    'in %s any address is accepted: the admin API is not mounted there',
+    (name) => {
+      const environment = readEnvironment({ SKELACMS_ENV: name, SKELACMS_HOST: '0.0.0.0' });
+
+      expect(environment.host).toBe('0.0.0.0');
+      expect(environment.adminWithoutLoginOnNetwork).toBe(false);
+    },
+  );
+
+  test('the unsafe setting on a loopback host changes nothing', () => {
+    expect(
+      readEnvironment({
+        SKELACMS_ENV: 'development',
+        SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'true',
+      }).adminWithoutLoginOnNetwork,
+    ).toBe(false);
+  });
+
+  test.each([
+    '',
+    'example.com',
+    'LOCALHOST',
+    '[::1]',
+    '127.0.0.1:3000',
+    '256.1.1.1',
+    '127.1',
+    ' 127.0.0.1',
+    'fe80::1%eth0',
+    'http://localhost',
+  ])('the host %j is refused: an IP address or "localhost"', (host) => {
+    const error = refusal({ SKELACMS_HOST: host });
+
+    expect(variablesOf(error)).toEqual(['SKELACMS_HOST']);
+  });
+
+  test.each(['1', '80', '8080', '65535'])('the port %s is accepted', (port) => {
+    expect(readEnvironment({ SKELACMS_PORT: port }).port).toBe(Number(port));
+  });
+
+  test.each(['', '0', '65536', '99999', '-1', '3000.5', '0x50', '08080', ' 3000', '3e3', 'http'])(
+    'the port %j is refused',
+    (port) => {
+      const error = refusal({ SKELACMS_PORT: port });
+
+      expect(variablesOf(error)).toEqual(['SKELACMS_PORT']);
+    },
+  );
+
+  test.each(['1', 'yes', 'TRUE', '', ' true'])(
+    'the unsafe setting with the value %j is refused in every environment',
+    (value) => {
+      for (const name of ['development', 'production']) {
+        const error = refusal({
+          SKELACMS_ENV: name,
+          SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: value,
+        });
+
+        expect(variablesOf(error)).toEqual(['SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK']);
+      }
+    },
+  );
+});
+
+describe('SKELACMS_LOG_LEVEL (ADR 0103)', () => {
+  test.each(['error', 'warn', 'info', 'debug'] as const)('"%s" is accepted', (level) => {
+    expect(readEnvironment({ SKELACMS_LOG_LEVEL: level }).logLevel).toBe(level);
+  });
+
+  test.each(['trace', 'fatal', 'silent', 'INFO', 'verbose', '', '30', ' info'])(
+    '%j stops the server',
+    (level) => {
+      const error = refusal({ SKELACMS_LOG_LEVEL: level });
+
+      expect(error.code).toBe('SERVER_INVALID_ENVIRONMENT');
+      expect(variablesOf(error)).toEqual(['SKELACMS_LOG_LEVEL']);
     },
   );
 });
