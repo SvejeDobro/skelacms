@@ -70,7 +70,9 @@ export type WriteRule =
   | 'min'
   | 'max'
   /** The locale of the write is not a locale of the project. */
-  | 'locale';
+  | 'locale'
+  /** An update did not say which version it was based on, or what it said is no version. */
+  | 'version';
 
 export interface WriteProblem {
   /** The name of the field, or the key that was sent, shortened and without control characters. */

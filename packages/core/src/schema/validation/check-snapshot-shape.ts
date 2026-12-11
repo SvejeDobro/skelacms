@@ -22,7 +22,7 @@ const Column = Type.Object(
       Type.Literal('text'),
       Type.Literal('date'),
       Type.Literal('integer'),
-      Type.Literal('timestamptz'),
+      Type.Literal('timestamptz(3)'),
     ]),
     isNullable: Type.Boolean(),
     default: Type.Union([Type.Literal('uuidv7'), Type.Null()]),

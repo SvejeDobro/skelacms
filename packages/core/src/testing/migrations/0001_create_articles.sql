@@ -1,12 +1,12 @@
 -- skelacms migration 0001
 -- from: v1:sha256:46632c95630c0ba9d814949458fe12fd1da038e5ee6564fe45741b070d24c1c2
--- to:   v1:sha256:e0650b5e7c4fdffd350714bdb85912e06db1becac5be6e7e34d355a1854b33f3
+-- to:   v1:sha256:a3af9118be112378184bf3abed0d86872fd1f5f6043f534a0771dd693a7d52a7
 
 CREATE TABLE "content"."articles" (
   "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
-  "_created_at" timestamp with time zone NOT NULL,
+  "_created_at" timestamp(3) with time zone NOT NULL,
   "_created_by" uuid,
-  "_updated_at" timestamp with time zone NOT NULL,
+  "_updated_at" timestamp(3) with time zone NOT NULL,
   "_updated_by" uuid,
   "_version" integer NOT NULL,
   "published_on" date,
@@ -19,12 +19,12 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "content"."articles" TO {{skelacms
 
 CREATE TABLE "published"."articles" (
   "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
-  "_created_at" timestamp with time zone NOT NULL,
+  "_created_at" timestamp(3) with time zone NOT NULL,
   "_created_by" uuid,
-  "_published_at" timestamp with time zone NOT NULL,
+  "_published_at" timestamp(3) with time zone NOT NULL,
   "_published_by" uuid,
   "_published_version" integer NOT NULL,
-  "_updated_at" timestamp with time zone NOT NULL,
+  "_updated_at" timestamp(3) with time zone NOT NULL,
   "_updated_by" uuid,
   "_version" integer NOT NULL,
   "published_on" date,

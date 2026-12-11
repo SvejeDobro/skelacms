@@ -1,0 +1,73 @@
+import { type ExpressionBuilder, sql } from 'kysely';
+
+import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import type { InferDocument } from '../../schema/infer-document.ts';
+import type { Tables } from '../database.ts';
+
+/** The schema of the working state (plan repository, ADR 0026). Always written out. */
+export const WORKING = 'content';
+
+/** The system fields of a document, as the API names them (plan repository, ADR 0062). */
+export interface SystemFields {
+  readonly id: string;
+  /** Incremented on every save. The ETag of REST and the `version` of GraphQL. */
+  readonly _version: number;
+  /** ISO 8601, in UTC, in milliseconds: exactly what the database holds (ADR 0069). */
+  readonly _createdAt: string;
+  /** ISO 8601, in UTC, in milliseconds: exactly what the database holds (ADR 0069). */
+  readonly _updatedAt: string;
+}
+
+/** A document as a write returns it: in the working state, in the locale of the write. */
+export type WrittenDocument<Collection extends CollectionDefinition> = SystemFields &
+  Omit<InferDocument<Collection>, 'id'>;
+
+/**
+ * The system columns a write reads back from the row it wrote.
+ *
+ * A time is formatted by the database, in UTC and in milliseconds, which is
+ * all the column holds (ADR 0069). The driver would read it through the
+ * `DateStyle` and the time zone of the session, which a role or a database
+ * can change; with another `DateStyle` it cannot read it at all.
+ */
+export function systemColumns(expression: ExpressionBuilder<Tables, string>) {
+  return [
+    expression.ref('id').as('id'),
+    expression.ref('_version').as('_version'),
+    time(expression, '_created_at'),
+    time(expression, '_updated_at'),
+  ];
+}
+
+function time(expression: ExpressionBuilder<Tables, string>, column: string) {
+  return sql<string>`pg_catalog.to_char(${expression.ref(column)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`.as(
+    column,
+  );
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/**
+ * The system fields, from the row the statement returned. They are the
+ * database's: its clock and its counter, never those of this process.
+ */
+export function systemFields(row: Readonly<Record<string, unknown>>): SystemFields {
+  const id = row['id'];
+  const version = row['_version'];
+  const createdAt = row['_created_at'];
+  const updatedAt = row['_updated_at'];
+  if (
+    typeof id !== 'string' ||
+    !UUID.test(id) ||
+    typeof version !== 'number' ||
+    !Number.isInteger(version) ||
+    typeof createdAt !== 'string' ||
+    !TIME.test(createdAt) ||
+    typeof updatedAt !== 'string' ||
+    !TIME.test(updatedAt)
+  ) {
+    throw new TypeError('The database returned system columns that are not what a document has.');
+  }
+  return { id, _version: version, _createdAt: createdAt, _updatedAt: updatedAt };
+}
