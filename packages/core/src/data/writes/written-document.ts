@@ -3,6 +3,7 @@ import { type ExpressionBuilder, sql } from 'kysely';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { InferDocument } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
+import { columnName } from '../migrations/database-names.ts';
 
 /** The schema of the working state (plan repository, ADR 0026). Always written out. */
 export const WORKING = 'content';
@@ -21,6 +22,24 @@ export interface SystemFields {
 /** A document as a write returns it: in the working state, in the locale of the write. */
 export type WrittenDocument<Collection extends CollectionDefinition> = SystemFields &
   Omit<InferDocument<Collection>, 'id'>;
+
+/**
+ * The values of a write as columns, for the main table and for the table of
+ * the locale. Names come from the definition, which passed the config
+ * validator; a value is never a name.
+ */
+export function columnsOf(
+  collection: CollectionDefinition,
+  values: ReadonlyMap<string, unknown>,
+): { main: Record<string, unknown>; localized: Record<string, unknown> } {
+  const main: Record<string, unknown> = {};
+  const localized: Record<string, unknown> = {};
+  for (const [name, value] of values) {
+    const target = collection.fields[name]?.localized === true ? localized : main;
+    target[columnName(name)] = value;
+  }
+  return { main, localized };
+}
 
 /**
  * The system columns a write reads back from the row it wrote.

@@ -183,7 +183,7 @@ describe('another locale', () => {
     expect(english).toMatchObject({
       _version: 2,
       title: 'Title',
-      slug: null,
+      slug: 'title',
       body: null,
       status: 'idea',
       publishedOn: '2026-12-11',
@@ -191,7 +191,7 @@ describe('another locale', () => {
     expect(
       await rows('select _locale, title, slug from content.articles__locales order by _locale'),
     ).toEqual([
-      { _locale: 'en', title: 'Title', slug: null },
+      { _locale: 'en', title: 'Title', slug: 'title' },
       { _locale: 'hr', title: 'Naslov', slug: 'naslov' },
     ]);
   });
