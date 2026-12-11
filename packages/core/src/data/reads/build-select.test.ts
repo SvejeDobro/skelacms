@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 
 import type { Perspective } from '../../schema/infer-document.ts';
 import type { AdminHandle, DeliveryHandle, Tables } from '../database.ts';
-import type { PublishedContext, RequestContext, WorkingContext } from '../request-context.ts';
+import { publishedContext, type RequestContext, workingContext } from '../request-context.ts';
 import { checkQuery } from './check-query.ts';
 import { buildSelect, escapedForLike } from './read-documents.ts';
 import { schemaOf } from './readable-fields.ts';
@@ -25,16 +25,8 @@ const base = {
   locales: ['hr', 'en'],
   defaultLocale: 'hr',
 } as const;
-const working: WorkingContext = {
-  ...base,
-  perspective: 'working',
-  database: unconnected as AdminHandle,
-};
-const published: PublishedContext = {
-  ...base,
-  perspective: 'published',
-  database: unconnected as DeliveryHandle,
-};
+const working = workingContext({ ...base, database: unconnected as AdminHandle });
+const published = publishedContext({ ...base, database: unconnected as DeliveryHandle });
 const contextOf = (perspective: Perspective): RequestContext =>
   perspective === 'working' ? working : published;
 
@@ -138,7 +130,11 @@ describe('the statement of a read', () => {
       input: { sort: [{ field: 'content', direction: 'asc' }] },
     });
     if (!checked.ok) throw new Error('refused');
-    const statement = buildSelect({ ...published, locale: 'en' }, content, checked.query).compile();
+    const statement = buildSelect(
+      publishedContext({ ...base, locale: 'en', database: unconnected as DeliveryHandle }),
+      content,
+      checked.query,
+    ).compile();
     expect(statement.sql).toContain('order by "m"."content" COLLATE "en-x-icu" asc');
     expect(statement.parameters[0]).toBe('en');
   });
@@ -206,16 +202,23 @@ describe('the schema of every table of a statement', () => {
   );
 });
 
-describe('the context', () => {
-  test('a read of published cannot be given the admin connection, nor a write the delivery one', () => {
-    const admin = unconnected as AdminHandle;
-    const delivery = unconnected as DeliveryHandle;
-    // @ts-expect-error The published perspective is read on the delivery connection.
-    const wrong: RequestContext = { ...base, perspective: 'published', database: admin };
-    // @ts-expect-error The working state is read and written on the admin connection.
-    const alsoWrong: RequestContext = { ...base, perspective: 'working', database: delivery };
-    // @ts-expect-error A handle that says nothing about its connection is neither.
-    const unmarked: RequestContext = { ...base, perspective: 'published', database: unconnected };
-    expect([wrong, alsoWrong, unmarked]).toHaveLength(3);
+describe('the collation of a statement', () => {
+  test('comes from the list of locales: a context altered after it was made is refused', () => {
+    const checked = checkQuery({
+      collection: content,
+      perspective: 'published',
+      locale: 'hr',
+      locales: ['hr', 'en'],
+      input: { sort: [{ field: 'title', direction: 'asc' }] },
+    });
+    if (!checked.ok) throw new Error('refused');
+    // A spread keeps the mark of the factory. The read does not rely on it.
+    for (const altered of [
+      { ...published, locale: 'de' },
+      { ...published, locale: 'en' },
+      { ...published, locales: ['en'] },
+    ]) {
+      expect(() => buildSelect(altered, content, checked.query)).toThrow(TypeError);
+    }
   });
 });

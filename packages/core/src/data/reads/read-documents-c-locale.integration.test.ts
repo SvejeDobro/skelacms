@@ -6,7 +6,7 @@ import { runMigrations } from '../migrations/run-migrations.ts';
 import { buildStorageModel, EMPTY_STORAGE_MODEL } from '../migrations/storage-model.ts';
 import { migrationBetween } from '../migrations/testing/migration-chain.ts';
 import { parseConnectionString } from '../parse-connection-string.ts';
-import type { WorkingContext } from '../request-context.ts';
+import { type WorkingContext, workingContext } from '../request-context.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { createDocument } from '../writes/create-document.ts';
 import { listDocuments } from './read-documents.ts';
@@ -22,14 +22,14 @@ const NAME = 'skelatest_readsc';
 let installation: TestInstallation;
 let admin: Database<AdminHandle>;
 
-const context = (): WorkingContext => ({
-  actor: { kind: 'system' },
-  locale: 'hr',
-  locales: ['hr', 'en'],
-  defaultLocale: 'hr',
-  perspective: 'working',
-  database: admin.handle,
-});
+const context = (): WorkingContext =>
+  workingContext({
+    actor: { kind: 'system' },
+    locale: 'hr',
+    locales: ['hr', 'en'],
+    defaultLocale: 'hr',
+    database: admin.handle,
+  });
 
 const titles = async (input: unknown) =>
   (await listDocuments(context(), content, input)).documents.map((document) => document.title);

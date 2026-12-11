@@ -16,7 +16,12 @@ import {
 } from '../database.ts';
 import { runMigrations } from '../migrations/run-migrations.ts';
 import { parseConnectionString } from '../parse-connection-string.ts';
-import { DEVELOPMENT_USER, type WorkingContext } from '../request-context.ts';
+import {
+  type ContextInput,
+  DEVELOPMENT_USER,
+  type WorkingContext,
+  workingContext,
+} from '../request-context.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { createDocument } from './create-document.ts';
 import { updateDocument } from './update-document.ts';
@@ -36,16 +41,15 @@ let admin: Database<AdminHandle>;
 let second: Database<AdminHandle>;
 let delivery: Database<DeliveryHandle>;
 
-function context(overrides: Partial<WorkingContext> = {}): WorkingContext {
-  return {
-    perspective: 'working',
+function context(overrides: Partial<ContextInput<AdminHandle>> = {}): WorkingContext {
+  return workingContext({
     database: admin.handle,
     actor: { kind: 'system' },
     locale: 'hr',
     locales: ['hr', 'en'],
     defaultLocale: 'hr',
     ...overrides,
-  };
+  });
 }
 
 const create = (input: unknown) => createDocument(context(), articles, input);
@@ -53,7 +57,7 @@ const update = (
   id: string,
   version: number,
   input: unknown,
-  overrides: Partial<WorkingContext> = {},
+  overrides: Partial<ContextInput<AdminHandle>> = {},
 ) => updateDocument(context(overrides), articles, { id, version }, input);
 
 async function refusal(action: Promise<unknown>): Promise<CmsError> {
@@ -378,7 +382,10 @@ describe('what is refused', () => {
 
   test('a locale that the project does not have', async () => {
     const created = await create({ title: 'Naslov' });
-    const error = await refusal(update(created.id, 1, { title: 'Titel' }, { locale: 'de' }));
+    // Refused when the context is made, before the operation starts.
+    const error = await refusal(
+      (async () => update(created.id, 1, { title: 'Titel' }, { locale: 'de' }))(),
+    );
     expect(error.details).toMatchObject({ problems: [{ rule: 'locale' }] });
     expect(await versionOf(created.id)).toBe(1);
   });

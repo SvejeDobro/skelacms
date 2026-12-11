@@ -13,7 +13,12 @@ import { runMigrations } from '../migrations/run-migrations.ts';
 import { buildStorageModel, EMPTY_STORAGE_MODEL } from '../migrations/storage-model.ts';
 import { migrationBetween } from '../migrations/testing/migration-chain.ts';
 import { parseConnectionString } from '../parse-connection-string.ts';
-import type { PublishedContext, WorkingContext } from '../request-context.ts';
+import {
+  type PublishedContext,
+  publishedContext,
+  type WorkingContext,
+  workingContext,
+} from '../request-context.ts';
 import { copyToPublished } from '../testing/fill-published.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { createDocument } from '../writes/create-document.ts';
@@ -35,18 +40,10 @@ let adminUrl: string;
 let deliveryUrl: string;
 
 const base = { actor: { kind: 'system' }, locales: ['hr', 'en'], defaultLocale: 'hr' } as const;
-const working = (locale = 'hr'): WorkingContext => ({
-  ...base,
-  locale,
-  perspective: 'working',
-  database: admin.handle,
-});
-const published = (locale = 'hr'): PublishedContext => ({
-  ...base,
-  locale,
-  perspective: 'published',
-  database: delivery.handle,
-});
+const working = (locale = 'hr'): WorkingContext =>
+  workingContext({ ...base, locale, database: admin.handle });
+const published = (locale = 'hr'): PublishedContext =>
+  publishedContext({ ...base, locale, database: delivery.handle });
 
 async function refusal(action: Promise<unknown>): Promise<CmsError> {
   try {
@@ -425,9 +422,17 @@ describe('locales', () => {
     expect(inCroatian.documents).toEqual([]);
   });
 
-  test("a locale that is not the project's is refused", async () => {
-    const error = await refusal(listDocuments(published('de'), content, {}));
-    expect(error.code).toBe('VALIDATION_FAILED');
+  test("a locale that is not the project's makes no context, so no statement", () => {
+    for (const locale of ['de', 'hr"; drop table published.content; --', 'HR', '']) {
+      let error: unknown;
+      try {
+        published(locale);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(CmsError);
+      expect((error as CmsError).code).toBe('VALIDATION_FAILED');
+    }
   });
 });
 

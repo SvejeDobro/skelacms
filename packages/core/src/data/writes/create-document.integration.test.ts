@@ -17,7 +17,13 @@ import {
 } from '../database.ts';
 import { runMigrations } from '../migrations/run-migrations.ts';
 import { parseConnectionString } from '../parse-connection-string.ts';
-import { type Actor, DEVELOPMENT_USER, type WorkingContext } from '../request-context.ts';
+import {
+  type Actor,
+  type ContextInput,
+  DEVELOPMENT_USER,
+  type WorkingContext,
+  workingContext,
+} from '../request-context.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { createDocument } from './create-document.ts';
 
@@ -33,19 +39,18 @@ let installation: TestInstallation;
 let admin: Database<AdminHandle>;
 let delivery: Database<DeliveryHandle>;
 
-function context(overrides: Partial<WorkingContext> = {}): WorkingContext {
-  return {
-    perspective: 'working',
+function context(overrides: Partial<ContextInput<AdminHandle>> = {}): WorkingContext {
+  return workingContext({
     database: admin.handle,
     actor: { kind: 'system' },
     locale: 'hr',
     locales: ['hr', 'en'],
     defaultLocale: 'hr',
     ...overrides,
-  };
+  });
 }
 
-const create = (input: unknown, overrides: Partial<WorkingContext> = {}) =>
+const create = (input: unknown, overrides: Partial<ContextInput<AdminHandle>> = {}) =>
   createDocument(context(overrides), articles, input);
 
 async function refusal(action: Promise<unknown>): Promise<CmsError> {
@@ -193,7 +198,8 @@ describe('what is refused', () => {
   });
 
   test('a locale that the project does not have', async () => {
-    const error = await refusal(create({ title: 'Naslov' }, { locale: 'de' }));
+    // Refused when the context is made, before the operation starts.
+    const error = await refusal((async () => create({ title: 'Naslov' }, { locale: 'de' }))());
     expect(error.code).toBe('VALIDATION_FAILED');
     expect(error.details).toMatchObject({ problems: [{ rule: 'locale' }] });
     expect(await count('content.articles')).toBe(0);

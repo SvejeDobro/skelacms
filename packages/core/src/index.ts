@@ -63,6 +63,8 @@ export type {
   RequestContext,
   WorkingContext,
 } from './data/request-context.ts';
+export { publishedContext, workingContext } from './data/request-context.ts';
+export type { ContextInput } from './data/request-context.ts';
 export { listDocuments, readDocument } from './data/reads/read-documents.ts';
 export type { DocumentList, ReadDocument } from './data/reads/read-documents.ts';
 export type { QueryProblem, QueryRule } from './data/reads/check-query.ts';

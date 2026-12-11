@@ -145,7 +145,7 @@ export function buildSelect(
     );
   }
 
-  const collation = textCollation(query.locale);
+  const collation = textCollation(context, query);
   let built = select.select([
     ...fields.map((field) => selected(field).as(field.column)),
     ...(query.perspective === 'working' ? [sql.ref(`${MAIN}._version`).as('_version')] : []),
@@ -195,16 +195,17 @@ function selected(field: ReadableField) {
   }
 }
 
-const LOCALE_SHAPE = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
-
 /**
- * The ICU collation of a locale, as an identifier (ADR 0077). The locale is
- * one of the project's, which `checkQuery` made sure of; it is held to the
- * shape of a locale all the same, and quoted.
+ * The ICU collation text is matched and sorted under, as an identifier (ADR
+ * 0077). **The list of the project's locales is the only source of its
+ * name:** the locale is the entry of that list which the context chose, and
+ * what a request sent never becomes part of a statement. It is written
+ * through `sql.id`, which quotes it.
  */
-function textCollation(locale: string) {
-  if (!LOCALE_SHAPE.test(locale)) {
-    throw new TypeError('The locale of a query does not have the shape of a locale.');
+function textCollation(context: RequestContext, query: CheckedQuery) {
+  const locale = context.locales.find((candidate) => candidate === query.locale);
+  if (locale === undefined || locale !== context.locale) {
+    throw new TypeError('A query is read in the locale of its context.');
   }
   return sql.id(`${locale}-x-icu`);
 }

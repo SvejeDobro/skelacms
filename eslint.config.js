@@ -150,6 +150,22 @@ const SQL_NAMES = [
   },
 ];
 
+/**
+ * The connection of a context is decided by a type (ADR 0073): a read of
+ * "published" holds the delivery handle, everything else the admin one, and
+ * a context comes out of its factory, which checks the locale. A cast to one
+ * of these types gets past all of that, so production code has none. A test
+ * may cast, to show that the database refuses what the type forbids.
+ */
+const CONNECTION_TYPES = '/^(AdminHandle|DeliveryHandle|WorkingContext|PublishedContext)$/';
+const CONNECTION_CAST = [
+  {
+    selector: `:matches(TSAsExpression, TSTypeAssertion) > :matches(TSTypeReference[typeName.name=${CONNECTION_TYPES}], [type=/^TS/]:has(TSTypeReference[typeName.name=${CONNECTION_TYPES}]))`,
+    message:
+      'No cast to a handle or a context of the data layer outside a test. The handle comes from openAdminDatabase or openDeliveryDatabase and the context from workingContext or publishedContext (ADR 0073).',
+  },
+];
+
 /** @param {{ selector: string, message: string }[][]} parts */
 const restricted = (...parts) => ({ 'no-restricted-syntax': ['error', ...parts.flat()] });
 
@@ -203,6 +219,7 @@ export default defineConfig(
       DATABASE_URL,
       UNPARAMETERIZED_SQL,
       SQL_NAMES,
+      CONNECTION_CAST,
     ),
   },
   {
@@ -217,6 +234,7 @@ export default defineConfig(
       DATABASE_URL,
       UNPARAMETERIZED_SQL,
       SQL_NAMES,
+      CONNECTION_CAST,
     ),
   },
   {
@@ -240,6 +258,21 @@ export default defineConfig(
       DATABASE_CLIENT,
       DATABASE_URL,
       UNPARAMETERIZED_SQL,
+      CONNECTION_CAST,
+    ),
+  },
+  {
+    // The one place that makes the two handles (ADR 0073): the mark exists for
+    // the compiler only, so the function that opens a pool has to cast to it.
+    // Every other rule applies. Do not add a second file.
+    files: ['packages/core/src/data/database.ts'],
+    rules: restricted(
+      BARREL,
+      HASH,
+      SEARCH_PATH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
     ),
   },
   {
@@ -251,22 +284,43 @@ export default defineConfig(
     // the same invariant: it refuses search_path in migration files, and has to
     // name it to do so. Every other rule applies to it. Do not add a second file.
     files: ['packages/core/src/data/migrations/sql-statements.ts'],
-    rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL),
+    rules: restricted(
+      BARREL,
+      HASH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+      CONNECTION_CAST,
+    ),
   },
   {
     // The one place that opens a connection.
     files: ['packages/core/src/data/parse-connection-string.ts'],
-    rules: restricted(BARREL, HASH, SEARCH_PATH, DATABASE_URL, UNPARAMETERIZED_SQL),
+    rules: restricted(
+      BARREL,
+      HASH,
+      SEARCH_PATH,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+      CONNECTION_CAST,
+    ),
   },
   {
     // The test helpers: the development superuser and its connections live here.
     files: ['packages/core/src/data/testing/**'],
-    rules: restricted(BARREL, HASH, SEARCH_PATH, UNPARAMETERIZED_SQL),
+    rules: restricted(BARREL, HASH, SEARCH_PATH, UNPARAMETERIZED_SQL, CONNECTION_CAST),
   },
   {
     // Loads DATABASE_URL from .env.local for the integration tests.
     files: ['vitest.config.ts'],
-    rules: restricted(HASH, SEARCH_PATH, DATABASE_CLIENT, UNPARAMETERIZED_SQL, SQL_NAMES),
+    rules: restricted(
+      HASH,
+      SEARCH_PATH,
+      DATABASE_CLIENT,
+      UNPARAMETERIZED_SQL,
+      SQL_NAMES,
+      CONNECTION_CAST,
+    ),
   },
 
   {

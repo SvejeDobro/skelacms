@@ -10,7 +10,7 @@ import { bootstrapDatabase } from '../bootstrap-database.ts';
 import { type AdminHandle, type Database, openAdminDatabase } from '../database.ts';
 import { runMigrations } from '../migrations/run-migrations.ts';
 import { parseConnectionString } from '../parse-connection-string.ts';
-import type { WorkingContext } from '../request-context.ts';
+import { type ContextInput, type WorkingContext, workingContext } from '../request-context.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { createDocument } from '../writes/create-document.ts';
 import { updateDocument } from '../writes/update-document.ts';
@@ -23,16 +23,15 @@ const MIGRATIONS = join(import.meta.dirname, '../../testing/migrations');
 let installation: TestInstallation;
 let admin: Database<AdminHandle>;
 
-function context(overrides: Partial<WorkingContext> = {}): WorkingContext {
-  return {
-    perspective: 'working',
+function context(overrides: Partial<ContextInput<AdminHandle>> = {}): WorkingContext {
+  return workingContext({
     database: admin.handle,
     actor: { kind: 'system' },
     locale: 'hr',
     locales: ['hr', 'en'],
     defaultLocale: 'hr',
     ...overrides,
-  };
+  });
 }
 
 const create = (input: unknown) => createDocument(context(), articles, input);
@@ -40,7 +39,7 @@ const update = (
   id: string,
   version: number,
   input: unknown,
-  overrides: Partial<WorkingContext> = {},
+  overrides: Partial<ContextInput<AdminHandle>> = {},
 ) => updateDocument(context(overrides), articles, { id, version }, input);
 
 async function refusal(action: Promise<unknown>): Promise<CmsError> {
