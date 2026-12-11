@@ -7,10 +7,21 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { CmsError } from '../../errors/cms-error.ts';
 import { articles } from '../../testing/collections/articles/collection.ts';
 import { bootstrapDatabase } from '../bootstrap-database.ts';
-import { type Database, openDatabase } from '../database.ts';
+import {
+  type AdminHandle,
+  type Database,
+  type DeliveryHandle,
+  openAdminDatabase,
+  openDeliveryDatabase,
+} from '../database.ts';
 import { runMigrations } from '../migrations/run-migrations.ts';
 import { parseConnectionString } from '../parse-connection-string.ts';
-import { DEVELOPMENT_USER, type RequestContext } from '../request-context.ts';
+import {
+  type ContextInput,
+  DEVELOPMENT_USER,
+  type WorkingContext,
+  workingContext,
+} from '../request-context.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { createDocument } from './create-document.ts';
 import { updateDocument } from './update-document.ts';
@@ -26,19 +37,19 @@ const NO_SUCH_ID = '019b0000-0000-7000-8000-000000000000';
 
 let installation: TestInstallation;
 let adminUrl: string;
-let admin: Database;
-let second: Database;
-let delivery: Database;
+let admin: Database<AdminHandle>;
+let second: Database<AdminHandle>;
+let delivery: Database<DeliveryHandle>;
 
-function context(overrides: Partial<RequestContext> = {}): RequestContext {
-  return {
+function context(overrides: Partial<ContextInput<AdminHandle>> = {}): WorkingContext {
+  return workingContext({
     database: admin.handle,
     actor: { kind: 'system' },
     locale: 'hr',
     locales: ['hr', 'en'],
     defaultLocale: 'hr',
     ...overrides,
-  };
+  });
 }
 
 const create = (input: unknown) => createDocument(context(), articles, input);
@@ -46,7 +57,7 @@ const update = (
   id: string,
   version: number,
   input: unknown,
-  overrides: Partial<RequestContext> = {},
+  overrides: Partial<ContextInput<AdminHandle>> = {},
 ) => updateDocument(context(overrides), articles, { id, version }, input);
 
 async function refusal(action: Promise<unknown>): Promise<CmsError> {
@@ -76,9 +87,9 @@ beforeAll(async () => {
   });
   adminUrl = await installation.createLoginUser('server', [roles.admin]);
   const deliveryUrl = await installation.createLoginUser('api', [roles.delivery]);
-  admin = openDatabase(parseConnectionString(adminUrl, 'the test'));
-  second = openDatabase(parseConnectionString(adminUrl, 'the test'));
-  delivery = openDatabase(parseConnectionString(deliveryUrl, 'the test'));
+  admin = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
+  second = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
+  delivery = openDeliveryDatabase(parseConnectionString(deliveryUrl, 'the test'));
 });
 
 afterAll(async () => {
@@ -371,7 +382,10 @@ describe('what is refused', () => {
 
   test('a locale that the project does not have', async () => {
     const created = await create({ title: 'Naslov' });
-    const error = await refusal(update(created.id, 1, { title: 'Titel' }, { locale: 'de' }));
+    // Refused when the context is made, before the operation starts.
+    const error = await refusal(
+      (async () => update(created.id, 1, { title: 'Titel' }, { locale: 'de' }))(),
+    );
     expect(error.details).toMatchObject({ problems: [{ rule: 'locale' }] });
     expect(await versionOf(created.id)).toBe(1);
   });
@@ -419,7 +433,7 @@ describe('what is returned is what the database holds', () => {
     // A role can carry settings of its own; a cast to text would follow this one.
     await installation.asSuperuser(`alter role ${NAME}_server set datestyle to 'German, DMY'`);
     await installation.asSuperuser(`alter role ${NAME}_server set timezone to 'Pacific/Auckland'`);
-    const styled = openDatabase(parseConnectionString(adminUrl, 'the test'));
+    const styled = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
     try {
       const created = await createDocument(context({ database: styled.handle }), articles, {
         title: 'Naslov',
@@ -463,7 +477,16 @@ describe('the roles of the database still decide', () => {
   test('the delivery role cannot update a document', async () => {
     const created = await create({ title: 'Naslov' });
     const error = await refusal(
-      update(created.id, 1, { title: 'Drugi' }, { database: delivery.handle }),
+      update(
+        created.id,
+        1,
+        { title: 'Drugi' },
+        {
+          // The type refuses the delivery connection for a write. The cast shows
+          // that the database refuses it as well.
+          database: delivery.handle as unknown as AdminHandle,
+        },
+      ),
     );
     expect(error.code).toBe('DB_QUERY_FAILED');
     // 42501: permission denied.

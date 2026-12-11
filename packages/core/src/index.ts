@@ -54,10 +54,20 @@ export { LOCKFILE_NAME, readLockedIds } from './schema/lockfile/schema-lockfile.
 export type { LockedIds } from './schema/lockfile/schema-lockfile.ts';
 export { updateSchemaLock } from './schema/lockfile/update-schema-lock.ts';
 export type { SchemaLockInput, SchemaLockResult } from './schema/lockfile/update-schema-lock.ts';
-export { openDatabase } from './data/database.ts';
-export type { Database, DatabaseHandle } from './data/database.ts';
+export { openAdminDatabase, openDeliveryDatabase } from './data/database.ts';
+export type { AdminHandle, Database, DatabaseHandle, DeliveryHandle } from './data/database.ts';
 export { DEVELOPMENT_USER } from './data/request-context.ts';
-export type { Actor, RequestContext } from './data/request-context.ts';
+export type {
+  Actor,
+  PublishedContext,
+  RequestContext,
+  WorkingContext,
+} from './data/request-context.ts';
+export { publishedContext, workingContext } from './data/request-context.ts';
+export type { ContextInput } from './data/request-context.ts';
+export { listDocuments, readDocument } from './data/reads/read-documents.ts';
+export type { DocumentList, ReadDocument } from './data/reads/read-documents.ts';
+export type { QueryProblem, QueryRule } from './data/reads/check-query.ts';
 export { createDocument } from './data/writes/create-document.ts';
 export type { SystemFields, WrittenDocument } from './data/writes/written-document.ts';
 export type { WriteProblem, WriteRule } from './data/writes/check-write.ts';

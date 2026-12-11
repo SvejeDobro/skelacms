@@ -2,7 +2,7 @@ import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { CmsError } from '../errors/cms-error.ts';
-import { type Database, openDatabase } from './database.ts';
+import { type Database, openAdminDatabase } from './database.ts';
 import { parseConnectionString } from './parse-connection-string.ts';
 import { createTestInstallation, type TestInstallation } from './testing/test-installation.ts';
 
@@ -16,7 +16,7 @@ let database: Database;
 beforeAll(async () => {
   installation = await createTestInstallation('skelatest_pool');
   const url = await installation.createLoginUser('server', []);
-  database = openDatabase(parseConnectionString(url, 'the test'), { max: 1 });
+  database = openAdminDatabase(parseConnectionString(url, 'the test'), { max: 1 });
 });
 
 afterAll(async () => {

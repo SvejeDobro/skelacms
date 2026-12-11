@@ -8,7 +8,8 @@ import type { FieldDefinition } from '../../schema/field-definition.ts';
 import type { Tables } from '../database.ts';
 import { runBeforeWrite } from '../hooks/before-write.ts';
 import { columnName, localeTableName, mainTableName } from '../migrations/database-names.ts';
-import type { RequestContext } from '../request-context.ts';
+import { notFound, stored } from '../document-values.ts';
+import type { WorkingContext } from '../request-context.ts';
 import { checkWrite, type WriteProblem, writeRefused } from './check-write.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
 import {
@@ -48,7 +49,7 @@ const MAX_VERSION = 2_147_483_647;
  * @throws CmsError `DB_QUERY_FAILED` when the database fails in any other way; nothing is written
  */
 export async function updateDocument<Collection extends CollectionDefinition>(
-  context: RequestContext,
+  context: WorkingContext,
   collection: Collection,
   target: DocumentVersion,
   input: unknown,
@@ -205,18 +206,4 @@ function readColumn(
   return field.type === 'date'
     ? sql<string | null>`pg_catalog.to_char(${expression.ref(column)}, 'YYYY-MM-DD')`.as(column)
     : expression.ref(column).as(column);
-}
-
-function stored(value: unknown): string | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== 'string')
-    throw new TypeError('The database returned a value of a field that is not text.');
-  return value;
-}
-
-/** The same answer for an id that could not be one and for one that names nothing. */
-function notFound(collection: CollectionDefinition): CmsError {
-  return new CmsError(ERROR_CODES.NOT_FOUND, `There is no such document of "${collection.name}".`, {
-    details: { collection: collection.name },
-  });
 }

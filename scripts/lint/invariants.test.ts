@@ -346,3 +346,56 @@ describe('names in SQL', () => {
     expect(await problems("export * from './x.ts';\n", PRODUCT)).toHaveLength(1);
   });
 });
+
+describe('casts to a handle or a context of the data layer', () => {
+  const casts = [
+    'x as AdminHandle',
+    'x as DeliveryHandle',
+    'x as unknown as AdminHandle',
+    'x as WorkingContext',
+    'x as PublishedContext',
+    'x as Database<AdminHandle>',
+    'x as AdminHandle | undefined',
+    'x as readonly DeliveryHandle[]',
+    '<AdminHandle>x',
+  ];
+  const text = (cast: string) => `export const a = (x: unknown) => ${cast};\n`;
+
+  test.each(casts)('%s is refused in production code and in a test helper', async (cast) => {
+    for (const filePath of [
+      PRODUCT,
+      HELPER,
+      CONNECTION,
+      MIGRATION_STATEMENTS,
+      OUTSIDE,
+      API_PACKAGE,
+      SCRIPT,
+    ]) {
+      const found = await problems(text(cast), filePath);
+      expect(found, filePath).toHaveLength(1);
+      expect(found[0]).toContain('No cast to a handle or a context');
+    }
+  });
+
+  test.each(casts)('%s is allowed in a test', async (cast) => {
+    for (const filePath of [TEST, OUTSIDE_TEST]) {
+      expect(await problems(text(cast), filePath), filePath).toEqual([]);
+    }
+  });
+
+  test('the file that makes the handles may cast, and keeps its other rules', async () => {
+    const DATABASE = 'packages/core/src/data/database.ts';
+    expect(await problems(text('x as Database<AdminHandle>'), DATABASE)).toEqual([]);
+    expect(await problems("export const a = 'set search_path to x';\n", DATABASE)).toHaveLength(1);
+    expect(await problems("export * from './x.ts';\n", DATABASE)).toHaveLength(1);
+  });
+
+  test('other casts, and the types used as types, are not touched', async () => {
+    expect(
+      await problems(
+        'export const a = (x: unknown, handle: AdminHandle): WorkingContext | string => (handle ? (x as string) : (x as Other));\n',
+        PRODUCT,
+      ),
+    ).toEqual([]);
+  });
+});
