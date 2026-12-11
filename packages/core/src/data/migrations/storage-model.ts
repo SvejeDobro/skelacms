@@ -28,6 +28,9 @@ export type StorageSchema = 'content' | 'published';
 
 export type ColumnType = 'uuid' | 'text' | 'date' | 'integer' | 'timestamptz(3)';
 
+/** The collations a column may be declared with. A name from this list, never SQL text. */
+export type ColumnCollation = 'C';
+
 /** The defaults a column may have. A name from this list, never SQL text. */
 export type ColumnDefault = 'uuidv7';
 
@@ -42,6 +45,13 @@ export interface StorageColumn {
   readonly type: ColumnType;
   readonly isNullable: boolean;
   readonly default: ColumnDefault | null;
+  /**
+   * The collation the column is declared with, or null for that of the
+   * database. An enum and a slug are compared byte by byte (ADR 0077), and
+   * the column says so, so that a filter, a sort and an index mean the same
+   * comparison without naming it each time (ADR 0100).
+   */
+  readonly collation: ColumnCollation | null;
 }
 
 /** What a CHECK constraint enforces. A rule from this list, never SQL text. */
@@ -66,10 +76,20 @@ export type StorageConstraint =
     }
   | { readonly kind: 'check'; readonly name: string; readonly check: CheckRule };
 
+/**
+ * How an index is ordered (ADR 0100). `ascending` is what PostgreSQL gives
+ * when nothing is said: every column ascending, empty values last. It also
+ * serves the opposite order of columns that are never empty, read
+ * backwards. `descendingNullsLast` is every column descending with empty
+ * values last, which no ascending index can give.
+ */
+export type IndexOrder = 'ascending' | 'descendingNullsLast';
+
 export interface StorageIndex {
   readonly name: string;
   readonly isUnique: boolean;
   readonly columns: readonly string[];
+  readonly order: IndexOrder;
 }
 
 export type GrantedRole = 'admin' | 'delivery';
@@ -132,7 +152,7 @@ function compareColumns(left: StorageColumn, right: StorageColumn): number {
 }
 
 function system(name: string, type: ColumnType, isNullable = false): StorageColumn {
-  return { key: name, name, type, isNullable, default: null };
+  return { key: name, name, type, isNullable, default: null, collation: null };
 }
 
 const ID: StorageColumn = {
@@ -141,6 +161,7 @@ const ID: StorageColumn = {
   type: 'uuid',
   isNullable: false,
   default: 'uuidv7',
+  collation: null,
 };
 
 /** ADR 0038. The `_by` columns are null for system writes. */
@@ -174,6 +195,9 @@ const LOCALE_COLUMNS: readonly StorageColumn[] = [
   system('_document_id', 'uuid'),
   system('_locale', 'text'),
 ];
+
+const WORKING_TIMES = ['_created_at', '_updated_at'] as const;
+const PUBLISHED_TIMES = [...WORKING_TIMES, '_published_at'] as const;
 
 const ADMIN_GRANT: StorageGrant = {
   role: 'admin',
@@ -251,6 +275,19 @@ function checksOf(
   return checks;
 }
 
+/**
+ * Whether `index: true` on the field is built in this slice (ADR 0100): an
+ * enum, a date or a slug that is not localized. Anything else with
+ * `index: true` is refused by name where the tables are built.
+ */
+function isIndexable(field: FieldDefinition): boolean {
+  return (
+    field.index === true &&
+    field.localized !== true &&
+    (field.type === 'enum' || field.type === 'date' || field.type === 'slug')
+  );
+}
+
 function storageOf(collectionId: string, name: string, field: FieldDefinition): FieldStorage {
   const column = columnName(name);
 
@@ -261,7 +298,27 @@ function storageOf(collectionId: string, name: string, field: FieldDefinition): 
       name: OBJECT_NAMES.unique(collectionId, field.id),
       isUnique: true,
       columns: isPerLocale ? ['_locale', column] : [column],
+      order: 'ascending',
     });
+  }
+  // Two indexes, because empty values come last in both directions (ADR
+  // 0076) and one index cannot be read both ways for that. Each ends with
+  // the id, the last key of every sort.
+  if (isIndexable(field)) {
+    indexes.push(
+      {
+        name: OBJECT_NAMES.ascending(collectionId, field.id),
+        isUnique: false,
+        columns: [column, 'id'],
+        order: 'ascending',
+      },
+      {
+        name: OBJECT_NAMES.descending(collectionId, field.id),
+        isUnique: false,
+        columns: [column, 'id'],
+        order: 'descendingNullsLast',
+      },
+    );
   }
 
   return {
@@ -275,6 +332,7 @@ function storageOf(collectionId: string, name: string, field: FieldDefinition): 
       type: columnTypeOf(field),
       isNullable: true,
       default: null,
+      collation: field.type === 'enum' || field.type === 'slug' ? 'C' : null,
     },
     constraints: checksOf(collectionId, field, column),
     indexes,
@@ -287,6 +345,7 @@ function table(
   name: string,
   systemColumns: readonly StorageColumn[],
   systemConstraints: readonly StorageConstraint[],
+  systemIndexes: readonly StorageIndex[],
   fields: readonly FieldStorage[],
 ): StorageTable {
   // A private field has no column in "published" (ADR 0033, 0053).
@@ -299,9 +358,9 @@ function table(
     constraints: [...systemConstraints, ...visible.flatMap((field) => field.constraints)].sort(
       (left, right) => compareText(left.name, right.name),
     ),
-    indexes: visible
-      .flatMap((field) => field.indexes)
-      .sort((left, right) => compareText(left.name, right.name)),
+    indexes: [...systemIndexes, ...visible.flatMap((field) => field.indexes)].sort((left, right) =>
+      compareText(left.name, right.name),
+    ),
     grants: schema === 'published' ? [ADMIN_GRANT, DELIVERY_GRANT] : [ADMIN_GRANT],
   };
 }
@@ -348,10 +407,12 @@ function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): Stor
 
   const fields: FieldStorage[] = [];
   for (const [name, field] of Object.entries(definition.fields)) {
-    if (field.index === true) {
+    if (field.index === true && !isIndexable(field)) {
       notSupported(
         `fields.${name}.index`,
-        'An index on a field cannot be migrated yet. Remove "index" until the migration engine supports it.',
+        field.localized === true
+          ? 'An index on a localized field cannot be migrated yet: no index serves the read of a localized field as it is written today. Remove "index" until the migration engine supports it.'
+          : `An index on a field of type "${field.type}" cannot be migrated yet: it needs one collation per locale. Remove "index" until the migration engine supports it.`,
       );
     }
     if (field.type === 'enum' && field.options.some((option) => option.value.includes('\0'))) {
@@ -396,7 +457,22 @@ function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): Stor
       schema === 'published'
         ? [...WORKING_COLUMNS, ...PUBLISHED_COLUMNS]
         : [...WORKING_COLUMNS, ...PUBLISHED_STATE_COLUMNS];
-    tables.push(table(definition.id, schema, main, systemColumns, [mainKey], shared));
+    // The indexes every collection has (ADR 0100): the system times, each
+    // with the id. The times are never empty, so one index serves both
+    // directions. In "content" _published_at can be empty and no query
+    // names it, so it has no index there.
+    const times = schema === 'published' ? PUBLISHED_TIMES : WORKING_TIMES;
+    const systemIndexes = times.map(
+      (time): StorageIndex => ({
+        name: OBJECT_NAMES.systemTime(definition.id, time),
+        isUnique: false,
+        columns: [time, 'id'],
+        order: 'ascending',
+      }),
+    );
+    tables.push(
+      table(definition.id, schema, main, systemColumns, [mainKey], systemIndexes, shared),
+    );
     // The locale table exists when the collection has a localized field, in
     // both schemas alike, also when every localized field is private.
     if (localized.length > 0) {
@@ -407,6 +483,7 @@ function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): Stor
           locales,
           LOCALE_COLUMNS,
           localeConstraints,
+          [],
           localized,
         ),
       );
@@ -443,7 +520,8 @@ function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): Stor
  *
  * The definitions must have passed the value check. What the migration
  * engine cannot express yet is reported as an issue that names it, never
- * approximated or ignored: a collection without drafts, an index on a field,
+ * approximated or ignored: a collection without drafts, an index on a
+ * localized field or on text,
  * and the options search, versions and branchable.
  *
  * The function reads no file and no database.
@@ -506,12 +584,14 @@ export function normalizeStorageModel(model: StorageModel): StorageModel {
         type: column.type,
         isNullable: column.isNullable,
         default: column.default,
+        collation: column.collation,
       })),
       constraints: entry.constraints.map(normalizeConstraint),
       indexes: entry.indexes.map((index) => ({
         name: index.name,
         isUnique: index.isUnique,
         columns: [...index.columns],
+        order: index.order,
       })),
       grants: entry.grants.map((grant) => ({
         role: grant.role,

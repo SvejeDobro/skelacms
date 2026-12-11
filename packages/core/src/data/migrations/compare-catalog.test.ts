@@ -137,12 +137,14 @@ const column = (
   type: string,
   isNullable = true,
   fallback: string | null = null,
+  collation: string | null = null,
 ): CatalogRelation['columns'][number] => ({
   name,
   type,
   isNullable,
   default: fallback,
   isComputed: false,
+  collation,
 });
 /** New objects each time: structuredClone keeps two references to one object as one. */
 const system = (): CatalogRelation['columns'][number][] => [
@@ -194,6 +196,28 @@ const ours = (
   ],
 });
 
+/** An index of the main table that is not unique, as readCatalog gives it. */
+const index = (
+  schema: string,
+  name: string,
+  columns: string[],
+  order: 'ascending' | 'descendingNullsLast' = 'ascending',
+): CatalogRelation['indexes'][number] => ({
+  name,
+  isUnique: false,
+  isPlain: true,
+  order,
+  columns,
+  definition:
+    'CREATE INDEX ' +
+    name +
+    ' ON ' +
+    schema +
+    '.articles USING btree (' +
+    columns.map((column) => column + (order === 'ascending' ? '' : ' DESC NULLS LAST')).join(', ') +
+    ')',
+});
+
 function articlesIn(schema: string): CatalogRelation[] {
   return [
     {
@@ -206,7 +230,7 @@ function articlesIn(schema: string): CatalogRelation[] {
         ...system(),
         ...(schema === 'published' ? PUBLISHED : PUBLISHED_STATE()),
         column('published_on', 'date'),
-        column('status', 'text'),
+        column('status', 'text', true, null, 'C'),
       ],
       constraints: [
         pk('col_7d5ycgx6_pk'),
@@ -220,7 +244,22 @@ function articlesIn(schema: string): CatalogRelation[] {
           references: null,
         },
       ],
-      indexes: [],
+      indexes: [
+        index(schema, 'col_7d5ycgx6_created_at_idx', ['_created_at', 'id']),
+        index(schema, 'col_7d5ycgx6_fld_5jgkfims_asc_idx', ['status', 'id']),
+        index(schema, 'col_7d5ycgx6_fld_5jgkfims_desc_idx', ['status', 'id'], 'descendingNullsLast'),
+        index(schema, 'col_7d5ycgx6_fld_y93kweyg_asc_idx', ['published_on', 'id']),
+        index(
+          schema,
+          'col_7d5ycgx6_fld_y93kweyg_desc_idx',
+          ['published_on', 'id'],
+          'descendingNullsLast',
+        ),
+        ...(schema === 'published'
+          ? [index(schema, 'col_7d5ycgx6_published_at_idx', ['_published_at', 'id'])]
+          : []),
+        index(schema, 'col_7d5ycgx6_updated_at_idx', ['_updated_at', 'id']),
+      ],
     },
     {
       schema,
@@ -233,7 +272,7 @@ function articlesIn(schema: string): CatalogRelation[] {
         column('_document_id', 'uuid', false),
         column('_locale', 'text', false),
         column('body', 'text'),
-        column('slug', 'text'),
+        column('slug', 'text', true, null, 'C'),
         column('title', 'text'),
       ],
       constraints: [
@@ -308,6 +347,7 @@ function articlesIn(schema: string): CatalogRelation[] {
           name: 'col_7d5ycgx6_fld_tifuuzpi_key',
           isUnique: true,
           isPlain: true,
+          order: 'ascending',
           columns: ['_locale', 'slug'],
           definition:
             'CREATE UNIQUE INDEX col_7d5ycgx6_fld_tifuuzpi_key ON ' +
@@ -470,6 +510,7 @@ describe('what is there and should not be', () => {
           name: 'by_status',
           isUnique: false,
           isPlain: true,
+          order: 'ascending',
           columns: ['status'],
           definition: 'CREATE INDEX by_status ON content.articles USING btree (status)',
         });
@@ -695,7 +736,9 @@ describe('what is different', () => {
     expect(
       compareCatalog(MODEL, [
         ...articlesIn('content'),
-        ...articlesIn('published').map((relation) => ({ ...relation, indexes: [] })),
+        ...articlesIn('published').map((relation) =>
+          relation.name === 'articles__locales' ? { ...relation, indexes: [] } : relation,
+        ),
       ]),
     ).toEqual([
       'the index col_7d5ycgx6_fld_tifuuzpi_key on published.articles__locales is missing (a unique index on (_locale, slug))',

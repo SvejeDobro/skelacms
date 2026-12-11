@@ -565,6 +565,37 @@ describe('the database against the definitions (ADR 0050, 0052)', () => {
     expect(warnings[0]?.message).toContain('0.0.0.0');
   });
 
+  test.each(['production', 'test'])(
+    'in %s the unsafe admin setting opens nothing, and the server says at its start that it has no effect',
+    async (name) => {
+      await migrate();
+
+      const server = await start(
+        production({
+          SKELACMS_ENV: name,
+          SKELACMS_HOST: '0.0.0.0',
+          SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'true',
+        }),
+      );
+
+      expect(warnings).toEqual([
+        expect.objectContaining({ step: 'environment', code: 'SERVER_SETTING_WITHOUT_EFFECT' }),
+      ]);
+      expect(warnings[0]?.message).toContain('SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK');
+      expect(warnings[0]?.message).toContain(name);
+      expect(server.environment.adminWithoutLoginOnNetwork).toBe(false);
+      expect(server.steps.find((entry) => entry.step === 'environment')?.result).toBe('warned');
+    },
+  );
+
+  test('the same setting as "false", and in development, is no such warning', async () => {
+    await migrate();
+
+    await start(production({ SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'false' }));
+
+    expect(warnings).toEqual([]);
+  });
+
   test('in development a host on the network without the setting stops the server before anything connects', async () => {
     const error = await refusal(start(development({ SKELACMS_HOST: '0.0.0.0' })));
 

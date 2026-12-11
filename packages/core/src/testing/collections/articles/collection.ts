@@ -48,6 +48,7 @@ export const articles = defineCollection({
       label: { en: 'Status', hr: 'Status' },
       required: 'always',
       default: 'idea',
+      index: true,
       options: [
         { value: 'idea', label: { en: 'Idea', hr: 'Ideja' } },
         { value: 'writing', label: { en: 'Writing', hr: 'U pisanju' } },
@@ -59,6 +60,7 @@ export const articles = defineCollection({
       type: 'date',
       label: { en: 'Published on', hr: 'Datum objave' },
       required: true,
+      index: true,
     },
   },
 });
