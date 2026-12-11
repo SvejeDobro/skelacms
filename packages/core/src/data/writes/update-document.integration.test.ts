@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
 
+import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { CmsError } from '../../errors/cms-error.ts';
@@ -358,6 +359,29 @@ describe('what is refused', () => {
     expect(await rows('select title from content.articles__locales')).toEqual([
       { title: 'Naslov' },
     ]);
+  });
+
+  test('an empty text is stored as no value, and the database refuses the empty string itself', async () => {
+    const created = await create({ title: 'Naslov', body: '' });
+    expect(created.body).toBeNull();
+    const filled = await update(created.id, 1, { body: 'Tekst' });
+    expect(filled.body).toBe('Tekst');
+    const cleared = await update(created.id, 2, { body: '' });
+    expect(cleared.body).toBeNull();
+    expect(
+      await rows(`select body from content.articles__locales where _document_id = '${created.id}'`),
+    ).toEqual([{ body: null }]);
+    // A text of spaces is a value.
+    expect((await update(created.id, 3, { body: ' ' })).body).toBe(' ');
+
+    // Past the data layer, as the admin role: the CHECK holds the rule (ADR 0097).
+    for (const column of ['body', 'title']) {
+      await expect(
+        sql`update content.articles__locales set ${sql.ref(column)} = '' where _document_id = ${created.id}`.execute(
+          admin.handle,
+        ),
+      ).rejects.toMatchObject({ code: '23514' });
+    }
   });
 
   test('a field that is required always cannot be cleared in the default locale', async () => {

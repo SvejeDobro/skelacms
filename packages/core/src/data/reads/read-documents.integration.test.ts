@@ -115,6 +115,7 @@ const SEEDS: readonly Seed[] = [
   },
   {
     key: 'zob',
+    // An empty text is stored as no value (ADR 0097).
     hr: { title: 'Zob', slug: 'zob', content: '', status: 'ready' },
     isPublished: true,
   },
@@ -311,7 +312,11 @@ describe('filters', () => {
     expect(await found({ content: { contains: '_' } })).toEqual(['dzem']);
     expect(await found({ content: { contains: '\\' } })).toEqual(['cimet']);
     expect(await found({ content: { startsWith: 'back\\s' } })).toEqual(['cimet']);
-    expect(await found({ content: { startsWith: '' } })).toHaveLength(7);
+    // Every text starts with nothing. A document without a text is not among them:
+    // the empty one that was sent is stored as no value (ADR 0097).
+    expect(await found({ content: { startsWith: '' } })).toHaveLength(6);
+    expect(await found({ content: { null: true } })).toContain('zob');
+    expect(await found({ content: { eq: '' } })).toEqual([]);
   });
 
   test('empty is no value or the empty string', async () => {
@@ -681,8 +686,8 @@ describe('fallback', () => {
   // English: "Čaj od šipka" is translated, "Ćevapi" has an empty title and
   // a slug, "Džem" has a title and no slug, and the rest have no English at
   // all. The empty title has a slug next to it on purpose: a locale that
-  // holds no value at all is not published (ADR 0083), so an empty string
-  // reaches "published" only in a row that holds something else.
+  // holds no value at all is not published (ADR 0083). The empty title that
+  // is sent is stored as no value (ADR 0097), so the row holds a slug and nothing else.
   beforeAll(async () => {
     const versionOf = async (key: string) =>
       (await readDocument(working(), content, ids[key]))._version;
@@ -718,10 +723,10 @@ describe('fallback', () => {
     return found;
   };
 
-  test('without it a read returns what its locale holds, the empty string included', async () => {
+  test('without it a read returns what its locale holds; an empty text that was sent is no value', async () => {
     expect(await byKey({})).toEqual({
       caj: ['Rosehip tea', 'tea'],
-      cevapi: ['', 'kebabs'],
+      cevapi: [null, 'kebabs'],
       dzem: ['Jam', null],
       djumbir: [null, null],
       cimet: [null, null],
@@ -786,10 +791,10 @@ describe('fallback', () => {
       new Intl.Collator('en').compare,
     );
     expect(sorted).toEqual([...expected, null]);
-    // Without fallback the same list is ordered by what is there: two titles, an empty one, then nothing.
+    // Without fallback the same list is ordered by what is there: two titles, then nothing.
     const plain = titles((await listDocuments(published('en'), content, { sort })).documents);
-    expect(plain.slice(0, 3)).toEqual(['', 'Jam', 'Rosehip tea']);
-    expect(plain.slice(3)).toEqual([null, null, null, null]);
+    expect(plain.slice(0, 2)).toEqual(['Jam', 'Rosehip tea']);
+    expect(plain.slice(2)).toEqual([null, null, null, null, null]);
   });
 
   test('the pages of a list with fallback are the list', async () => {
@@ -846,7 +851,7 @@ describe('fallback', () => {
 
   test('one document is read with it too', async () => {
     expect(await readDocument(published('en'), content, ids['cevapi'])).toMatchObject({
-      title: '',
+      title: null,
       slug: 'kebabs',
     });
     expect(

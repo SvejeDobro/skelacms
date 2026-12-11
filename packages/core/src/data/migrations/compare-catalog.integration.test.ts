@@ -108,7 +108,9 @@ describe('a database that is what the model says', () => {
     expect(
       locales?.constraints.map((constraint) => [constraint.kind, constraint.definition]),
     ).toEqual([
+      ['c', "CHECK ((body <> ''::text))"],
       ['c', 'CHECK ((char_length(title) <= 200))'],
+      ['c', "CHECK ((title <> ''::text))"],
       ['c', 'CHECK (((slug COLLATE "C") ~ \'^[a-z0-9]+(-[a-z0-9]+)*$\'::text))'],
       ['c', 'CHECK ((char_length(slug) <= 200))'],
       ['f', 'FOREIGN KEY (_document_id) REFERENCES content.articles(id) ON DELETE CASCADE'],
@@ -275,9 +277,11 @@ describe('a database changed by hand: one difference for one change', () => {
     ],
     [
       'a type narrowed',
-      'alter table ' + L + ' alter body type varchar(50)',
+      // A column without a check of its own: PostgreSQL rewrites the text of a
+      // check when the type of its column changes, and that is a second difference.
+      'alter table ' + L + ' alter _locale type varchar(50)',
       [
-        'the column content.articles__locales.body has the type character varying(50), and the snapshot says text',
+        'the column content.articles__locales._locale has the type character varying(50), and the snapshot says text',
       ],
     ],
     [

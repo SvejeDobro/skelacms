@@ -26,13 +26,19 @@ export function writeDescriptionSchema(collection: CollectionDefinition): JsonSc
 function describe(rules: FieldRules): JsonSchema {
   const type = ['string', 'null'];
   switch (rules.kind) {
-    case 'text':
-      return {
+    case 'text': {
+      const text = {
         type,
         ...(rules.minLength === undefined ? {} : { minLength: rules.minLength }),
         ...(rules.maxLength === undefined ? {} : { maxLength: rules.maxLength }),
         ...(rules.pattern === undefined ? {} : { pattern: rules.pattern }),
       };
+      // An empty text is taken as null, whatever the rules of the field say
+      // (plan repository, ADR 0097). The description says so only where a
+      // rule would otherwise read as refusing it.
+      const refusesEmpty = (rules.minLength ?? 0) > 0 || rules.pattern !== undefined;
+      return refusesEmpty ? { anyOf: [{ const: '' }, text] } : text;
+    }
     case 'slug':
       return { type, maxLength: rules.maxLength, pattern: SLUG_PATTERN };
     case 'enum':

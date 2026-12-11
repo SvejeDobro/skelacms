@@ -119,6 +119,7 @@ function skip(text: string, at: number, ...oneOf: string[]): number | undefined 
  * - ("c" COLLATE "C") ~ 'pattern'      is  CHECK (((c COLLATE "C") ~ 'pattern'::text))
  * - "c" IN ('a', 'b')                  is  CHECK ((c = ANY (ARRAY['a'::text, 'b'::text])))
  * - "c" IN ('a')                       is  CHECK ((c = 'a'::text))
+ * - "c" <> ''                          is  CHECK ((c <> ''::text))
  *
  * A function or a collation is written with its schema when something in
  * the search path hides it, so both spellings are read.
@@ -175,7 +176,16 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
     return undefined;
   };
 
-  return maxLength() ?? slugFormat() ?? oneOf();
+  const notEmpty = (): CheckRule | undefined => {
+    const open = skip(definition, 0, 'CHECK ((');
+    const column = open === undefined ? undefined : readIdentifier(definition, open);
+    if (column === undefined) return undefined;
+    return definition.slice(column.end) === " <> ''::text))"
+      ? { rule: 'notEmpty', column: column.value }
+      : undefined;
+  };
+
+  return maxLength() ?? slugFormat() ?? notEmpty() ?? oneOf();
 }
 
 const list = (names: readonly string[]): string => names.join(', ');
@@ -207,6 +217,9 @@ function describeConstraint(table: StorageTable, constraint: StorageConstraint):
         return 'a check that ' + check.column + ' has at most ' + String(check.max) + ' characters';
       }
       if (check.rule === 'slugFormat') return 'a check that ' + check.column + ' is a slug';
+      if (check.rule === 'notEmpty') {
+        return 'a check that ' + check.column + ' is not the empty string';
+      }
       return 'a check that ' + check.column + ' is one of ' + JSON.stringify(check.values);
     }
   }

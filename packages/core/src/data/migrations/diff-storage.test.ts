@@ -79,7 +79,9 @@ describe('creating', () => {
       'add content.articles__locales.teaser',
       'add published.articles__locales.teaser',
       'constrain content.articles__locales col_7d5ycgx6_fld_aaaaaaaa_max_length_check',
+      'constrain content.articles__locales col_7d5ycgx6_fld_aaaaaaaa_not_empty_check',
       'constrain published.articles__locales col_7d5ycgx6_fld_aaaaaaaa_max_length_check',
+      'constrain published.articles__locales col_7d5ycgx6_fld_aaaaaaaa_not_empty_check',
     ]);
   });
 
@@ -92,6 +94,7 @@ describe('creating', () => {
     );
     expect(summary(diffStorageModels(before, after, NOTHING_RETIRED).operations)).toEqual([
       'add content.articles.note',
+      'constrain content.articles col_7d5ycgx6_fld_aaaaaaaa_not_empty_check',
     ]);
   });
 
@@ -293,6 +296,8 @@ describe('a field that lost its id and got a new one, under the same name', () =
       'drop published.articles__locales.body',
       'add content.articles__locales.body',
       'add published.articles__locales.body',
+      'constrain content.articles__locales col_7d5ycgx6_fld_aaaaaaaa_not_empty_check',
+      'constrain published.articles__locales col_7d5ycgx6_fld_aaaaaaaa_not_empty_check',
     ]);
     expect(renderMigrationSql(operations)).toBe(
       '-- Destructive: drops the column body of content.articles__locales. Retired: fld_njp57ye3.\n' +
@@ -300,7 +305,9 @@ describe('a field that lost its id and got a new one, under the same name', () =
         '-- Destructive: drops the column body of published.articles__locales. Retired: fld_njp57ye3.\n' +
         'ALTER TABLE "published"."articles__locales" DROP COLUMN "body";\n\n' +
         'ALTER TABLE "content"."articles__locales" ADD COLUMN "body" text;\n\n' +
-        'ALTER TABLE "published"."articles__locales" ADD COLUMN "body" text;\n',
+        'ALTER TABLE "published"."articles__locales" ADD COLUMN "body" text;\n\n' +
+        'ALTER TABLE "content"."articles__locales" ADD CONSTRAINT "col_7d5ycgx6_fld_aaaaaaaa_not_empty_check" CHECK ("body" <> \'\');\n\n' +
+        'ALTER TABLE "published"."articles__locales" ADD CONSTRAINT "col_7d5ycgx6_fld_aaaaaaaa_not_empty_check" CHECK ("body" <> \'\');\n',
     );
   });
 
@@ -314,7 +321,9 @@ describe('a field that lost its id and got a new one, under the same name', () =
       'add content.articles__locales.title',
       'add published.articles__locales.title',
       'constrain content.articles__locales col_7d5ycgx6_fld_aaaaaaaa_max_length_check',
+      'constrain content.articles__locales col_7d5ycgx6_fld_aaaaaaaa_not_empty_check',
       'constrain published.articles__locales col_7d5ycgx6_fld_aaaaaaaa_max_length_check',
+      'constrain published.articles__locales col_7d5ycgx6_fld_aaaaaaaa_not_empty_check',
     ]);
   });
 });

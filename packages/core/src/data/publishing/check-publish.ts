@@ -26,7 +26,14 @@ export interface CheckedPublish {
   readonly problems: readonly WriteProblem[];
 }
 
-/** No value and the empty string are both empty: the one meaning `required` and fallback use. */
+/**
+ * No value and the empty string are both empty: the one meaning `required` and fallback use.
+ *
+ * The empty string cannot be met in a stored text any more: a write stores
+ * it as null and the columns refuse it (plan repository, ADR 0097). The
+ * branch is kept on purpose, as that ADR says; it costs nothing, and it
+ * holds if a row ever got past both.
+ */
 const isEmpty = (value: string | null | undefined): value is null | undefined | '' =>
   value === null || value === undefined || value === '';
 

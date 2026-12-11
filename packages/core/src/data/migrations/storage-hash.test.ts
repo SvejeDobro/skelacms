@@ -24,7 +24,7 @@ describe('the storage hash', () => {
 
   test('of articles is pinned', () => {
     expect(hashStorageModel(modelOf(ARTICLES))).toBe(
-      'v1:sha256:5da59ebd93e3b53d202f7abe8bd13683024fd468dbfc33176504719737b9f4a3',
+      'v1:sha256:a08f218d22ad10c458d48426c7fee29bab83eecb9b59b1ff07f5707786fd0107',
     );
   });
 

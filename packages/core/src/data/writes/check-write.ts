@@ -171,7 +171,9 @@ export function checkWrite(write: WriteToCheck): CheckedWrite {
     let value: WriteValue | undefined;
     if (sent) {
       const raw: unknown = input[name];
-      if (raw === null) {
+      if (raw === null || (raw === '' && field.type === 'text')) {
+        // An empty text is no value (ADR 0097): it is stored as null, and
+        // clears as null does. Only the empty string; nothing is trimmed.
         value = null;
       } else if (typeof raw !== 'string') {
         // Nothing is converted: a number or an object would otherwise be
