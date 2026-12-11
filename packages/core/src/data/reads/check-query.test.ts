@@ -22,7 +22,7 @@ const content: CollectionDefinition = {
   labels: { singular: { en: 'Content' }, plural: { en: 'Content' } },
   drafts: true,
   fields: {
-    title: { id: 'fld_aaaaaaab', type: 'text', localized: true },
+    title: { id: 'fld_aaaaaaab', type: 'text', localized: true, maxLength: 200 },
     content: { id: 'fld_aaaaaaac', type: 'text' },
     slug: { id: 'fld_aaaaaaad', type: 'slug', from: 'title', localized: true },
     status: {
@@ -34,7 +34,7 @@ const content: CollectionDefinition = {
       ],
     },
     publishedOn: { id: 'fld_aaaaaaaf', type: 'date' },
-    internalNote: { id: 'fld_aaaaaaag', type: 'text', private: true },
+    internalNote: { id: 'fld_aaaaaaag', type: 'text', private: true, maxLength: 200 },
   },
 };
 
@@ -438,6 +438,78 @@ describe('a sort', () => {
   });
 });
 
+describe('what a list can be sorted by', () => {
+  const sortProblems = (
+    collection: CollectionDefinition,
+    perspective: Perspective = 'published',
+  ) => {
+    const checked = checkQuery({
+      collection,
+      perspective,
+      locale: 'hr',
+      locales: ['hr', 'en'],
+      input: { sort: [{ field: 'sorted', direction: 'asc' }] },
+    });
+    return checked.ok ? [] : checked.problems.map((problem) => `${problem.path}: ${problem.rule}`);
+  };
+  const withSorted = (sorted: CollectionDefinition['fields'][string]): CollectionDefinition => ({
+    ...content,
+    fields: { sorted },
+  });
+
+  test('a text without a maxLength is not, though a filter may name it', () => {
+    expect(problems({ sort: [{ field: 'content', direction: 'asc' }] })).toEqual([
+      'sort[0].field: notSortable',
+    ]);
+    expect(problems({ filter: { content: { contains: 'a' } } })).toEqual([]);
+  });
+
+  test('the definition decides: a maxLength of at most 200', () => {
+    expect(sortProblems(withSorted({ id: 'fld_aaaaaaab', type: 'text', maxLength: 200 }))).toEqual(
+      [],
+    );
+    expect(sortProblems(withSorted({ id: 'fld_aaaaaaab', type: 'text', maxLength: 201 }))).toEqual([
+      'sort[0].field: notSortable',
+    ]);
+    expect(sortProblems(withSorted({ id: 'fld_aaaaaaab', type: 'text' }))).toEqual([
+      'sort[0].field: notSortable',
+    ]);
+  });
+
+  test('a slug always is, and an enum unless a value of it is longer', () => {
+    expect(problems({ sort: [{ field: 'slug', direction: 'asc' }] })).toEqual([]);
+    const options = (value: string) => [{ value, label: { en: 'x' } }];
+    expect(
+      sortProblems(
+        withSorted({ id: 'fld_aaaaaaab', type: 'enum', options: options('a'.repeat(200)) }),
+      ),
+    ).toEqual([]);
+    expect(
+      sortProblems(
+        withSorted({ id: 'fld_aaaaaaab', type: 'enum', options: options('a'.repeat(201)) }),
+      ),
+    ).toEqual(['sort[0].field: notSortable']);
+  });
+
+  test('a private field in published is still a field that does not exist, whatever its length', () => {
+    const long = withSorted({ id: 'fld_aaaaaaab', type: 'text', private: true });
+    expect(sortProblems(long)).toEqual(['sort[0].field: unknownField']);
+    expect(sortProblems(long, 'working')).toEqual(['sort[0].field: notSortable']);
+  });
+
+  test('a default sort by such a text is a definition that did not pass the validator', () => {
+    expect(() =>
+      checkQuery({
+        collection: { ...content, defaultSort: [{ field: 'content', direction: 'asc' }] },
+        perspective: 'published',
+        locale: 'hr',
+        locales: ['hr', 'en'],
+        input: {},
+      }),
+    ).toThrow(/default sort/);
+  });
+});
+
 describe('a limit', () => {
   test.each([1, 25, 100])('%i is accepted', (limit) => {
     const checked = check({ limit });
@@ -608,17 +680,25 @@ describe('whatever is sent', () => {
         };
         const text = JSON.stringify(input);
         const namesHidden = text.includes('internalNote') || text.includes('inventedName');
+        // "content" has no maxLength: a filter may name it, a sort may not (ADR 0081).
+        const sortsByLongText = sort === 'content';
         const published = check(input, 'published');
-        expect(published.ok).toBe(!namesHidden);
+        expect(published.ok).toBe(!namesHidden && !sortsByLongText);
         // In the working perspective only the invented field is unknown.
-        expect(check(input, 'working').ok).toBe(!text.includes('inventedName'));
+        expect(check(input, 'working').ok).toBe(!text.includes('inventedName') && !sortsByLongText);
         if (published.ok) {
           accepted += 1;
           expect(published.query.sort.at(-1)?.field.name).toBe('id');
           expect(published.query.fields.has('internalNote')).toBe(false);
         } else {
           refused += 1;
-          expect(published.problems.every((problem) => problem.rule === 'unknownField')).toBe(true);
+          expect(
+            published.problems.every(
+              (problem) =>
+                problem.rule === 'unknownField' ||
+                (sortsByLongText && problem.rule === 'notSortable'),
+            ),
+          ).toBe(true);
         }
       }),
       { numRuns: 2000 },

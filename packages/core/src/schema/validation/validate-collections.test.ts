@@ -218,6 +218,7 @@ describe('collections', () => {
   test('a default sort or a search field that does not exist', () => {
     const issues = found(
       collection({
+        fields: { title: { id: 'fld_aaaaaaab', type: 'text', maxLength: 120 } },
         defaultSort: [
           { field: 'title', direction: 'asc' },
           { field: 'createdOn', direction: 'desc' },
@@ -504,7 +505,10 @@ describe('nothing public is derived from a private field', () => {
     expect(
       found(
         collection({
-          fields: { secret, title: { id: 'fld_aaaaaaac', type: 'text' } },
+          fields: {
+            secret: { ...secret, maxLength: 200 },
+            title: { id: 'fld_aaaaaaac', type: 'text', maxLength: 200 },
+          },
           defaultSort: [
             { field: 'title', direction: 'asc' },
             { field: 'secret', direction: 'desc' },
@@ -525,7 +529,7 @@ describe('nothing public is derived from a private field', () => {
       found(
         collection({
           drafts: false,
-          fields: { secret },
+          fields: { secret: { ...secret, maxLength: 200 } },
           titleField: 'secret',
           defaultSort: [{ field: 'secret', direction: 'asc' }],
         }),
@@ -537,6 +541,51 @@ describe('nothing public is derived from a private field', () => {
     expect(found(withFields({ [name]: { id: 'fld_aaaaaaab', type: 'text' } }))).toEqual([
       `fields.${name}: CONFIG_RESERVED_NAME`,
     ]);
+  });
+});
+
+describe('the default sort names only what a list can be sorted by', () => {
+  const sortedBy = (field: FieldDefinition) =>
+    found(
+      collection({
+        fields: { title: { id: 'fld_aaaaaaab', type: 'text', maxLength: 200 }, sorted: field },
+        defaultSort: [
+          { field: 'title', direction: 'asc' },
+          { field: 'sorted', direction: 'desc' },
+        ],
+      }),
+    );
+
+  test('a text without a maxLength, or with one above 200, is refused', () => {
+    for (const field of [
+      { id: 'fld_aaaaaaac', type: 'text' },
+      { id: 'fld_aaaaaaac', type: 'text', maxLength: 201 },
+      { id: 'fld_aaaaaaac', type: 'text', maxLength: 5000 },
+    ] as const) {
+      expect(sortedBy(field)).toEqual(['defaultSort[1].field: CONFIG_DEFAULT_SORT_NOT_SORTABLE']);
+    }
+  });
+
+  test('an enum with a value longer than 200 characters is refused', () => {
+    expect(
+      sortedBy({
+        id: 'fld_aaaaaaac',
+        type: 'enum',
+        options: [{ value: 'a' }, { value: 'b'.repeat(201) }],
+      }),
+    ).toEqual(['defaultSort[1].field: CONFIG_DEFAULT_SORT_NOT_SORTABLE']);
+  });
+
+  test('a text of at most 200, a slug, an enum and a date are accepted', () => {
+    for (const field of [
+      { id: 'fld_aaaaaaac', type: 'text', maxLength: 200 },
+      { id: 'fld_aaaaaaac', type: 'text', maxLength: 1 },
+      { id: 'fld_aaaaaaac', type: 'slug', from: 'title' },
+      { id: 'fld_aaaaaaac', type: 'enum', options: [{ value: 'a'.repeat(200) }] },
+      { id: 'fld_aaaaaaac', type: 'date' },
+    ] as const) {
+      expect(sortedBy(field)).toEqual([]);
+    }
   });
 });
 

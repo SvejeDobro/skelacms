@@ -5,6 +5,7 @@ import {
   MAX_IDENTIFIER_BYTES,
 } from '../../data/migrations/database-names.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
+import { MAX_SORTABLE_TEXT_LENGTH } from '../field-rules.ts';
 import { SCHEMA_VERSION } from '../schema-version.ts';
 import { checkShape } from './check-shape.ts';
 import type { ConfigIssue } from './config-issue.ts';
@@ -176,6 +177,15 @@ export function validateCollections(
             'Sort by a field that is not private.',
         );
       }
+      const sorted = fields.get(rule.field);
+      if (sorted !== undefined && !isSortableDefinition(sorted)) {
+        report(
+          `defaultSort[${index}].field`,
+          ERROR_CODES.CONFIG_DEFAULT_SORT_NOT_SORTABLE,
+          `A list cannot be sorted by "${rule.field}": a list is sorted by a text only when it is at most ${MAX_SORTABLE_TEXT_LENGTH} characters long. ` +
+            `Give the field a maxLength of at most ${MAX_SORTABLE_TEXT_LENGTH}, or sort by another field.`,
+        );
+      }
     });
     collection.search?.fields.forEach((entry, index) => {
       checkFieldReference(entry.field, `search.fields[${index}].field`);
@@ -231,4 +241,25 @@ export function validateCollections(
   });
 
   return issues;
+}
+
+/**
+ * Whether a list may be sorted by a field, as its definition says (ADR
+ * 0081). The data layer asks the same of the field as it reads it
+ * (`isSortable` in `data/reads/sort-key.ts`). The argument is a field that
+ * may not have passed the shape check, so nothing about it is assumed.
+ */
+function isSortableDefinition(field: unknown): boolean {
+  if (typeof field !== 'object' || field === null) return true;
+  const { type, maxLength, options } = field as Record<string, unknown>;
+  if (type === 'text') {
+    return typeof maxLength === 'number' && maxLength <= MAX_SORTABLE_TEXT_LENGTH;
+  }
+  if (type === 'enum' && Array.isArray(options)) {
+    return options.every((option: unknown) => {
+      const value = (option as { value?: unknown } | null)?.value;
+      return typeof value !== 'string' || Array.from(value).length <= MAX_SORTABLE_TEXT_LENGTH;
+    });
+  }
+  return true;
 }

@@ -4,7 +4,9 @@ import { describe, expect, test } from 'vitest';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { Perspective } from '../../schema/infer-document.ts';
 import { type CheckedQuery, checkQuery } from './check-query.ts';
+import { MAX_SLUG_LENGTH, MAX_SORTABLE_TEXT_LENGTH } from '../../schema/field-rules.ts';
 import { MAX_FILTER_TEXT_LENGTH } from './check-value.ts';
+import { MAX_SORT_KEYS } from './sort-key.ts';
 import { MAX_CURSOR_LENGTH, readCursor, writeCursor } from './cursor.ts';
 import { AN_ID, content } from './testing/reading-fixtures.ts';
 
@@ -106,11 +108,6 @@ describe('what is not a cursor', () => {
 
   test('the empty string, and one character too many', () => {
     refusedAs('');
-    const long = encoded(
-      JSON.stringify({ v: 1, f: base.fingerprint, k: ['a'.repeat(900), null, null], id: AN_ID }),
-    );
-    expect(long.length).toBeLessThanOrEqual(MAX_CURSOR_LENGTH);
-    expect(check({ sort: SORT, after: long }).ok).toBe(true);
     refusedAs('A'.repeat(MAX_CURSOR_LENGTH + 1));
     refusedAs('A'.repeat(1_000_000));
   });
@@ -225,6 +222,7 @@ describe('what is not a cursor', () => {
     ['text with a NUL', [`a${String.fromCharCode(0)}b`, null, null]],
     ['text with a lone surrogate', [String.fromCharCode(0xd800), null, null]],
     ['text longer than a query takes', ['a'.repeat(MAX_FILTER_TEXT_LENGTH + 1), null, null]],
+    ['text longer than a sort key can be', ['a'.repeat(MAX_SORTABLE_TEXT_LENGTH + 1), null, null]],
     ['a date that is none', [null, '2026-02-30', null]],
     ['a date with a time', [null, '2026-03-01T00:00:00.000Z', null]],
     ['a number for a date', [null, 20260301, null]],
@@ -305,19 +303,132 @@ describe('a refusal', () => {
   });
 });
 
+describe('the longest cursor there can be', () => {
+  // Three text keys, each as long as a sort key may be (ADR 0081), of the
+  // characters that take the most room in a cursor. The limit of a cursor
+  // is derived from this case (ADR 0082); this shows that the derivation
+  // is right, by building the cursors.
+  const three: CollectionDefinition = {
+    ...content,
+    fields: {
+      a: { id: 'fld_aaaaaaab', type: 'text', maxLength: MAX_SORTABLE_TEXT_LENGTH },
+      b: { id: 'fld_aaaaaaac', type: 'text', maxLength: MAX_SORTABLE_TEXT_LENGTH },
+      c: { id: 'fld_aaaaaaad', type: 'text', maxLength: MAX_SORTABLE_TEXT_LENGTH },
+    },
+  };
+  const sort = ['a', 'b', 'c'].map((field) => ({ field, direction: 'desc' }));
+  const first = check({ sort }, 'published', 'hr', three);
+  if (!first.ok) throw new Error('refused');
+  const list = first.query;
+
+  /** A control character: six characters in JSON. */
+  const CONTROL = String.fromCharCode(1);
+  /** A character outside the BMP: one code point, two code units, four bytes. */
+  const ASTRAL = String.fromCodePoint(0x1f600);
+  const of = (...characters: string[]): string =>
+    Array.from(
+      { length: MAX_SORTABLE_TEXT_LENGTH },
+      (_, index) => characters[index % characters.length],
+    ).join('');
+
+  const WORST: [string, string][] = [
+    ['control characters only', of(CONTROL)],
+    ['characters outside the BMP only', of(ASTRAL)],
+    ['a mix of the two', of(CONTROL, ASTRAL)],
+    [
+      'every control character',
+      of(...Array.from({ length: 31 }, (_, index) => String.fromCharCode(index + 1))),
+    ],
+    ['quotes and backslashes', of('"', '\\')],
+    [
+      'DEL, a line separator and the last character of the BMP',
+      of(String.fromCharCode(0x7f), String.fromCharCode(0x2028), String.fromCharCode(0xffff)),
+    ],
+    ['Croatian letters', of('č', 'ć', 'đ', 'š', 'ž')],
+  ];
+
+  test('the sort is as long as a sort can be', () => {
+    expect(list.sort).toHaveLength(MAX_SORT_KEYS + 1);
+  });
+
+  test.each(WORST)('is written, fits the limit and is read back: %s', (_name, value) => {
+    expect(Array.from(value)).toHaveLength(MAX_SORTABLE_TEXT_LENGTH);
+    const position = { values: [value, value, value], id: AN_ID };
+    const cursor = writeCursor(position, list.fingerprint, list.sort);
+    expect(cursor).toBeDefined();
+    expect(cursor?.length).toBeLessThanOrEqual(MAX_CURSOR_LENGTH);
+    const checked = check({ sort, after: cursor }, 'published', 'hr', three);
+    expect(checked.ok).toBe(true);
+    if (checked.ok) expect(checked.query.after).toMatchObject(position);
+  });
+
+  test('control characters are the worst case, and the limit is that case and no more', () => {
+    const lengths = WORST.map(
+      ([, value]) =>
+        writeCursor({ values: [value, value, value], id: AN_ID }, list.fingerprint, list.sort)
+          ?.length ?? 0,
+    );
+    expect(Math.max(...lengths)).toBe(lengths[0]);
+    expect(MAX_CURSOR_LENGTH - (lengths[0] ?? 0)).toBeGreaterThanOrEqual(0);
+    expect(MAX_CURSOR_LENGTH - (lengths[0] ?? 0)).toBeLessThan(4);
+  });
+
+  test('any three values a sort key can hold make a cursor within the limit', () => {
+    const value = fc
+      .oneof(
+        fc.string({ unit: 'binary', maxLength: MAX_SORTABLE_TEXT_LENGTH }),
+        fc.string({ unit: 'grapheme', maxLength: MAX_SORTABLE_TEXT_LENGTH }),
+        fc
+          .array(fc.constantFrom(CONTROL, ASTRAL, '"', '\\', 'a'), {
+            maxLength: MAX_SORTABLE_TEXT_LENGTH,
+          })
+          .map((characters) => characters.join('')),
+      )
+      .map((text) => Array.from(text).slice(0, MAX_SORTABLE_TEXT_LENGTH).join(''))
+      .filter((text) => text.isWellFormed() && !text.includes(String.fromCharCode(0)));
+    fc.assert(
+      fc.property(fc.tuple(value, value, value), (values) => {
+        const cursor = writeCursor({ values, id: AN_ID }, list.fingerprint, list.sort);
+        expect(cursor).toBeDefined();
+        expect(cursor?.length).toBeLessThanOrEqual(MAX_CURSOR_LENGTH);
+      }),
+      { numRuns: 2000 },
+    );
+  });
+
+  test('one character more in a value is no cursor: the limit of a value is that of a sort key', () => {
+    const tooLong = `${of('a')}a`;
+    expect(
+      writeCursor({ values: [tooLong, 'a', 'a'], id: AN_ID }, list.fingerprint, list.sort),
+    ).toBeUndefined();
+    const raw = encoded(
+      JSON.stringify({ v: 1, f: list.fingerprint, k: [tooLong, 'a', 'a'], id: AN_ID }),
+    );
+    expect(raw.length).toBeLessThan(MAX_CURSOR_LENGTH);
+    expect(readCursor(raw, list.fingerprint, list.sort)).toBeUndefined();
+    // Counted in code points: 200 characters outside the BMP are 400 code units, and fit.
+    expect(
+      writeCursor({ values: [of(ASTRAL), 'a', 'a'], id: AN_ID }, list.fingerprint, list.sort),
+    ).toBeDefined();
+  });
+
+  test('a slug is never longer than a sort key may be', () => {
+    expect(MAX_SLUG_LENGTH).toBeLessThanOrEqual(MAX_SORTABLE_TEXT_LENGTH);
+    expect(MAX_SORTABLE_TEXT_LENGTH).toBeLessThanOrEqual(MAX_FILTER_TEXT_LENGTH);
+  });
+});
+
 describe('a cursor that would not be read back', () => {
-  test('is not written: a value longer than a query takes, a cursor longer than the limit', () => {
-    const title = base.sort.slice(0, 1);
-    const sort = [...title, ...base.sort.slice(-1)];
-    const fingerprint = queryOf({ sort: SORT.slice(0, 1) }).fingerprint;
-    const write = (value: string) => writeCursor({ values: [value], id: AN_ID }, fingerprint, sort);
-    expect(write('a'.repeat(MAX_FILTER_TEXT_LENGTH))).toBeDefined();
-    expect(write('a'.repeat(MAX_FILTER_TEXT_LENGTH + 1))).toBeUndefined();
-    // Within the length of a value, and still too long as a cursor: four bytes a character.
-    expect(write(String.fromCodePoint(0x1f600).repeat(MAX_FILTER_TEXT_LENGTH))).toBeUndefined();
-    expect(write(`a${String.fromCharCode(0)}`)).toBeUndefined();
-    expect(writeCursor({ values: ['a'], id: 'not-an-id' }, fingerprint, sort)).toBeUndefined();
-    expect(writeCursor({ values: [], id: AN_ID }, fingerprint, sort)).toBeUndefined();
+  test('is not written', () => {
+    const write = (values: (string | null)[], id = AN_ID) =>
+      writeCursor({ values, id }, base.fingerprint, base.sort);
+    expect(write(['a', null, null])).toBeDefined();
+    expect(write([`a${String.fromCharCode(0)}`, null, null])).toBeUndefined();
+    expect(write([String.fromCharCode(0xd800), null, null])).toBeUndefined();
+    expect(write(['a', 'not a date', null])).toBeUndefined();
+    expect(write(['a', null, 'not an option'])).toBeUndefined();
+    expect(write(['a', null, null], 'not-an-id')).toBeUndefined();
+    expect(write(['a', null])).toBeUndefined();
   });
 });
 

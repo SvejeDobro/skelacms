@@ -129,7 +129,7 @@ describe('the statement of a read', () => {
       perspective: 'published',
       locale: 'en',
       locales: ['hr', 'en'],
-      input: { sort: [{ field: 'content', direction: 'asc' }] },
+      input: { sort: [{ field: 'title', direction: 'asc' }] },
     });
     if (!checked.ok) throw new Error('refused');
     const statement = buildSelect(
@@ -137,7 +137,7 @@ describe('the statement of a read', () => {
       content,
       checked.query,
     ).compile();
-    expect(statement.sql).toContain('order by "m"."content" COLLATE "en-x-icu" asc');
+    expect(statement.sql).toContain('order by "l"."title" COLLATE "en-x-icu" asc');
     expect(statement.parameters[0]).toBe('en');
   });
 

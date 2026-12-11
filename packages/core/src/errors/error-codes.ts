@@ -65,6 +65,8 @@ export const ERROR_CODES = {
   CONFIG_PRIVATE_SLUG_SOURCE: 'CONFIG_PRIVATE_SLUG_SOURCE',
   /** `defaultSort` names a private field: the order of a published list would reveal its values. */
   CONFIG_PRIVATE_DEFAULT_SORT: 'CONFIG_PRIVATE_DEFAULT_SORT',
+  /** `defaultSort` names a text a list cannot be sorted by: a `text` field without a `maxLength` of at most 200, or an enum with a longer value. */
+  CONFIG_DEFAULT_SORT_NOT_SORTABLE: 'CONFIG_DEFAULT_SORT_NOT_SORTABLE',
   /** `titleField` names a private field, and the title of a document is shown wherever the document is. */
   CONFIG_PRIVATE_TITLE_FIELD: 'CONFIG_PRIVATE_TITLE_FIELD',
   /** An enum has no options. */

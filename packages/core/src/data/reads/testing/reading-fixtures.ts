@@ -6,7 +6,8 @@ import type { Perspective } from '../../../schema/infer-document.ts';
 /**
  * A collection for the tests of reads. It is named "content" and has a
  * field named "content" on purpose: a name is never a schema, and a test
- * that looked for the word would fail here.
+ * that looked for the word would fail here. The field "content" has no
+ * `maxLength`, so it is the text a list cannot be sorted by (ADR 0081).
  */
 export const content = {
   schemaVersion: 1,
@@ -15,7 +16,7 @@ export const content = {
   labels: { singular: { en: 'Content' }, plural: { en: 'Content' } },
   drafts: true,
   fields: {
-    title: { id: 'fld_aaaaaaab', type: 'text', localized: true },
+    title: { id: 'fld_aaaaaaab', type: 'text', localized: true, maxLength: 200 },
     content: { id: 'fld_aaaaaaac', type: 'text' },
     slug: { id: 'fld_aaaaaaad', type: 'slug', from: 'title', localized: true },
     status: {
@@ -27,7 +28,7 @@ export const content = {
       ],
     },
     publishedOn: { id: 'fld_aaaaaaaf', type: 'date' },
-    internalNote: { id: 'fld_aaaaaaag', type: 'text', private: true },
+    internalNote: { id: 'fld_aaaaaaag', type: 'text', private: true, maxLength: 200 },
   },
 } as const satisfies CollectionDefinition;
 
@@ -57,7 +58,8 @@ export function acceptableQuery(perspective: Perspective) {
       tie('filter').map((inner) => ({ not: inner })),
     ),
   })).filter;
-  const sortable = ['title', 'content', 'slug', 'status', 'publishedOn', '_updatedAt'];
+  // Not "content": it has no maxLength, so a list is not sorted by it (ADR 0081).
+  const sortable = ['title', 'slug', 'status', 'publishedOn', '_updatedAt'];
   const sort = fc
     .uniqueArray(fc.constantFrom(...sortable), { maxLength: 3 })
     .chain((fields) =>

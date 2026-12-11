@@ -1,12 +1,13 @@
 import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
+import { MAX_SORTABLE_TEXT_LENGTH } from '../../schema/field-rules.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { Perspective } from '../../schema/infer-document.ts';
 import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
 import { checkValue } from './check-value.ts';
 import { type CursorPosition, fingerprintOf, readCursor } from './cursor.ts';
 import { type ReadableField, readableFields, type ReadableType } from './readable-fields.ts';
-import type { SortKey } from './sort-key.ts';
+import { isSortable, MAX_SORT_KEYS, type SortKey } from './sort-key.ts';
 
 /**
  * What a query may ask for (plan repository, ADR 0074, 0075, 0076, 0078).
@@ -33,7 +34,6 @@ import type { SortKey } from './sort-key.ts';
 export const MAX_FILTER_DEPTH = 5;
 export const MAX_CONDITIONS = 50;
 export const MAX_VALUES_IN_A_LIST = 100;
-export const MAX_SORT_KEYS = 3;
 export const DEFAULT_LIMIT = 25;
 export const MAX_LIMIT = 100;
 
@@ -127,6 +127,8 @@ export type QueryRule =
   | 'tooManySortKeys'
   | 'duplicateSortKey'
   | 'idNotLast'
+  /** A text that can be longer than a sort key may be (ADR 0081). */
+  | 'notSortable'
   | 'direction'
   | 'limit'
   /** Not a cursor, or the cursor of another list. One rule and one message for every way to fail. */
@@ -494,6 +496,12 @@ function checkSort(
           `The default sort of "${collection.name}" names a field this perspective does not have. This definition did not pass the config validator.`,
         );
       }
+      if (!isSortable(field)) {
+        throw new CmsError(
+          ERROR_CODES.CONFIG_DEFAULT_SORT_NOT_SORTABLE,
+          `The default sort of "${collection.name}" names a text a list cannot be sorted by. This definition did not pass the config validator.`,
+        );
+      }
       keys.push({ field, direction: rule.direction });
     }
     const created = fields.get('_createdAt');
@@ -534,6 +542,14 @@ function checkSort(
         report(`${path}.field`, 'duplicateSortKey', 'A sort names a field once.');
       } else if (keys.some((key) => key.field.name === 'id')) {
         report(`${path}.field`, 'idNotLast', '"id" is unique, so it is the last key of a sort.');
+      } else if (!isSortable(field)) {
+        // Decided by the definition, never by the data: the value of a sort
+        // key must fit the cursor of the list (ADR 0081).
+        report(
+          `${path}.field`,
+          'notSortable',
+          `A list is sorted by a text only when the field limits it to at most ${MAX_SORTABLE_TEXT_LENGTH} characters.`,
+        );
       }
       if (direction !== 'asc' && direction !== 'desc') {
         report(`${path}.direction`, 'direction', 'A direction is "asc" or "desc".');

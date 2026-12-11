@@ -33,6 +33,15 @@ export const MAX_LENGTH_WITH_PATTERN = 1000;
 export const MAX_SLUG_LENGTH = 200;
 
 /**
+ * A list is sorted by a text only when the text is at most this long, in
+ * code points (plan repository, ADR 0081): a `text` field with a
+ * `maxLength` up to this, a slug, an enum whose values are. The value of a
+ * sort key goes into the cursor of a list, and the limits of a cursor are
+ * derived from this number (ADR 0082), so there is one source for them.
+ */
+export const MAX_SORTABLE_TEXT_LENGTH = 200;
+
+/**
  * The limit of a slug field: its own, or the one every slug has.
  *
  * @throws CmsError `CONFIG_INVALID_LIMIT` when the definition names a limit that no slug can have.

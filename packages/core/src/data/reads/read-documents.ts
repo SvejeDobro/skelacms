@@ -9,8 +9,6 @@ import { queryFailed } from '../query-failed.ts';
 import type { RequestContext } from '../request-context.ts';
 import { UUID_AS_SENT, UUID_AS_STORED } from '../uuid.ts';
 import type { SystemFields } from '../writes/written-document.ts';
-import { CmsError } from '../../errors/cms-error.ts';
-import { ERROR_CODES } from '../../errors/error-codes.ts';
 import { type CheckedQuery, checkQuery, type Condition, queryRefused } from './check-query.ts';
 import { writeCursor } from './cursor.ts';
 import { type ReadableField, schemaOf } from './readable-fields.ts';
@@ -233,24 +231,12 @@ function cursorOf(
   const cursor =
     id === null ? undefined : writeCursor({ values, id }, query.fingerprint, query.sort);
   if (cursor === undefined) {
-    // A value of a sort key too long for a cursor (ADR 0078). Refused aloud:
-    // a page without `nextCursor` would say that the list ends here.
-    throw new CmsError(
-      ERROR_CODES.VALIDATION_FAILED,
-      `A list of "${collection.name}" cannot be continued in this order: a value it is sorted by is too long for a cursor.`,
-      {
-        details: {
-          collection: collection.name,
-          problems: [
-            {
-              path: 'sort',
-              rule: 'cursor',
-              message:
-                'A value of a sort key of the last row of this page is too long for a cursor. Sort by another field.',
-            },
-          ],
-        },
-      },
+    // A sort key is a field whose definition limits it (ADR 0081), and the
+    // limits of a cursor are derived from that (ADR 0082). A row without a
+    // cursor means the table holds what its definition forbids. Never a
+    // page without `nextCursor`: that would say the list ends here.
+    throw new TypeError(
+      `A row of "${collection.name}" has a value of a sort key that its definition does not allow.`,
     );
   }
   return cursor;

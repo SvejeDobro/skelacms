@@ -467,7 +467,7 @@ describe('pages', () => {
       (document) => document.id,
     );
 
-  const FIELDS = ['title', 'slug', 'content', 'status', 'publishedOn', '_createdAt', '_updatedAt'];
+  const FIELDS = ['title', 'slug', 'status', 'publishedOn', '_createdAt', '_updatedAt'];
   const SORTS: { field: string; direction: string }[][] = [
     [],
     [{ field: 'id', direction: 'desc' }],

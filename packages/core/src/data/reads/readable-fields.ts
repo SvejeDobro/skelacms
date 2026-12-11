@@ -1,6 +1,7 @@
 import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import { MAX_SLUG_LENGTH } from '../../schema/field-rules.ts';
 import type { Perspective } from '../../schema/infer-document.ts';
 import {
   buildStorageModel,
@@ -42,6 +43,8 @@ export interface ReadableField {
   readonly localized: boolean;
   /** The values of an enum. */
   readonly options?: readonly string[];
+  /** The longest value of a `text` or a `slug`, in code points, when the definition limits it. */
+  readonly maxLength?: number;
 }
 
 /** System columns a query may name, by the name the API gives them (ADR 0062). */
@@ -98,6 +101,11 @@ export function readableFields(
           ...(field.type === 'enum'
             ? { options: field.options.map((option) => option.value) }
             : {}),
+          ...(field.type === 'slug'
+            ? { maxLength: field.maxLength ?? MAX_SLUG_LENGTH }
+            : field.type === 'text' && field.maxLength !== undefined
+              ? { maxLength: field.maxLength }
+              : {}),
         });
       } else if (!localized) {
         const system = SYSTEM_FIELDS.find((candidate) => candidate.column === column.name);

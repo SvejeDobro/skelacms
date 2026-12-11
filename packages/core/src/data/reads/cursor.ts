@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import { MAX_SORTABLE_TEXT_LENGTH } from '../../schema/field-rules.ts';
 import type { Perspective } from '../../schema/infer-document.ts';
 import { isPlainObject } from '../shown-key.ts';
 import { UUID_AS_STORED } from '../uuid.ts';
 import { checkValue } from './check-value.ts';
-import type { SortKey } from './sort-key.ts';
+import { fitsASortKey, isSortable, MAX_SORT_KEYS, type SortKey } from './sort-key.ts';
 
 /**
- * The cursor of a list (plan repository, ADR 0078).
+ * The cursor of a list (plan repository, ADR 0078, 0082).
  *
  * A cursor is input like any other. It is opaque and unsigned: base64url of
  * a small JSON document that holds the values of the sort keys of one row
@@ -27,11 +28,39 @@ import type { SortKey } from './sort-key.ts';
  * - reading never throws, whatever it is given.
  */
 
-/** A cursor as text is at most this long (ADR 0078). */
-export const MAX_CURSOR_LENGTH = 2048;
-
 /** The version of the format. A cursor of another version is refused; a client starts the list again. */
 const VERSION = 1;
+
+/**
+ * The most characters one code point of a value takes in the JSON of a
+ * cursor: a control character is written as an escape of six characters
+ * (a backslash, "u" and four digits), one byte each. A character outside
+ * the BMP is one code point and four bytes of UTF-8; everything else is
+ * less.
+ */
+const WORST_BYTES_PER_CODE_POINT = 6;
+
+/** The JSON of a cursor without its values: version, fingerprint (SHA-256 in base64url), id (a uuid). */
+const ENVELOPE_BYTES = JSON.stringify({
+  v: VERSION,
+  f: 'f'.repeat(43),
+  k: [],
+  id: '0'.repeat(36),
+}).length;
+
+/**
+ * A cursor as text is at most this long. Not a number of its own: it is
+ * what the longest cursor of the longest sort takes (ADR 0082), so every
+ * row of every list that `checkQuery` accepts has a cursor. That is
+ * `MAX_SORT_KEYS` values of `MAX_SORTABLE_TEXT_LENGTH` worst code points
+ * each, with their quotes and commas, the envelope, and base64url on top.
+ */
+export const MAX_CURSOR_LENGTH = Math.ceil(
+  ((ENVELOPE_BYTES +
+    MAX_SORT_KEYS * (MAX_SORTABLE_TEXT_LENGTH * WORST_BYTES_PER_CODE_POINT + '"",'.length)) *
+    4) /
+    3,
+);
 
 /** Where a page starts: after the row with these values of the sort keys, without the last key, and this id. */
 export interface CursorPosition {
@@ -124,6 +153,9 @@ export function readCursor(
     const result = checkValue(key.field, value);
     // What the database wrote, as it wrote it: no value is rewritten on the way in.
     if (!result.ok || result.value !== value) return undefined;
+    // And no longer than a value of a sort key can be (ADR 0081): the limit
+    // of a value and the limit of the cursor come from the same number.
+    if (!isSortable(key.field) || !fitsASortKey(result.value)) return undefined;
     values.push(result.value);
   }
   return { values, id };
@@ -132,7 +164,7 @@ export function readCursor(
 /**
  * The cursor of a row of a list.
  *
- * @returns the cursor, or `undefined` when the values of this row do not make one that would be read back: a value longer than a query takes, or a cursor longer than the limit
+ * @returns the cursor, or `undefined` when the values do not make one that would be read back. For a row of a list that `checkQuery` accepted that does not happen: the limits are derived from what a sort key can hold.
  */
 export function writeCursor(
   position: CursorPosition,
