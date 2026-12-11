@@ -6,6 +6,11 @@
 # checks what is already there and changes nothing that is already right.
 #
 #   ./scripts/setup-dev.sh
+#   ./scripts/setup-dev.sh --with-tls
+#
+# --with-tls also gives the local PostgreSQL a certificate signed by an
+# authority made on this machine, so that the TLS tests run here as they do
+# in CI (plan repository, ADR 0104). Without it those tests are skipped.
 #
 # sudo is used only for system packages and PostgreSQL. Node and pnpm are
 # installed for the current user.
@@ -23,6 +28,15 @@ readonly PGDG_KEY_FINGERPRINT='B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8'
 readonly PGDG_KEY_FILE='/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc'
 readonly PGDG_LIST_FILE='/etc/apt/sources.list.d/pgdg.list'
 readonly ENV_FILE='.env.local'
+
+# --with-tls. The authority and the certificate are kept outside the
+# repository. The server's copy and one configuration file of our own go next
+# to the cluster's configuration, which is not edited.
+readonly TLS_DIR="$HOME/.local/share/skelacms/tls"
+readonly TLS_SERVER_DIR="/etc/postgresql/$PG_MAJOR/main/skelacms-dev-tls"
+readonly TLS_CONF_FILE="/etc/postgresql/$PG_MAJOR/main/conf.d/skelacms-dev-tls.conf"
+readonly TLS_DAYS='825'
+readonly TLS_RENEW_BEFORE_SECONDS="$((30 * 24 * 60 * 60))"
 
 # fnm is pinned to one release, and its binary is compared with a checksum
 # recorded here. fnm publishes no checksums of its own: these were computed
@@ -287,23 +301,102 @@ create_database() {
   fi
 }
 
+# Writes NAME=value to the env file, once. A value somebody else put there
+# is never replaced.
+write_env_value() {
+  local name="$1" value="$2"
+  local file="$REPO_ROOT/$ENV_FILE"
+  local line="$name=$value"
+
+  if [[ -f "$file" ]] && grep -qxF "$line" "$file"; then
+    info "$name is up to date"
+  elif [[ -f "$file" ]] && grep -q "^$name=" "$file"; then
+    info "$name in $ENV_FILE has another value. It is left as it is."
+    info "The value this script would write: $value"
+  else
+    printf '%s\n' "$line" >>"$file"
+    info "Wrote $name (the file is ignored by git)"
+  fi
+}
+
 write_env_file() {
   step "Local settings in $ENV_FILE"
 
   local url="postgres://$DB_ROLE:$DB_PASSWORD@localhost:$PG_PORT/$DB_NAME"
-  local file="$REPO_ROOT/$ENV_FILE"
-  local line="DATABASE_URL=$url"
-
-  if [[ -f "$file" ]] && grep -qxF "$line" "$file"; then
-    info 'Already up to date'
-  elif [[ -f "$file" ]] && grep -q '^DATABASE_URL=' "$file"; then
-    info "DATABASE_URL in $ENV_FILE has another value. It is left as it is."
-    info "The value this script would write: $url"
-  else
-    printf '%s\n' "$line" >>"$file"
-    info "Wrote DATABASE_URL (the file is ignored by git)"
-  fi
+  write_env_value DATABASE_URL "$url"
   DATABASE_URL_FOR_SUMMARY="$url"
+}
+
+# --- TLS on the local database, only with --with-tls --------------------------
+
+enable_tls() {
+  step 'TLS on the local database (--with-tls)'
+  apt_install_missing openssl
+
+  # A new certificate when there is none, or when it has less than 30 days left.
+  local made=''
+  if [[ ! -f "$TLS_DIR/ca.pem" || ! -f "$TLS_DIR/server.pem" ]] ||
+    ! openssl x509 -checkend "$TLS_RENEW_BEFORE_SECONDS" -noout -in "$TLS_DIR/server.pem" >/dev/null; then
+    "$REPO_ROOT/scripts/tls/make-test-certificate.sh" "$TLS_DIR" "$TLS_DAYS"
+    made='yes'
+    info "Made an authority and a certificate for \"localhost\" in $TLS_DIR"
+  else
+    info 'The certificate exists and is valid for more than 30 days'
+  fi
+
+  # The server's copy: the key belongs to postgres and nobody else reads it.
+  local changed=''
+  if [[ -n "$made" ]] || ! sudo cmp -s "$TLS_DIR/server.pem" "$TLS_SERVER_DIR/server.pem" ||
+    ! sudo test -f "$TLS_SERVER_DIR/server.key"; then
+    if [[ ! -f "$TLS_DIR/server.key" ]]; then
+      fail "The server's copy of the certificate in $TLS_SERVER_DIR is missing or differs, and the key is no longer in $TLS_DIR. Delete $TLS_DIR and run the script again."
+    fi
+    sudo install -d -o postgres -g postgres -m 0700 "$TLS_SERVER_DIR"
+    sudo install -o postgres -g postgres -m 0600 "$TLS_DIR/server.key" "$TLS_SERVER_DIR/server.key"
+    sudo install -o postgres -g postgres -m 0644 "$TLS_DIR/server.pem" "$TLS_SERVER_DIR/server.pem"
+    changed='yes'
+    info "Installed the certificate and the key in $TLS_SERVER_DIR"
+  fi
+  # The key now has one home.
+  rm -f "$TLS_DIR/server.key"
+
+  # One file of our own in conf.d. The configuration of the cluster is not edited.
+  local wanted
+  wanted="$(printf '%s\n' \
+    '# Written by scripts/setup-dev.sh --with-tls of skela cms, for the TLS tests.' \
+    '# To undo: delete this file and reload the server.' \
+    'ssl = on' \
+    "ssl_cert_file = '$TLS_SERVER_DIR/server.pem'" \
+    "ssl_key_file = '$TLS_SERVER_DIR/server.key'")"
+  if [[ "$(sudo cat "$TLS_CONF_FILE" 2>/dev/null || true)" != "$wanted" ]]; then
+    sudo install -d -o postgres -g postgres -m 0755 "$(dirname "$TLS_CONF_FILE")"
+    printf '%s\n' "$wanted" | sudo tee "$TLS_CONF_FILE" >/dev/null
+    sudo chown postgres:postgres "$TLS_CONF_FILE"
+    sudo chmod 0644 "$TLS_CONF_FILE"
+    changed='yes'
+    info "Wrote $TLS_CONF_FILE"
+  fi
+
+  if [[ -n "$changed" ]]; then
+    sudo pg_ctlcluster "$PG_MAJOR" main reload
+    info 'Reloaded the configuration of the server'
+  else
+    info 'The server already uses this certificate'
+  fi
+
+  if [[ "$(run_as_postgres -c 'show ssl')" != 'on' ||
+    "$(run_as_postgres -c 'show ssl_cert_file')" != "$TLS_SERVER_DIR/server.pem" ]]; then
+    fail "The server does not use $TLS_SERVER_DIR/server.pem after the reload. Its postgresql.conf may not include the directory conf.d, or the certificate was refused: see the log named by pg_lsclusters."
+  fi
+
+  write_env_value DATABASE_TLS_URL "postgres://$DB_ROLE:$DB_PASSWORD@localhost:$PG_PORT/$DB_NAME"
+  write_env_value DATABASE_TLS_CA_FILE "$TLS_DIR/ca.pem"
+
+  info 'To undo this:'
+  info "  sudo rm $TLS_CONF_FILE"
+  info "  sudo pg_ctlcluster $PG_MAJOR main reload"
+  info "  sudo rm -r $TLS_SERVER_DIR && rm -r $TLS_DIR"
+  info "  and remove DATABASE_TLS_URL and DATABASE_TLS_CA_FILE from $ENV_FILE"
 }
 
 # --- Git hooks ---------------------------------------------------------------
@@ -340,6 +433,12 @@ print_summary() {
   info "PostgreSQL  $(run_as_postgres -c 'show server_version') on port $PG_PORT"
   info "Database    $DATABASE_URL_FOR_SUMMARY"
   info 'Checks, unit tests and integration tests passed.'
+  if [[ -n "$WITH_TLS" ]]; then
+    info "TLS         the local server uses a certificate for \"localhost\"; the TLS tests ran"
+    info "            To undo: sudo rm $TLS_CONF_FILE && sudo pg_ctlcluster $PG_MAJOR main reload"
+  else
+    info 'TLS         not set up; the TLS tests were skipped. Run again with --with-tls to run them.'
+  fi
   printf '\n'
   info "This script installs PostgreSQL once and never upgrades it. Keep the $PG_MAJOR.x"
   info 'minor release current with: sudo apt update && sudo apt upgrade'
@@ -356,6 +455,17 @@ print_summary() {
 PG_PORT=''
 DATABASE_URL_FOR_SUMMARY=''
 META_PACKAGE_WARNING=''
+WITH_TLS=''
+
+for argument in "$@"; do
+  case "$argument" in
+    --with-tls) WITH_TLS='yes' ;;
+    *)
+      printf 'Unknown option: %s\nUsage: %s [--with-tls]\n' "$argument" "$0" >&2
+      exit 2
+      ;;
+  esac
+done
 
 check_environment
 install_system_packages
@@ -364,6 +474,9 @@ install_pnpm
 install_postgresql
 create_database
 write_env_file
+if [[ -n "$WITH_TLS" ]]; then
+  enable_tls
+fi
 enable_git_hooks
 install_and_check
 print_summary

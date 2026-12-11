@@ -1176,6 +1176,58 @@ describe('db bootstrap', () => {
     expect(result.out + result.err).not.toContain(PASSWORD);
   });
 
+  describe('a database on another host (ADR 0104)', () => {
+    // Nothing is connected to: every case is decided from the text.
+    const REMOTE = `postgres://acme_deploy:${PASSWORD}@db.invalid:5432/acme`;
+
+    test.each(['db bootstrap', 'db migrate'])(
+      '"%s" refuses it without verified TLS, with a code and without the password',
+      async (command) => {
+        env = { DATABASE_OWNER_URL: `${REMOTE}?sslmode=require` };
+
+        const result = await run(...command.split(' '));
+
+        expect(result.code).toBe(1);
+        expect(result.err).toContain('DB_TLS_REQUIRED');
+        expect(result.err).toContain('sslmode=verify-full');
+        expect(result.out + result.err).not.toContain(PASSWORD);
+      },
+    );
+
+    test.each(['db bootstrap', 'db migrate'])(
+      '"%s" takes the unsafe setting only as "true" or "false", and names the variable',
+      async (command) => {
+        env = { DATABASE_OWNER_URL: REMOTE, SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS: 'yes' };
+
+        const result = await run(...command.split(' '));
+
+        expect(result.code).toBe(1);
+        expect(result.err).toContain('SERVER_INVALID_ENVIRONMENT');
+        expect(result.err).toContain('SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS');
+      },
+    );
+
+    test('an authority file that cannot be read stops the command before it connects', async () => {
+      env = {
+        DATABASE_OWNER_URL: REMOTE,
+        SKELACMS_DATABASE_CA_FILE: join(project, 'no-such-ca.pem'),
+      };
+
+      const result = await run('db', 'bootstrap');
+
+      expect(result.code).toBe(1);
+      expect(result.err).toContain('DB_INVALID_CONNECTION_STRING');
+      expect(result.err).toContain('SKELACMS_DATABASE_CA_FILE');
+    });
+
+    test('the help names the two settings', async () => {
+      const help = (await run('--help')).out;
+
+      expect(help).toContain('SKELACMS_DATABASE_CA_FILE');
+      expect(help).toContain('SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS=true');
+    });
+  });
+
   test('a database that cannot be reached is a problem with a code, and the password is not printed', async () => {
     // Port 9 on this machine: nothing listens there.
     env = { DATABASE_OWNER_URL: `postgres://acme_deploy:${PASSWORD}@127.0.0.1:9/acme` };

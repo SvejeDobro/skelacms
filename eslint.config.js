@@ -116,6 +116,21 @@ const DATABASE_URL = [
 ];
 
 /**
+ * The TLS options of a database connection are built in one function
+ * (ADR 0104), so "is the certificate verified" has one answer. Nothing
+ * else switches verification off or imports node:tls. Syntax, not
+ * meaning: an option smuggled in under a computed key is not seen.
+ */
+const TLS_OPTIONS = [
+  {
+    selector:
+      "Property[key.name='rejectUnauthorized'], Property[key.value='rejectUnauthorized'], Property[key.name='checkServerIdentity'], Property[key.value='checkServerIdentity'], ImportDeclaration[source.value=/^(node:)?tls$/], MemberExpression[property.name='NODE_TLS_REJECT_UNAUTHORIZED'], Literal[value='NODE_TLS_REJECT_UNAUTHORIZED']",
+    message:
+      'The TLS options of a connection are built in parse-connection-string.ts and nowhere else (ADR 0104). Nothing else sets rejectUnauthorized or checkServerIdentity, imports node:tls or touches NODE_TLS_REJECT_UNAUTHORIZED.',
+  },
+];
+
+/**
  * The environment is read once, at the start of a command, and passed on
  * as a value (ADR 0094): `readEnvironment` and the commands receive the
  * variables, they do not reach for them. So `process.env` appears in the
@@ -256,6 +271,7 @@ export default defineConfig(
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
       PROCESS_ENV,
+      TLS_OPTIONS,
     ),
   },
   {
@@ -273,6 +289,7 @@ export default defineConfig(
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
       PROCESS_ENV,
+      TLS_OPTIONS,
     ),
   },
   {
@@ -285,6 +302,7 @@ export default defineConfig(
       UNPARAMETERIZED_SQL,
       SQL_NAMES,
       PROCESS_ENV,
+      TLS_OPTIONS,
     ),
   },
   {
@@ -297,6 +315,7 @@ export default defineConfig(
       UNPARAMETERIZED_SQL,
       SQL_NAMES,
       PROCESS_ENV,
+      TLS_OPTIONS,
     ),
   },
   {
@@ -314,6 +333,7 @@ export default defineConfig(
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
       PROCESS_ENV,
+      TLS_OPTIONS,
     ),
   },
   {
@@ -331,6 +351,7 @@ export default defineConfig(
       UNPARAMETERIZED_SQL,
       CONNECTION_CAST,
       PROCESS_ENV,
+      TLS_OPTIONS,
     ),
   },
   {
@@ -347,6 +368,7 @@ export default defineConfig(
       UNPARAMETERIZED_SQL,
       PUBLISHED_SCHEMA,
       PROCESS_ENV,
+      TLS_OPTIONS,
     ),
   },
   {
@@ -358,6 +380,7 @@ export default defineConfig(
       DATABASE_URL,
       UNPARAMETERIZED_SQL,
       PROCESS_ENV,
+      TLS_OPTIONS,
     ),
   },
   {
@@ -374,10 +397,12 @@ export default defineConfig(
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
       PROCESS_ENV,
+      TLS_OPTIONS,
     ),
   },
   {
-    // The one place that opens a connection.
+    // The one place that opens a connection, and so the one place that
+    // builds its TLS options.
     files: ['packages/core/src/data/parse-connection-string.ts'],
     rules: restricted(
       BARREL,
@@ -400,6 +425,7 @@ export default defineConfig(
       UNPARAMETERIZED_SQL,
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
+      TLS_OPTIONS,
     ),
   },
   {
@@ -416,6 +442,7 @@ export default defineConfig(
       SQL_NAMES,
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
+      TLS_OPTIONS,
     ),
   },
   {
@@ -429,6 +456,7 @@ export default defineConfig(
       SQL_NAMES,
       CONNECTION_CAST,
       PUBLISHED_SCHEMA,
+      TLS_OPTIONS,
     ),
   },
 

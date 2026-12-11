@@ -1,9 +1,19 @@
+import { readFileSync } from 'node:fs';
+import { checkServerIdentity, type ConnectionOptions } from 'node:tls';
+
 import type { PostgresCursor, PostgresPoolClient, PostgresQueryResult } from 'kysely';
-import { Client, type CustomTypesConfig, Pool, types } from 'pg';
+import { Client, type ClientConfig, type CustomTypesConfig, Pool, types } from 'pg';
 
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
 import { textWithoutSecrets, withoutSecrets } from '../errors/without-secrets.ts';
+import { decideTls, isLocalHost, SSL_MODES, type TlsLevel } from './connection-security.ts';
+import {
+  CA_FILE_VARIABLE,
+  type DatabaseSettings,
+  DEFAULT_DATABASE_SETTINGS,
+  WITHOUT_TLS_VARIABLE,
+} from './database-settings.ts';
 
 /** Where a database is and who connects to it, without the password. */
 export interface DatabaseAddress {
@@ -11,6 +21,10 @@ export interface DatabaseAddress {
   readonly redacted: string;
   readonly database: string;
   readonly user: string;
+  /** Whether the host is this machine, by its text (plan repository, ADR 0107). */
+  readonly local: boolean;
+  /** How far the connection is protected (ADR 0104). It is what the options of every connection are built from. */
+  readonly tls: TlsLevel;
   /** Opens a connection. The caller ends it. */
   readonly connect: () => Promise<Client>;
   /**
@@ -103,11 +117,9 @@ export interface ConnectionPool {
 }
 
 /**
- * The parameters a connection string may carry. Everything else is
- * refused: the driver takes a parameter of the string over an option of
- * ours, so `?statement_timeout=0` or `?options=-c ...` would lift a limit
- * of the pool (ADR 0096) without a word. A list of what is allowed does
- * not go stale the way a list of what is forbidden does.
+ * The parameters a connection string may carry (ADR 0106). Everything
+ * else is refused. A list of what is allowed does not go stale the way a
+ * list of what is forbidden does. A parameter is added by a new ADR.
  */
 const ALLOWED_PARAMETERS: readonly string[] = [
   'host',
@@ -145,6 +157,59 @@ function guarded(inner: PostgresPoolClient, endedBy: () => Error | undefined): P
   };
 }
 
+/** What a connection calls itself when the string gives no `application_name`. */
+const APPLICATION_NAME = 'skelacms';
+
+/**
+ * The driver's client, with nothing left for the environment to fill in
+ * (plan repository, ADR 0107).
+ *
+ * For every setting it is not given, the driver reads a `PG*` variable:
+ * `PGHOST`, `PGOPTIONS`, `PGSSLMODE`, `PGPASSWORD` and more. It takes a
+ * setting as "not given" when it is empty or false, so each one is given
+ * here with a value that counts (see `target` in `parseConnectionString`).
+ * One cannot be: `replication` is off only when it is absent, and then
+ * `PGREPLICATION` fills it. It is removed here, after the driver has read
+ * its settings and before it connects.
+ */
+class StatedClient extends Client {
+  constructor(config?: ClientConfig) {
+    super(config);
+    // Not in the driver's types: the settings it sends when it connects.
+    const settings = (this as unknown as { connectionParameters: { replication?: unknown } })
+      .connectionParameters;
+    settings.replication = undefined;
+  }
+}
+
+/**
+ * The TLS options of a connection, built here and nowhere else (ADR 0104):
+ * what a driver, or a version of it, takes an `sslmode` to mean decides
+ * nothing. `sslmode` never reaches the driver.
+ *
+ * The name in the certificate is checked here, against the host as it is
+ * written. Left to itself the driver checks a host that is an IP address
+ * against the name "localhost", whatever the address is.
+ */
+function tlsOptions(
+  level: TlsLevel,
+  host: string,
+  ca: string | undefined,
+): false | ConnectionOptions {
+  if (level === 'none') return false;
+  if (level === 'unverified') return { rejectUnauthorized: false, minVersion: 'TLSv1.2' };
+  return {
+    // Stated, so that NODE_TLS_REJECT_UNAUTHORIZED cannot switch it off.
+    rejectUnauthorized: true,
+    minVersion: 'TLSv1.2',
+    ...(ca === undefined ? {} : { ca }),
+    checkServerIdentity:
+      level === 'verified'
+        ? (_name, certificate) => checkServerIdentity(host, certificate)
+        : () => undefined,
+  };
+}
+
 /** How much longer than our own limit the driver may wait for a connection, so that ours is the one that answers. */
 const DRIVER_GRACE_MS = 1000;
 
@@ -156,11 +221,22 @@ const DRIVER_GRACE_MS = 1000;
  * The password stays inside this function's closure. It is not a property
  * of what is returned, so printing or serializing the address cannot show it.
  *
+ * The string is never handed to the driver. The connection is made from
+ * the parts read here, so the host this function judges is the host that
+ * is dialled, and the driver reads no `sslmode` and no parameter of its
+ * own from it (ADR 0104, 0106, 0107).
+ *
  * @param from where the string came from, for messages: the name of the environment variable
+ * @param settings what the environment says about every connection: see `readDatabaseSettings`
  * @throws CmsError `DB_INVALID_CONNECTION_STRING`, without the text and without a cause:
  *   the error of the URL parser holds the whole string, password included
+ * @throws CmsError `DB_TLS_REQUIRED` for a database on another host with less than verified TLS
  */
-export function parseConnectionString(text: string, from: string): DatabaseAddress {
+export function parseConnectionString(
+  text: string,
+  from: string,
+  settings: DatabaseSettings = DEFAULT_DATABASE_SETTINGS,
+): DatabaseAddress {
   const invalid = (why: string): CmsError =>
     new CmsError(
       ERROR_CODES.DB_INVALID_CONNECTION_STRING,
@@ -198,20 +274,117 @@ export function parseConnectionString(text: string, from: string): DatabaseAddre
     }
   }
 
+  if (url.hostname === '') throw invalid('it names no host');
+  const port = url.port === '' ? 5432 : Number(url.port);
+  // The driver takes 0 as "not given", and reads PGPORT.
+  if (port === 0) throw invalid('its port is 0');
+
+  // The `host` parameter replaces the host of the URL in the driver. Here
+  // it names a Unix socket and nothing else (ADR 0107), so there is one
+  // host to judge.
+  const socket = url.searchParams.get('host') ?? undefined;
+  if (url.searchParams.getAll('host').length > 1 || url.searchParams.getAll('sslmode').length > 1) {
+    throw invalid('it gives a parameter twice');
+  }
+  if (socket !== undefined) {
+    if (!socket.startsWith('/')) {
+      throw invalid(
+        'the parameter "host" names a Unix socket, as the absolute path of its directory, and nothing else. A host is written in the URL itself',
+      );
+    }
+    if (url.hostname.toLowerCase() !== 'localhost') {
+      throw invalid(
+        'with the parameter "host", which names a Unix socket, the host of the URL is localhost',
+      );
+    }
+  }
+  const local = socket !== undefined || isLocalHost(url.hostname);
+  // The driver wants an IPv6 address without the brackets of a URL.
+  const host = url.hostname.replace(/^\[(.*)\]$/, '$1');
+
+  const sslmode = url.searchParams.get('sslmode') ?? undefined;
+  const decision = decideTls({
+    local,
+    socket: socket !== undefined,
+    sslmode,
+    withoutTls: settings.withoutTls,
+  });
+  if ('refused' in decision) {
+    if (decision.refused === 'unknown') {
+      throw invalid(`its sslmode is none of ${SSL_MODES.join(', ')}`);
+    }
+    if (decision.refused === 'socket') {
+      throw invalid('it asks for TLS on a Unix socket, where there is none. Leave sslmode out');
+    }
+    // The mode is one of the list, so it is safe to show.
+    throw new CmsError(
+      ERROR_CODES.DB_TLS_REQUIRED,
+      `${from} names a database on another host with sslmode=${sslmode ?? ''}, which is less than verified TLS. Write sslmode=verify-full, or leave sslmode out, which means the same for another host; the certificate authority of the database is named with sslrootcert or ${CA_FILE_VARIABLE}. This machine itself is localhost, 127.0.0.1 or [::1], written exactly so. Only ${WITHOUT_TLS_VARIABLE}=true accepts a database on another host without verified TLS.`,
+      { details: { from, sslmode: sslmode ?? null } },
+    );
+  }
+  const tls = decision.level;
+
+  // The authority is read only where a certificate is verified. Its path
+  // comes from the string or from the environment, and is not shown.
+  let ca: string | undefined;
+  const caFile = url.searchParams.get('sslrootcert') ?? settings.caFile;
+  if ((tls === 'verified' || tls === 'authority') && caFile !== undefined) {
+    const source = url.searchParams.has('sslrootcert') ? 'sslrootcert' : CA_FILE_VARIABLE;
+    try {
+      ca = readFileSync(caFile, 'utf8');
+    } catch {
+      throw invalid(`the file of the certificate authority, named by ${source}, cannot be read`);
+    }
+    if (!ca.includes('-----BEGIN CERTIFICATE-----')) {
+      throw invalid(`the file named by ${source} holds no certificate in the PEM format`);
+    }
+  }
+
   const redacted = `postgres://${url.username}${url.password === '' ? '' : ':***'}@${url.host}${url.pathname}`;
   const secrets = [text, url.password, password];
   const safe = (error: unknown): Error => withoutSecrets(error, secrets);
+
+  const applicationName = url.searchParams.get('application_name') ?? '';
+  // Everything the driver is told, and it is told everything: a setting
+  // that is absent, empty or false it reads from a PG* variable of the
+  // environment (ADR 0107). So every one has a value that counts, and the
+  // environment cannot move the connection, switch TLS off, put a
+  // search_path on the session (ADR 0026) or supply a password.
+  const target: ClientConfig = {
+    host: socket ?? host, // not PGHOST
+    port, // not PGPORT; never 0
+    user, // not PGUSER; never empty
+    database, // not PGDATABASE; never empty
+    // Not PGSSLMODE: `false` is a value here, only "undefined" is not.
+    ssl: tlsOptions(tls, host, ca),
+    // Not PGSSLNEGOTIATION.
+    sslnegotiation: 'postgres',
+    // Not PGPASSWORD and not a password file: a string without a password
+    // has none. A function counts as given where an empty string does not.
+    password: password === '' ? () => '' : password,
+    // Not PGOPTIONS, which could set any parameter of the session. It
+    // cannot be empty, so it says what the next line says.
+    options: '-c client_encoding=UTF8',
+    // Not PGCLIENT_ENCODING.
+    client_encoding: 'UTF8',
+    // Not PGAPPNAME.
+    application_name: applicationName === '' ? APPLICATION_NAME : applicationName,
+  };
 
   return {
     redacted,
     database,
     user,
+    local,
+    tls,
     withoutSecrets: safe,
     openPool: ({ max = 10, limits }) => {
       let pool: Pool;
       try {
         pool = new Pool({
-          connectionString: text,
+          ...target,
+          Client: StatedClient,
           max,
           types: POOL_TYPES,
           // Sent as parameters of the connection when it is opened (ADR
@@ -223,8 +396,8 @@ export function parseConnectionString(text: string, from: string): DatabaseAddre
           connectionTimeoutMillis: limits.acquireTimeoutMs + DRIVER_GRACE_MS,
         });
       } catch {
-        // As below: the driver's error may quote the string.
-        throw invalid('the database driver cannot read it');
+        // As below: the driver's error may quote what it was given.
+        throw invalid('the database driver cannot use it');
       }
       // A connection that breaks while it is idle reports here. Without a
       // listener Node would end the process, and the error could be printed
@@ -289,14 +462,19 @@ export function parseConnectionString(text: string, from: string): DatabaseAddre
     connect: async () => {
       let client: Client;
       try {
-        client = new Client({ connectionString: text });
+        // No limit on connecting, stated, so that PGCONNECT_TIMEOUT is not read.
+        client = new StatedClient({ ...target, connectionTimeoutMillis: 0 });
       } catch {
-        // The driver parses the string once more, and its error may quote it.
-        throw invalid('the database driver cannot read it');
+        // The driver's error may quote what it was given.
+        throw invalid('the database driver cannot use it');
       }
       try {
         await client.connect();
       } catch (error) {
+        // A connection that failed after the server answered, over a
+        // certificate or a password, is still open. It is closed here; that
+        // this may fail too changes nothing about the error that is reported.
+        await client.end().catch(() => undefined);
         const cause = safe(error);
         throw new CmsError(
           ERROR_CODES.DB_CONNECTION_FAILED,

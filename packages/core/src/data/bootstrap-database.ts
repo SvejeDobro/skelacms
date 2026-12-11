@@ -3,6 +3,7 @@ import { type Client, escapeIdentifier } from 'pg';
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
 import { parseConnectionString } from './parse-connection-string.ts';
+import type { DatabaseSettings } from './database-settings.ts';
 import { type InstallationRoles, roleNamesFor } from './role-names.ts';
 import { checkServerVersion } from './server-version.ts';
 
@@ -39,6 +40,8 @@ export interface BootstrapInput {
   readonly connectionString: string;
   /** The prefix of the role names. The default is the name of the database. */
   readonly rolePrefix?: string | undefined;
+  /** What the environment says about the connection: see `readDatabaseSettings`. Without it a database on another host needs verified TLS. */
+  readonly settings?: DatabaseSettings | undefined;
 }
 
 export interface BootstrapResult {
@@ -509,7 +512,7 @@ async function bootstrap(client: Client, rolePrefix: string | undefined): Promis
  * @throws CmsError with a `DB_` code
  */
 export async function bootstrapDatabase(input: BootstrapInput): Promise<BootstrapResult> {
-  const address = parseConnectionString(input.connectionString, OWNER_URL_VARIABLE);
+  const address = parseConnectionString(input.connectionString, OWNER_URL_VARIABLE, input.settings);
   const client = await address.connect();
   try {
     await checkServerVersion(client);

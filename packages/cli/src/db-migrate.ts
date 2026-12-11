@@ -1,4 +1,4 @@
-import { OWNER_URL_VARIABLE, runMigrations } from '@skelacms/core';
+import { OWNER_URL_VARIABLE, readDatabaseSettings, runMigrations } from '@skelacms/core';
 
 import type { CliIo } from './cli-io.ts';
 import { locateProject, readMigrationsFolder } from './read-project.ts';
@@ -38,6 +38,7 @@ export async function dbMigrate(options: DbMigrateOptions, io: CliIo): Promise<n
 
   const result = await runMigrations({
     connectionString,
+    settings: readDatabaseSettings(io.env),
     files: folder.files,
     mode: options.printSql ? 'print' : 'apply',
     ...(options.lockTimeoutSeconds === undefined

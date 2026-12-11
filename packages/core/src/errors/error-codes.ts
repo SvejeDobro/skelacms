@@ -192,6 +192,8 @@ export const ERROR_CODES = {
   DB_TRANSACTION_ABORTED: 'DB_TRANSACTION_ABORTED',
   /** The database cancelled a statement of the data layer that ran longer than the server allows (SQLSTATE 57014). Nothing was written. Sending the same request again will most likely take as long. */
   DB_QUERY_CANCELLED: 'DB_QUERY_CANCELLED',
+  /** A connection string names a database on another host and asks for less than verified TLS. Such a database is reached with `sslmode=verify-full`, or with no `sslmode`, which means the same there. Only the setting `SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS=true` accepts less. */
+  DB_TLS_REQUIRED: 'DB_TLS_REQUIRED',
   /** No connection of a pool could be had in time: every one is in use, or the database does not answer. The request did nothing. */
   DB_POOL_TIMEOUT: 'DB_POOL_TIMEOUT',
 

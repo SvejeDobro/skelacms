@@ -4,6 +4,7 @@ import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
 import { OWNER_URL_VARIABLE } from '../bootstrap-database.ts';
 import { type DatabaseAddress, parseConnectionString } from '../parse-connection-string.ts';
+import type { DatabaseSettings } from '../database-settings.ts';
 import { areInstallationRoles, type InstallationRoles } from '../role-names.ts';
 import { checkServerVersion } from '../server-version.ts';
 import { cmsStateDifferences, readCmsState } from './cms-state.ts';
@@ -31,6 +32,8 @@ const EMPTY_HASH = hashStorageModel(EMPTY_STORAGE_MODEL);
 export interface MigrateInput {
   /** The connection string of the user that deploys (`DATABASE_OWNER_URL`). */
   readonly connectionString: string;
+  /** What the environment says about the connection: see `readDatabaseSettings`. Without it a database on another host needs verified TLS. */
+  readonly settings?: DatabaseSettings | undefined;
   /** The name and the content of every file in the migrations directory. */
   readonly files: readonly { readonly name: string; readonly content: string }[];
   /**
@@ -377,7 +380,11 @@ export async function runMigrations(input: MigrateInput): Promise<MigrateResult>
     );
   }
 
-  const address = parseConnectionString(input.connectionString, OWNER_URL_VARIABLE);
+  const address = parseConnectionString(
+    input.connectionString,
+    OWNER_URL_VARIABLE,
+    input.settings,
+  );
   const client = await address.connect();
   try {
     await checkServerVersion(client);

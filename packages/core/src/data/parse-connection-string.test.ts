@@ -1,6 +1,11 @@
 import { inspect } from 'node:util';
 
-import { describe, expect, test } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterAll, describe, expect, test } from 'vitest';
 
 import { CmsError } from '../errors/cms-error.ts';
 import { parseConnectionString } from './parse-connection-string.ts';
@@ -33,7 +38,7 @@ function failureOf(action: () => unknown): CmsError {
 
 describe('a connection string that can be used', () => {
   const address = parseConnectionString(
-    `postgres://acme_deploy:${PASSWORD}@db.example.com:5433/acme?sslmode=require`,
+    `postgres://acme_deploy:${PASSWORD}@db.example.com:5433/acme?sslmode=verify-full`,
     'DATABASE_OWNER_URL',
   );
 
@@ -70,7 +75,8 @@ describe('a connection string that can be used', () => {
   });
 
   test.each([
-    'host=/var/run/postgresql',
+    'host=%2Fvar%2Frun%2Fpostgresql',
+    'sslmode=disable',
     'sslmode=verify-full',
     'sslrootcert=/etc/ca.pem',
     'application_name=skelacms',
@@ -168,5 +174,241 @@ describe('a connection string that cannot be used', () => {
     }
 
     expect(everythingShownOf(thrown)).toContain(PASSWORD);
+  });
+});
+
+describe('TLS to the database (ADR 0104, 0107)', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'skelacms-ca-'));
+  const CA = join(folder, 'ca.pem');
+  writeFileSync(CA, '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n');
+  afterAll(() => {
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  const parse = (
+    rest: string,
+    settings = { withoutTls: false, caFile: undefined as string | undefined },
+  ) => parseConnectionString(`postgres://app:${PASSWORD}@${rest}`, 'DATABASE_ADMIN_URL', settings);
+
+  test('port 0 is refused: the driver would take it as no port, and read one from the environment', () => {
+    expect(failureOf(() => parse('localhost:0/shop')).message).toContain('its port is 0');
+  });
+
+  test('a database on another host is verified, with or without sslmode=verify-full', () => {
+    expect(parse('db.example.com/shop')).toMatchObject({ local: false, tls: 'verified' });
+    expect(parse('db.example.com/shop?sslmode=verify-full')).toMatchObject({
+      local: false,
+      tls: 'verified',
+    });
+    expect(parse('10.0.0.5:6432/shop').tls).toBe('verified');
+  });
+
+  test.each(['disable', 'allow', 'prefer', 'require', 'verify-ca'])(
+    'sslmode=%s for another host is DB_TLS_REQUIRED, which says what to write and shows no password',
+    (sslmode) => {
+      const error = failureOf(() => parse(`db.example.com/shop?sslmode=${sslmode}`));
+
+      expect(error.code).toBe('DB_TLS_REQUIRED');
+      expect(error.details).toEqual({ from: 'DATABASE_ADMIN_URL', sslmode });
+      expect(error.message).toContain('sslmode=verify-full');
+      expect(error.message).toContain('SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS=true');
+      expect(everythingShownOf(error)).not.toContain(PASSWORD);
+      expect(everythingShownOf(error)).not.toContain('db.example.com');
+    },
+  );
+
+  test.each([
+    'localhost./shop',
+    'localhost.example.com/shop',
+    '127.0.0.1.example.com/shop',
+    '0.0.0.0/shop',
+    '[::]/shop',
+    '[::ffff:127.0.0.1]/shop',
+    '127.1/shop',
+  ])('%s is another host: without TLS it is refused', (rest) => {
+    expect(parse(rest)).toMatchObject({ local: false, tls: 'verified' });
+    expect(failureOf(() => parse(`${rest}?sslmode=disable`)).code).toBe('DB_TLS_REQUIRED');
+  });
+
+  test.each([
+    'localhost/shop',
+    'LOCALHOST:5433/shop',
+    '127.0.0.1/shop',
+    '127.0.0.2/shop',
+    '[::1]/shop',
+  ])('%s is this machine: no TLS unless the string asks for it, and nothing is refused', (rest) => {
+    expect(parse(rest)).toMatchObject({ local: true, tls: 'none' });
+    expect(parse(`${rest}?sslmode=disable`).tls).toBe('none');
+    expect(parse(`${rest}?sslmode=prefer`).tls).toBe('none');
+    expect(parse(`${rest}?sslmode=require`).tls).toBe('unverified');
+    expect(parse(`${rest}?sslmode=verify-ca`).tls).toBe('authority');
+    expect(parse(`${rest}?sslmode=verify-full`).tls).toBe('verified');
+  });
+
+  test('the unsafe setting accepts another host without TLS, and does not weaken verify-full', () => {
+    const unsafe = { withoutTls: true, caFile: undefined };
+
+    expect(parse('db.internal/shop', unsafe)).toMatchObject({ local: false, tls: 'none' });
+    expect(parse('db.internal/shop?sslmode=require', unsafe).tls).toBe('unverified');
+    expect(parse('db.internal/shop?sslmode=verify-full', unsafe).tls).toBe('verified');
+  });
+
+  test.each(['verify_full', 'VERIFY-FULL', 'no-verify', ''])(
+    'the unknown sslmode %j is refused, also for this machine, and is not shown',
+    (sslmode) => {
+      const error = failureOf(() => parse(`localhost/shop?sslmode=${sslmode}`));
+
+      expect(error.code).toBe('DB_INVALID_CONNECTION_STRING');
+      expect(error.message).toContain('disable, allow, prefer, require, verify-ca, verify-full');
+    },
+  );
+
+  describe('the parameter "host"', () => {
+    test('names a Unix socket, which is this machine and has no TLS', () => {
+      expect(parse('localhost/shop?host=/var/run/postgresql')).toMatchObject({
+        local: true,
+        tls: 'none',
+      });
+    });
+
+    test.each([
+      'localhost/shop?host=db.example.com',
+      'localhost/shop?host=10.0.0.5',
+      'localhost/shop?host=',
+      'localhost/shop?host=var/run',
+      '127.0.0.1/shop?host=evil.example.com&sslmode=disable',
+    ])('%s is refused: the host that is judged is the host that is dialled', (rest) => {
+      const error = failureOf(() => parse(rest));
+
+      expect(error.code).toBe('DB_INVALID_CONNECTION_STRING');
+      expect(error.message).toContain('names a Unix socket');
+      expect(everythingShownOf(error)).not.toContain('example.com');
+    });
+
+    test('with a socket the host of the URL is localhost, and TLS is not asked for', () => {
+      expect(
+        failureOf(() => parse('db.example.com/shop?host=/var/run/postgresql')).message,
+      ).toContain('the host of the URL is localhost');
+      expect(
+        failureOf(() => parse('localhost/shop?host=/var/run/postgresql&sslmode=verify-full'))
+          .message,
+      ).toContain('TLS on a Unix socket');
+    });
+
+    test('a parameter given twice is refused: the first could be judged and the second used', () => {
+      for (const rest of [
+        'localhost/shop?host=/a&host=/b',
+        'db.example.com/shop?sslmode=verify-full&sslmode=disable',
+      ]) {
+        expect(failureOf(() => parse(rest)).message).toContain('gives a parameter twice');
+      }
+    });
+  });
+
+  describe('the certificate authority', () => {
+    test('is read from sslrootcert, or from the setting, where a certificate is verified', () => {
+      expect(parse(`db.example.com/shop?sslrootcert=${encodeURIComponent(CA)}`).tls).toBe(
+        'verified',
+      );
+      expect(parse('db.example.com/shop', { withoutTls: false, caFile: CA }).tls).toBe('verified');
+    });
+
+    test('a file that cannot be read stops, naming where the path came from and not the path', () => {
+      const missing = join(folder, 'missing-s3cret-name.pem');
+      const fromString = failureOf(() =>
+        parse(`db.example.com/shop?sslrootcert=${encodeURIComponent(missing)}`),
+      );
+      const fromSetting = failureOf(() =>
+        parse('db.example.com/shop', { withoutTls: false, caFile: missing }),
+      );
+
+      expect(fromString.code).toBe('DB_INVALID_CONNECTION_STRING');
+      expect(fromString.message).toContain('named by sslrootcert, cannot be read');
+      expect(fromSetting.message).toContain('named by SKELACMS_DATABASE_CA_FILE, cannot be read');
+      expect(everythingShownOf(fromString) + everythingShownOf(fromSetting)).not.toContain(
+        'missing-s3cret-name',
+      );
+    });
+
+    test('a file that holds no certificate stops, and its content is not shown', () => {
+      const notACertificate = join(folder, 'key.pem');
+      writeFileSync(
+        notACertificate,
+        '-----BEGIN PRIVATE KEY-----\nTajna4711\n-----END PRIVATE KEY-----\n',
+      );
+      const error = failureOf(() =>
+        parse('db.example.com/shop', { withoutTls: false, caFile: notACertificate }),
+      );
+
+      expect(error.message).toContain('holds no certificate');
+      expect(everythingShownOf(error)).not.toContain('Tajna4711');
+    });
+
+    test('is not read where nothing is verified', () => {
+      const missing = join(folder, 'missing.pem');
+
+      expect(parse('localhost/shop', { withoutTls: false, caFile: missing }).tls).toBe('none');
+      expect(
+        parse('localhost/shop?sslmode=require', { withoutTls: false, caFile: missing }).tls,
+      ).toBe('unverified');
+    });
+  });
+
+  describe('a server that has no TLS', () => {
+    // What PostgreSQL without TLS does: it answers the request for TLS with "N".
+    async function serverWithoutTls(): Promise<{
+      port: number;
+      received: Buffer[];
+      close: () => void;
+    }> {
+      const received: Buffer[] = [];
+      const sockets: Socket[] = [];
+      const server = createServer((socket) => {
+        sockets.push(socket);
+        socket.on('error', () => undefined);
+        socket.on('data', (data) => {
+          received.push(data);
+          if (received.length === 1) socket.write('N');
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      if (address === null || typeof address === 'string') throw new Error('No port.');
+      return {
+        port: address.port,
+        received,
+        close: () => {
+          for (const socket of sockets) socket.destroy();
+          server.close();
+        },
+      };
+    }
+
+    test.each(['require', 'verify-ca', 'verify-full'])(
+      'sslmode=%s: the connection fails, and neither the user nor the password is sent in the clear',
+      async (sslmode) => {
+        const server = await serverWithoutTls();
+        try {
+          const address = parseConnectionString(
+            `postgres://tls_only_user:${PASSWORD}@127.0.0.1:${server.port}/shop?sslmode=${sslmode}`,
+            'DATABASE_ADMIN_URL',
+          );
+          const error = await address.connect().then(
+            () => undefined,
+            (caught: unknown) => caught,
+          );
+
+          expect(error).toBeInstanceOf(CmsError);
+          expect((error as CmsError).code).toBe('DB_CONNECTION_FAILED');
+          const sent = Buffer.concat(server.received).toString('latin1');
+          // Eight bytes: the request for TLS, and nothing after the refusal.
+          expect(Buffer.concat(server.received)).toHaveLength(8);
+          expect(sent).not.toContain('tls_only_user');
+          expect(sent).not.toContain(PASSWORD);
+        } finally {
+          server.close();
+        }
+      },
+    );
   });
 });
