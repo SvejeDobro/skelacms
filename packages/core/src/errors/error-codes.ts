@@ -158,6 +158,11 @@ export const ERROR_CODES = {
   /** The SQL of a migration changed something in the schema `cms`, which only the bootstrap and the runner write. Rolled back. */
   DB_MIGRATION_CHANGED_CMS: 'DB_MIGRATION_CHANGED_CMS',
 
+  // --- The database: queries of the data layer ---
+
+  /** A query of the data layer failed in the database or on the way to it. The details hold the SQLSTATE and the names of the constraint, the table and the column; never the driver's message or detail, which quote data. */
+  DB_QUERY_FAILED: 'DB_QUERY_FAILED',
+
   // --- Outcomes of an API call ---
   //
   // A code without a prefix is something a client of an API is expected to

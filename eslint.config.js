@@ -136,6 +136,20 @@ const UNPARAMETERIZED_SQL = [
   },
 ];
 
+/**
+ * Kysely's ways of putting a name into a query. A name comes from a
+ * definition, through the data layer; outside it nothing builds one, so a
+ * name from input cannot reach them from an API package.
+ */
+const SQL_NAMES = [
+  {
+    selector:
+      "MemberExpression[object.name='sql'][property.name=/^(ref|id|table)$/], MemberExpression[object.name='sql'][property.value=/^(ref|id|table)$/]",
+    message:
+      'sql.ref, sql.id and sql.table put a name into a query. Only the data layer (packages/core/src/data) names a table or a column, and only from a definition (ADR 0066).',
+  },
+];
+
 /** @param {{ selector: string, message: string }[][]} parts */
 const restricted = (...parts) => ({ 'no-restricted-syntax': ['error', ...parts.flat()] });
 
@@ -182,7 +196,14 @@ export default defineConfig(
   // matches a file gives its list.
   {
     files: ['**/*.ts'],
-    rules: restricted(HASH, SEARCH_PATH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL),
+    rules: restricted(
+      HASH,
+      SEARCH_PATH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+      SQL_NAMES,
+    ),
   },
   {
     // No barrel files inside a package: only the entry point re-exports.
@@ -195,15 +216,34 @@ export default defineConfig(
       DATABASE_CLIENT,
       DATABASE_URL,
       UNPARAMETERIZED_SQL,
+      SQL_NAMES,
     ),
   },
   {
     // A test may write SQL that mentions search_path, to show what is refused.
     files: TESTS,
-    rules: restricted(HASH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL),
+    rules: restricted(HASH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL, SQL_NAMES),
   },
   {
     files: SOURCE.map((pattern) => `${pattern}/*.test.ts`),
+    rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL, SQL_NAMES),
+  },
+  {
+    // The data layer: the one place that may put a name into a query
+    // (sql.ref, sql.id, sql.table). The blocks after this one are files of
+    // the data layer too, and keep that.
+    files: ['packages/core/src/data/**'],
+    rules: restricted(
+      BARREL,
+      HASH,
+      SEARCH_PATH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+    ),
+  },
+  {
+    files: ['packages/core/src/data/**/*.test.ts'],
     rules: restricted(BARREL, HASH, DATABASE_CLIENT, DATABASE_URL, UNPARAMETERIZED_SQL),
   },
   {
@@ -226,7 +266,7 @@ export default defineConfig(
   {
     // Loads DATABASE_URL from .env.local for the integration tests.
     files: ['vitest.config.ts'],
-    rules: restricted(HASH, SEARCH_PATH, DATABASE_CLIENT, UNPARAMETERIZED_SQL),
+    rules: restricted(HASH, SEARCH_PATH, DATABASE_CLIENT, UNPARAMETERIZED_SQL, SQL_NAMES),
   },
 
   {

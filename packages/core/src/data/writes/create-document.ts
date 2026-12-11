@@ -12,6 +12,7 @@ import {
   mainTableName,
   OBJECT_NAMES,
 } from '../migrations/database-names.ts';
+import { queryFailed } from '../query-failed.ts';
 import type { RequestContext } from '../request-context.ts';
 import { checkWrite, writeRefused, type WriteValue } from './check-write.ts';
 
@@ -42,10 +43,12 @@ export type WrittenDocument<Collection extends CollectionDefinition> = SystemFie
  * - every value is a parameter, and every table and column name comes from
  *   the definition, never from the input (ADR 0066);
  * - the main row and the row of the locale are one transaction (ADR 0011);
- * - an error never repeats a value that was sent.
+ * - an error never repeats a value that was sent, and no error of the driver
+ *   leaves the operation: see `queryFailed`.
  *
  * @throws CmsError `VALIDATION_FAILED` when the input is refused; nothing is written
  * @throws CmsError `UNIQUE_VIOLATION` when a unique field has a value that is taken; nothing is written
+ * @throws CmsError `DB_QUERY_FAILED` when the database fails in any other way; nothing is written
  */
 export async function createDocument<Collection extends CollectionDefinition>(
   context: RequestContext,
@@ -112,7 +115,8 @@ export async function createDocument<Collection extends CollectionDefinition>(
       return row;
     });
   } catch (error) {
-    throw uniqueViolation(collection, context.locale, error) ?? error;
+    // The driver's error never leaves: its detail quotes the row.
+    throw uniqueViolation(collection, context.locale, error) ?? queryFailed(error);
   }
 
   const fields = Object.fromEntries(

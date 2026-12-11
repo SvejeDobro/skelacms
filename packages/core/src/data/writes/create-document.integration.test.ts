@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -266,17 +267,71 @@ describe('values are parameters, and names come from the definition', () => {
       ...articles,
       name: 'articles"; drop table content.articles; --',
     } as CollectionDefinition;
-    await expect(createDocument(context(), hostile, { title: 'Naslov' })).rejects.toThrow();
+    const error = await refusal(createDocument(context(), hostile, { title: 'Naslov' }));
+    // 42P01: the table does not exist.
+    expect(error.details).toEqual({ sqlState: '42P01' });
     await create({ title: 'Naslov' });
     expect(await count('content.articles')).toBe(1);
   });
 });
 
+describe('an error of the database never carries a row', () => {
+  // A definition that accepts more than the migrated tables do, so the
+  // check lets through a value that a CHECK of the database refuses.
+  const SECRET = 'tajna-4711';
+  const wider = {
+    ...articles,
+    fields: {
+      ...articles.fields,
+      status: {
+        ...articles.fields.status,
+        options: [
+          ...articles.fields.status.options,
+          { value: SECRET, label: { en: 'x', hr: 'x' } },
+        ],
+      },
+    },
+  } as CollectionDefinition;
+
+  test('the driver does quote the row, which is why its error is not passed on', async () => {
+    const raw: unknown = await admin.handle
+      .withSchema('content')
+      .insertInto('articles')
+      .values({ status: SECRET, _version: 1 })
+      .execute()
+      .catch((error: unknown) => error);
+    expect(raw).not.toBeInstanceOf(CmsError);
+    expect(inspect(raw, { depth: 20 })).toContain(`Failing row contains`);
+    expect(inspect(raw, { depth: 20 })).toContain(SECRET);
+  });
+
+  test('a broken CHECK is DB_QUERY_FAILED with the names and without the row', async () => {
+    const error = await refusal(
+      createDocument(context(), wider, { title: 'Naslov 4711', status: SECRET }),
+    );
+
+    expect(error.code).toBe('DB_QUERY_FAILED');
+    expect(error.details).toEqual({
+      sqlState: '23514',
+      table: 'articles',
+      constraint: expect.stringMatching(/^col_7d5ycgx6_fld_5jgkfims_/) as unknown,
+    });
+    expect(error.cause).toBeUndefined();
+    const everything =
+      inspect(error, { depth: 20, showHidden: true, getters: true }) + JSON.stringify(error);
+    expect(everything).not.toContain(SECRET);
+    expect(everything).not.toContain('4711');
+    expect(everything).not.toContain('Failing row');
+    expect(await count('content.articles')).toBe(0);
+  });
+});
+
 describe('the roles of the database still decide', () => {
   test('the delivery role cannot create a document', async () => {
-    await expect(create({ title: 'Naslov' }, { database: delivery.handle })).rejects.toThrow(
-      /permission denied/,
-    );
+    const error = await refusal(create({ title: 'Naslov' }, { database: delivery.handle }));
+    expect(error.code).toBe('DB_QUERY_FAILED');
+    // 42501: permission denied.
+    expect(error.details).toEqual({ sqlState: '42501' });
     expect(await count('content.articles')).toBe(0);
   });
 

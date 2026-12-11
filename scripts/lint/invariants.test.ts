@@ -11,6 +11,10 @@ const TEST = 'packages/core/src/data/role-names.test.ts';
 const HELPER = 'packages/core/src/data/testing/test-installation.ts';
 const CONNECTION = 'packages/core/src/data/parse-connection-string.ts';
 const SCRIPT = 'scripts/check-licenses.ts';
+const MIGRATION_STATEMENTS = 'packages/core/src/data/migrations/sql-statements.ts';
+const OUTSIDE = 'packages/core/src/schema/field-rules.ts';
+const OUTSIDE_TEST = 'packages/core/src/schema/document-schema.test.ts';
+const API_PACKAGE = 'packages/api-rest/src/index.ts';
 
 let eslint: ESLint;
 
@@ -312,5 +316,33 @@ describe('unparameterized SQL', () => {
   ])('%s is refused, because the rule could not see the call', async (_name, text) => {
     const found = await problems(text, PRODUCT);
     expect(found.some((message) => message.includes('under their own names'))).toBe(true);
+  });
+});
+
+describe('names in SQL', () => {
+  const KYSELY = "import { sql } from 'kysely';\n";
+  const calls = ['sql.ref(name)', 'sql.id(name)', 'sql.table(name)', "sql['ref'](name)"];
+  const text = (call: string) => `${KYSELY}export const a = (name: string) => ${call};\n`;
+
+  test.each(calls)('%s is allowed in the data layer', async (call) => {
+    for (const filePath of [PRODUCT, TEST, HELPER, CONNECTION, MIGRATION_STATEMENTS]) {
+      expect(await problems(text(call), filePath), filePath).toEqual([]);
+    }
+  });
+
+  test.each(calls)('%s is refused outside the data layer', async (call) => {
+    for (const filePath of [OUTSIDE, OUTSIDE_TEST, API_PACKAGE, SCRIPT]) {
+      const found = await problems(text(call), filePath);
+      expect(found, filePath).toHaveLength(1);
+      expect(found[0]).toContain('put a name into a query');
+    }
+  });
+
+  test('the data layer keeps its other rules', async () => {
+    expect(
+      await problems(`${KYSELY}export const a = (v: string) => sql.raw(v);\n`, PRODUCT),
+    ).toHaveLength(1);
+    expect(await problems("export const a = 'set search_path to x';\n", PRODUCT)).toHaveLength(1);
+    expect(await problems("export * from './x.ts';\n", PRODUCT)).toHaveLength(1);
   });
 });
