@@ -18,9 +18,9 @@
     "pack:check": "node scripts/check-pack.ts",
     "asvs:check": "node scripts/check-asvs.ts",
     "node:check": "node scripts/check-node-version.ts",
-    "schema:check": "node packages/cli/src/bin.ts schema check --dir packages/core/src/testing/collections --locales hr,en",
-    "schema:lock": "node packages/cli/src/bin.ts schema lock --dir packages/core/src/testing/collections --locales hr,en",
-    "db:generate": "node packages/cli/src/bin.ts db generate --dir packages/core/src/testing/collections --locales hr,en",
+    "schema:check": "node packages/cli/src/bin.ts schema check --config packages/core/src/testing/skelacms.config.ts",
+    "schema:lock": "node packages/cli/src/bin.ts schema lock --config packages/core/src/testing/skelacms.config.ts",
+    "db:generate": "node packages/cli/src/bin.ts db generate --config packages/core/src/testing/skelacms.config.ts",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:watch": "vitest --project unit"

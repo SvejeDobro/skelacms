@@ -24,6 +24,8 @@ export type { CmsErrorOptions } from './errors/cms-error.ts';
 export { ERROR_CODES } from './errors/error-codes.ts';
 export type { ErrorCode } from './errors/error-codes.ts';
 export { defineCollection } from './schema/collection-definition.ts';
+export { CONFIG_FILE_NAME, defineConfig } from './schema/project-config.ts';
+export type { ProjectConfig } from './schema/project-config.ts';
 export { generateId } from './schema/generate-id.ts';
 export { hashDefinition } from './schema/hash-definition.ts';
 export type {
@@ -83,4 +85,5 @@ export type { DocumentVersion } from './data/writes/document-version.ts';
 export { writeShapeSchema } from './schema/document-schema.ts';
 export type { JsonSchema } from './schema/document-schema.ts';
 export { validateCollections } from './schema/validation/validate-collections.ts';
+export { CONFIG_ISSUE_OWNER, validateConfig } from './schema/validation/validate-config.ts';
 export type { ValidationOptions } from './schema/validation/validate-collections.ts';

@@ -11,8 +11,8 @@ import { UsageError } from './usage-error.ts';
 import { writeFileAtomically } from './write-file-atomically.ts';
 
 export interface DbGenerateOptions {
-  readonly directory: string;
-  readonly locales: readonly string[];
+  /** The value of `--config`, or `undefined` for the configuration in the folder the command runs in. */
+  readonly config: string | undefined;
   /** The short name of the migration, or `undefined` for the default. */
   readonly name: string | undefined;
 }
@@ -35,17 +35,22 @@ export function dbGenerate(options: DbGenerateOptions, io: CliIo): number {
       '--name is lowercase letters and digits, in words joined by "_", at most 60 characters: --name add_teaser',
     );
   }
-  const project = readProject(io.cwd, options.directory);
-  const read = readDefinitions(project.files);
-  if (read.issues.length > 0) {
-    printIssues(read.issues, io.err, read.fileOf, project.lockfileShownAs);
+  const project = readProject(io.cwd, options.config);
+  if (project.issues.length > 0) {
+    printIssues(project.issues, io.err, new Map<string, string>(), project);
+    io.err('No migration was written.');
     return 1;
   }
-  const folder = readMigrationsFolder(io.cwd, options.directory);
+  const read = readDefinitions(project.files);
+  if (read.issues.length > 0) {
+    printIssues(read.issues, io.err, read.fileOf, project);
+    return 1;
+  }
+  const folder = readMigrationsFolder(project);
 
   const plan = planMigration({
     collections: read.collections,
-    locales: options.locales,
+    locales: project.locales,
     lockfileText: project.lockfileText,
     files: folder.files,
     ...(options.name === undefined ? {} : { name: options.name }),
@@ -53,7 +58,7 @@ export function dbGenerate(options: DbGenerateOptions, io: CliIo): number {
 
   if (plan.status === 'issues') {
     if (plan.configIssues.length > 0) {
-      printIssues(plan.configIssues, io.err, read.fileOf, project.lockfileShownAs);
+      printIssues(plan.configIssues, io.err, read.fileOf, project);
     } else {
       printMigrationIssues(plan.migrationIssues, io.err);
     }

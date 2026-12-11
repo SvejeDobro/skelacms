@@ -1,12 +1,16 @@
 import { OWNER_URL_VARIABLE, runMigrations } from '@skelacms/core';
 
 import type { CliIo } from './cli-io.ts';
-import { readMigrationsFolder } from './read-project.ts';
+import { locateProject, readMigrationsFolder } from './read-project.ts';
 import { UsageError } from './usage-error.ts';
 
 export interface DbMigrateOptions {
-  /** The collections folder. The migrations are next to it, in the project root (ADR 0050). */
-  readonly directory: string;
+  /**
+   * The value of `--config`. The migrations are next to the configuration,
+   * in the root of the project (ADR 0050, 0093); the configuration itself
+   * is not read, because applying migrations needs nothing from it.
+   */
+  readonly config: string | undefined;
   /** Print the SQL that would run, with the role names filled in, and apply nothing. */
   readonly printSql: boolean;
   /** How long a migration waits for a lock, in seconds. `undefined` for the default of the runner. */
@@ -30,7 +34,7 @@ export async function dbMigrate(options: DbMigrateOptions, io: CliIo): Promise<n
       `Set ${OWNER_URL_VARIABLE} to the connection string of the user that deploys. Migrations do not run as a user of the server.`,
     );
   }
-  const folder = readMigrationsFolder(io.cwd, options.directory);
+  const folder = readMigrationsFolder(locateProject(io.cwd, options.config));
 
   const result = await runMigrations({
     connectionString,

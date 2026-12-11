@@ -30,14 +30,16 @@ skelacms db migrate     Applies the pending migrations from the folder "migratio
                         Gives up when it cannot get a lock in time; see --lock-timeout.
                         Connects with DATABASE_OWNER_URL, as "db bootstrap" does.
 
-Options for the schema commands, "db generate" and "db migrate":
-  --dir <folder>      The folder with the collections. Default: collections.
-                      The folder "migrations" is looked for next to it.
-                      TEMPORARY: goes away when the project configuration exists.
+Every command but "db bootstrap" works on a project: the folder of its
+configuration, skelacms.config.ts, with schema.lock.json and the folder
+"migrations" next to it. The configuration names the locales and imports
+the collections. It is read as text and never run.
 
-Options for the schema commands and "db generate":
-  --locales <list>    The locales of the project, separated by commas: --locales hr,en
-                      TEMPORARY: goes away when the project configuration exists.
+Options for the schema commands, "db generate" and "db migrate":
+  --config <path>     The configuration of the project. Default:
+                      skelacms.config.ts in the folder the command runs in.
+
+Options for the schema commands:
   --retire <id>       Only with "schema lock". Confirms that a deleted field or
                       collection is retired. Can be repeated. Cannot be undone:
                       a retired id is never used again.
@@ -65,7 +67,7 @@ Options for "db migrate":
 Exit codes: 0 everything is in order, 1 problems were found, 2 the command was not understood.`;
 
 /**
- * Runs the `skelacms` command line tool (plan repository, ADR 0044).
+ * Runs the `skelacms` command line tool (plan repository, ADR 0044, 0093).
  *
  * @param args the arguments after the command name
  * @returns the exit code
@@ -79,10 +81,7 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
         allowPositionals: true,
         strict: true,
         options: {
-          // TEMPORARY (ADR 0044): --dir and --locales stand in for the project
-          // configuration, which has no format yet (open question 38).
-          dir: { type: 'string', default: 'collections' },
-          locales: { type: 'string' },
+          config: { type: 'string' },
           retire: { type: 'string', multiple: true, default: [] },
           'role-prefix': { type: 'string' },
           'print-sql': { type: 'boolean', default: false },
@@ -103,12 +102,7 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
 
     const command = positionals.join(' ');
     if (command === 'db bootstrap') {
-      if (
-        values.locales !== undefined ||
-        values.retire.length > 0 ||
-        values.name !== undefined ||
-        values.dir !== 'collections'
-      ) {
+      if (values.config !== undefined || values.retire.length > 0 || values.name !== undefined) {
         throw new UsageError('"db bootstrap" takes --role-prefix and no other option.');
       }
       if (values['print-sql'] || values['lock-timeout'] !== undefined) {
@@ -118,13 +112,12 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
     }
     if (command === 'db migrate') {
       if (
-        values.locales !== undefined ||
         values.retire.length > 0 ||
         values.name !== undefined ||
         values['role-prefix'] !== undefined
       ) {
         throw new UsageError(
-          '"db migrate" takes --dir, --print-sql and --lock-timeout and no other option.',
+          '"db migrate" takes --config, --print-sql and --lock-timeout and no other option.',
         );
       }
       const timeout = values['lock-timeout'];
@@ -135,7 +128,7 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
       }
       return await dbMigrate(
         {
-          directory: values.dir,
+          config: values.config,
           printSql: values['print-sql'],
           lockTimeoutSeconds: timeout === undefined ? undefined : Number(timeout),
         },
@@ -151,16 +144,6 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
     if (values['role-prefix'] !== undefined) {
       throw new UsageError('--role-prefix works only with "db bootstrap".');
     }
-    if (values.locales === undefined) {
-      throw new UsageError('Say which locales the project has: --locales hr,en');
-    }
-    const locales = values.locales
-      .split(',')
-      .map((locale) => locale.trim())
-      .filter((locale) => locale !== '');
-    if (locales.length === 0) {
-      throw new UsageError('--locales needs at least one locale: --locales hr,en');
-    }
 
     if (command === 'db generate') {
       if (values.retire.length > 0) {
@@ -168,7 +151,7 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
           '--retire works only with "schema lock". Retire the id there first; "db generate" then writes the drop.',
         );
       }
-      return dbGenerate({ directory: values.dir, locales, name: values.name }, io);
+      return dbGenerate({ config: values.config, name: values.name }, io);
     }
     if (values.name !== undefined) {
       throw new UsageError('--name works only with "db generate".');
@@ -179,9 +162,9 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
           '--retire works only with "schema lock". The check never retires anything.',
         );
       }
-      return schemaCheck({ directory: values.dir, locales }, io);
+      return schemaCheck({ config: values.config }, io);
     }
-    return schemaLock({ directory: values.dir, locales, retire: values.retire }, io);
+    return schemaLock({ config: values.config, retire: values.retire }, io);
   } catch (error) {
     if (error instanceof CmsError) {
       // An expected failure: the code as it is, because tools and people

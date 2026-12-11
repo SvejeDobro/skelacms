@@ -8,8 +8,8 @@ import { writeFileAtomically } from './write-file-atomically.ts';
 import type { CliIo } from './cli-io.ts';
 
 export interface SchemaLockOptions {
-  readonly directory: string;
-  readonly locales: readonly string[];
+  /** The value of `--config`, or `undefined` for the configuration in the folder the command runs in. */
+  readonly config: string | undefined;
   /** Ids of deleted fields and collections whose retiring is confirmed. */
   readonly retire: readonly string[];
 }
@@ -29,12 +29,16 @@ const ID_LIKE = /\b(?:col|fld)_[a-z0-9]{8}\b/g;
  * @returns the exit code: 0 when the lockfile is written or was up to date, 1 otherwise
  */
 export function schemaLock(options: SchemaLockOptions, io: CliIo): number {
-  const project = readProject(io.cwd, options.directory);
+  const project = readProject(io.cwd, options.config);
   const noFiles = new Map<string, string>();
+  if (project.issues.length > 0) {
+    printIssues(project.issues, io.err, noFiles, project);
+    return 1;
+  }
 
   const locked = readLockedIds(project.lockfileText);
   if (locked.issues.length > 0) {
-    printIssues(locked.issues, io.err, noFiles, project.lockfileShownAs);
+    printIssues(locked.issues, io.err, noFiles, project);
     return 1;
   }
 
@@ -61,18 +65,18 @@ export function schemaLock(options: SchemaLockOptions, io: CliIo): number {
 
   const read = readDefinitions(filledFiles);
   if (read.issues.length > 0) {
-    printIssues(read.issues, io.err, read.fileOf, project.lockfileShownAs);
+    printIssues(read.issues, io.err, read.fileOf, project);
     return 1;
   }
 
   const result = updateSchemaLock({
     lockfileText: project.lockfileText,
     collections: read.collections,
-    locales: options.locales,
+    locales: project.locales,
     retire: options.retire,
   });
   if (result.lockfileText === undefined) {
-    printIssues(result.issues, io.err, read.fileOf, project.lockfileShownAs);
+    printIssues(result.issues, io.err, read.fileOf, project);
     return 1;
   }
 

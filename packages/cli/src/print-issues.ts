@@ -1,10 +1,21 @@
-import { type ConfigIssue, LOCKFILE_NAME, type MigrationIssue } from '@skelacms/core';
+import {
+  CONFIG_ISSUE_OWNER,
+  type ConfigIssue,
+  LOCKFILE_NAME,
+  type MigrationIssue,
+} from '@skelacms/core';
+
+/** The files of a project that an issue can be about without naming a collection. */
+export interface ShownFiles {
+  readonly lockfileShownAs: string;
+  readonly configShownAs: string;
+}
 
 /** Where an issue is, in the words of the person who has to fix it. */
 function locationOf(
   issue: ConfigIssue,
   fileOf: ReadonlyMap<string, string>,
-  lockfileShownAs: string,
+  project: ShownFiles,
 ): string {
   if (issue.position !== undefined) {
     const { file, line, column } = issue.position;
@@ -12,7 +23,10 @@ function locationOf(
       ? `${file}:${line}:${column}`
       : `${file}:${line}:${column} (${issue.path})`;
   }
-  if (issue.collection === `(${LOCKFILE_NAME})`) return lockfileShownAs;
+  if (issue.collection === `(${LOCKFILE_NAME})`) return project.lockfileShownAs;
+  if (issue.collection === CONFIG_ISSUE_OWNER) {
+    return issue.path === '' ? project.configShownAs : `${project.configShownAs} (${issue.path})`;
+  }
 
   const file = fileOf.get(issue.collection);
   const option = issue.path === '' ? issue.collection : `${issue.collection}: ${issue.path}`;
@@ -27,10 +41,10 @@ export function printIssues(
   issues: readonly ConfigIssue[],
   print: (text: string) => void,
   fileOf: ReadonlyMap<string, string>,
-  lockfileShownAs: string,
+  project: ShownFiles,
 ): void {
   for (const issue of issues) {
-    print(locationOf(issue, fileOf, lockfileShownAs));
+    print(locationOf(issue, fileOf, project));
     print(`  ${issue.code}: ${issue.message}`);
     print('');
   }

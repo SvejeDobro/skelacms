@@ -29,7 +29,7 @@ export const ERROR_CODES = {
   CONFIG_RESERVED_NAME: 'CONFIG_RESERVED_NAME',
   /** Two collections have the same name. */
   CONFIG_DUPLICATE_NAME: 'CONFIG_DUPLICATE_NAME',
-  /** A label or description uses a locale that is not configured. */
+  /** A label, a description or `defaultLocale` uses a locale that is not configured. */
   CONFIG_UNKNOWN_LOCALE: 'CONFIG_UNKNOWN_LOCALE',
   /** An option names a field that the collection does not have. */
   CONFIG_UNKNOWN_FIELD: 'CONFIG_UNKNOWN_FIELD',
@@ -74,6 +74,15 @@ export const ERROR_CODES = {
   /** Two options of an enum have the same value. */
   CONFIG_DUPLICATE_ENUM_VALUE: 'CONFIG_DUPLICATE_ENUM_VALUE',
 
+  // --- The project configuration (the value check) ---
+
+  /** A locale of the project does not have the shape of a locale, such as `hr` or `pt-BR`. */
+  CONFIG_INVALID_LOCALE: 'CONFIG_INVALID_LOCALE',
+  /** `locales` names the same locale twice. */
+  CONFIG_DUPLICATE_LOCALE: 'CONFIG_DUPLICATE_LOCALE',
+  /** The configuration has a key or a value that looks like a secret. Secrets come from the environment only. */
+  CONFIG_SECRET_IN_CONFIGURATION: 'CONFIG_SECRET_IN_CONFIGURATION',
+
   // --- Collection definition files (the source check) ---
 
   /** The definition file is not valid TypeScript. */
@@ -88,6 +97,15 @@ export const ERROR_CODES = {
   CONFIG_SOURCE_DUPLICATE_KEY: 'CONFIG_SOURCE_DUPLICATE_KEY',
   /** A `__proto__` key, which would change the object and create no option. */
   CONFIG_SOURCE_PROTO_KEY: 'CONFIG_SOURCE_PROTO_KEY',
+
+  // --- The project configuration file (the source check) ---
+
+  /** The file does not consist of its imports and one `export default defineConfig({...})`. */
+  CONFIG_SOURCE_NOT_A_CONFIGURATION: 'CONFIG_SOURCE_NOT_A_CONFIGURATION',
+  /** An element of `collections` is not a name that a relative import of the configuration binds. */
+  CONFIG_SOURCE_NOT_AN_IMPORTED_DEFINITION: 'CONFIG_SOURCE_NOT_AN_IMPORTED_DEFINITION',
+  /** A relative import of the configuration does not lead to a definition file of the project: the file is missing, lies outside the project, or exports another name. */
+  CONFIG_SOURCE_IMPORT_NOT_RESOLVED: 'CONFIG_SOURCE_IMPORT_NOT_RESOLVED',
 
   // --- The schema lockfile ---
 
