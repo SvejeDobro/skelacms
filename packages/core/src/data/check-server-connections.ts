@@ -1,9 +1,8 @@
-import type { Client } from 'pg';
-
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
 import { type DatabaseAddress, parseConnectionString } from './parse-connection-string.ts';
 import type { DatabaseSettings } from './database-settings.ts';
+import type { Queryable } from './queryable.ts';
 import type { InstallationRoles } from './role-names.ts';
 import { checkServerVersion } from './server-version.ts';
 
@@ -64,7 +63,11 @@ interface Facts {
   readonly inheritsOwnRole: boolean;
 }
 
-async function names(client: Client, sql: string, values: readonly unknown[]): Promise<string[]> {
+async function names(
+  client: Queryable,
+  sql: string,
+  values: readonly unknown[],
+): Promise<string[]> {
   const result = await client.query<{ name: string }>(sql, [...values]);
   return result.rows.map((row) => row.name);
 }
@@ -79,7 +82,7 @@ function listed(found: readonly string[]): string {
  * What both connections must hold to. Everything is asked of the database,
  * on the connection itself, about the user that logged in.
  */
-async function commonProblems(client: Client, ownRole: string): Promise<string[]> {
+async function commonProblems(client: Queryable, ownRole: string): Promise<string[]> {
   const result = await client.query<Facts>(
     `select session_user::text as "sessionUser", current_user::text as "currentUser",
             current_database()::text as database,
@@ -193,7 +196,7 @@ async function commonProblems(client: Client, ownRole: string): Promise<string[]
 
 /** Privileges on the objects of some schemas, also those granted on single columns. */
 async function objectsWithPrivileges(
-  client: Client,
+  client: Queryable,
   schemas: readonly string[],
   privileges: { table: string; column: string; sequence: string; withFunctions: boolean },
 ): Promise<string[]> {
@@ -217,7 +220,7 @@ async function objectsWithPrivileges(
 }
 
 /** What the delivery connection must hold to in addition: it reads `published` and that is all. */
-async function deliveryProblems(client: Client): Promise<string[]> {
+async function deliveryProblems(client: Queryable): Promise<string[]> {
   const problems: string[] = [];
 
   const open = await names(
@@ -256,7 +259,7 @@ async function deliveryProblems(client: Client): Promise<string[]> {
 }
 
 /** What the admin connection must hold to in addition: in `cms` it reads, and writes only what is listed. */
-async function adminProblems(client: Client): Promise<string[]> {
+async function adminProblems(client: Queryable): Promise<string[]> {
   const writable = await objectsWithPrivileges(client, ['cms'], {
     table: 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN',
     column: 'INSERT, UPDATE, REFERENCES',
@@ -272,13 +275,14 @@ async function adminProblems(client: Client): Promise<string[]> {
 }
 
 async function readInstallation(
-  client: Client,
+  client: Queryable,
   address: DatabaseAddress,
 ): Promise<InstallationRoles> {
   let rows: InstallationRoles[];
   try {
     const result = await client.query<InstallationRoles>(
       'select owner_role as owner, admin_role as admin, delivery_role as delivery from cms.installation',
+      [],
     );
     rows = result.rows;
   } catch (error) {
@@ -298,6 +302,61 @@ async function readInstallation(
     );
   }
   return roles;
+}
+
+/**
+ * The same check on two connections that are already open: those of the
+ * server's pools at startup (ADR 0047, 0098), or the two this file opens.
+ * Also returns the role names of the installation, which the admin
+ * connection read.
+ *
+ * @throws CmsError `DB_INSTALLATION_UNREADABLE`
+ */
+export async function connectionProblems(
+  admin: Queryable,
+  delivery: Queryable,
+  adminAddress: DatabaseAddress,
+  deliveryAddress: DatabaseAddress,
+): Promise<{ readonly roles: InstallationRoles; readonly problems: ConnectionProblem[] }> {
+  const problems: ConnectionProblem[] = [];
+  const add = (
+    connection: ConnectionProblem['connection'],
+    variable: string,
+    address: DatabaseAddress,
+    found: readonly string[],
+  ): void => {
+    for (const what of found) {
+      problems.push({
+        code: ERROR_CODES.DB_UNSAFE_CONNECTION,
+        connection,
+        message: `${variable} (${address.redacted}): ${what}.`,
+      });
+    }
+  };
+
+  const roles = await readInstallation(admin, adminAddress);
+  add('admin', ADMIN_URL_VARIABLE, adminAddress, [
+    ...(await commonProblems(admin, roles.admin)),
+    ...(await adminProblems(admin)),
+  ]);
+
+  // The same database of the same server. A name is not enough: a staging
+  // server restored from a copy of production has the same database and
+  // role names. The start time of the server together with the OID of the
+  // database tells them apart, and everyone may read both.
+  const IDENTITY = `select d.oid::text || ' ' || pg_postmaster_start_time()::text as identity
+                    from pg_database d where d.datname = current_database()`;
+  const here = (await admin.query<{ identity: string }>(IDENTITY, [])).rows[0]?.identity;
+  const there = (await delivery.query<{ identity: string }>(IDENTITY, [])).rows[0]?.identity;
+  const same = here !== undefined && here === there;
+  add('delivery', DELIVERY_URL_VARIABLE, deliveryAddress, [
+    ...(same
+      ? []
+      : [`it is connected to another database, or to another server, than ${ADMIN_URL_VARIABLE}`]),
+    ...(await commonProblems(delivery, roles.delivery)),
+    ...(await deliveryProblems(delivery)),
+  ]);
+  return { roles, problems };
 }
 
 /**
@@ -344,56 +403,16 @@ export async function checkServerConnections(
     DELIVERY_URL_VARIABLE,
     connections.settings,
   );
-  const problems: ConnectionProblem[] = [];
-  const add = (
-    connection: ConnectionProblem['connection'],
-    variable: string,
-    address: DatabaseAddress,
-    found: readonly string[],
-  ): void => {
-    for (const what of found) {
-      problems.push({
-        code: ERROR_CODES.DB_UNSAFE_CONNECTION,
-        connection,
-        message: `${variable} (${address.redacted}): ${what}.`,
-      });
-    }
-  };
-
   const admin = await adminAddress.connect();
   try {
     await checkServerVersion(admin);
-    const roles = await readInstallation(admin, adminAddress);
-    add('admin', ADMIN_URL_VARIABLE, adminAddress, [
-      ...(await commonProblems(admin, roles.admin)),
-      ...(await adminProblems(admin)),
-    ]);
-
     const delivery = await deliveryAddress.connect();
     try {
-      // The same database of the same server. A name is not enough: a staging
-      // server restored from a copy of production has the same database and
-      // role names. The start time of the server together with the OID of the
-      // database tells them apart, and everyone may read both.
-      const IDENTITY = `select d.oid::text || ' ' || pg_postmaster_start_time()::text as identity
-                        from pg_database d where d.datname = current_database()`;
-      const here = (await admin.query<{ identity: string }>(IDENTITY)).rows[0]?.identity;
-      const there = (await delivery.query<{ identity: string }>(IDENTITY)).rows[0]?.identity;
-      const same = here !== undefined && here === there;
-      add('delivery', DELIVERY_URL_VARIABLE, deliveryAddress, [
-        ...(same
-          ? []
-          : [
-              `it is connected to another database, or to another server, than ${ADMIN_URL_VARIABLE}`,
-            ]),
-        ...(await commonProblems(delivery, roles.delivery)),
-        ...(await deliveryProblems(delivery)),
-      ]);
+      return (await connectionProblems(admin, delivery, adminAddress, deliveryAddress)).problems;
     } finally {
       await delivery.end();
     }
   } finally {
     await admin.end();
   }
-  return problems;
 }

@@ -29,6 +29,14 @@ export type {
   EnvironmentProblem,
   ServerEnvironment,
 } from './startup/read-environment.ts';
+export { STARTUP_STEPS, startUp } from './startup/start-up.ts';
+export type {
+  StartedServer,
+  StartupInput,
+  StartupStep,
+  StartupWarning,
+} from './startup/start-up.ts';
+export type { StartupProblem } from './startup/startup-checks.ts';
 export { CmsError } from './errors/cms-error.ts';
 export type { CmsErrorOptions } from './errors/cms-error.ts';
 export { ERROR_CODES } from './errors/error-codes.ts';

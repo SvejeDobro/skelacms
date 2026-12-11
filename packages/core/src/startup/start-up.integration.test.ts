@@ -1,0 +1,533 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+
+import { bootstrapDatabase } from '../data/bootstrap-database.ts';
+import { runMigrations } from '../data/migrations/run-migrations.ts';
+import { articlesWith } from '../data/migrations/testing/storage-fixtures.ts';
+import { listDocuments } from '../data/reads/read-documents.ts';
+import { DEVELOPMENT_USER, publishedContext, workingContext } from '../data/request-context.ts';
+import type { InstallationRoles } from '../data/role-names.ts';
+import {
+  createTestInstallation,
+  type TestInstallation,
+} from '../data/testing/test-installation.ts';
+import { createDocument } from '../data/writes/create-document.ts';
+import { CmsError } from '../errors/cms-error.ts';
+import type { ErrorCode } from '../errors/error-codes.ts';
+import { articles } from '../testing/collections/articles/collection.ts';
+import {
+  type StartedServer,
+  type StartupInput,
+  type StartupStep,
+  type StartupWarning,
+  startUp,
+} from './start-up.ts';
+
+// The startup of the server on a real database (plan repository, ADR
+// 0098): each step in turn, what stops the server and what only warns in
+// development. The server connects as its own two users, which are no
+// superusers; the superuser appears only where a test shows what happens
+// when the server is given one.
+
+const NAME = 'skelatest_startup';
+const PROJECT = join(import.meta.dirname, '..', 'testing');
+const LOCKFILE = readFileSync(join(PROJECT, 'schema.lock.json'), 'utf8');
+const MIGRATIONS = readdirSync(join(PROJECT, 'migrations')).map((name) => ({
+  name,
+  content: readFileSync(join(PROJECT, 'migrations', name), 'utf8'),
+}));
+const CONFIG = { locales: ['hr', 'en'], defaultLocale: 'hr', collections: [articles] };
+/** Not a secret: the password of every user the test helper makes. It must never be printed all the same. */
+const PASSWORD = 'skelacms-test';
+
+let installation: TestInstallation;
+let roles: InstallationRoles;
+let adminUrl: string;
+let deliveryUrl: string;
+let warnings: StartupWarning[];
+let filesRead: number;
+let started: StartedServer | undefined;
+
+type Variables = Readonly<Record<string, string | undefined>>;
+
+const production = (more: Variables = {}): Variables => ({
+  DATABASE_ADMIN_URL: adminUrl,
+  DATABASE_DELIVERY_URL: deliveryUrl,
+  ...more,
+});
+const development = (more: Variables = {}): Variables => ({
+  SKELACMS_ENV: 'development',
+  DATABASE_OWNER_URL: installation.deployUrl,
+  ...production(more),
+});
+
+function start(variables: Variables, more: Partial<StartupInput> = {}): Promise<StartedServer> {
+  return startUp({
+    variables,
+    config: CONFIG,
+    lockfileText: LOCKFILE,
+    readMigrationFiles: () => {
+      filesRead += 1;
+      return Promise.resolve(MIGRATIONS);
+    },
+    warn: (warning) => warnings.push(warning),
+    pools: { admin: { max: 2 }, delivery: { max: 2 } },
+    ...more,
+  }).then((server) => {
+    started = server;
+    return server;
+  });
+}
+
+async function refusal(action: Promise<unknown>): Promise<CmsError> {
+  try {
+    await action;
+  } catch (error) {
+    if (error instanceof CmsError) return error;
+    throw error;
+  }
+  throw new Error('Expected a refusal, and the server started.');
+}
+
+/** A refusal of one step, with the codes of its problems. */
+async function refusedAt(action: Promise<unknown>, step: StartupStep): Promise<ErrorCode[]> {
+  const error = await refusal(action);
+  expect(error.code, error.message).toBe('SERVER_STARTUP_REFUSED');
+  expect(error.details?.['step'], error.message).toBe(step);
+  const problems = error.details?.['problems'] as { code: ErrorCode; message: string }[];
+  // Every problem of the step is in the message, not the first only.
+  for (const problem of problems) expect(error.message).toContain(problem.message);
+  expect(JSON.stringify([error.message, error.details])).not.toContain(PASSWORD);
+  return problems.map((problem) => problem.code);
+}
+
+const migrate = () =>
+  runMigrations({ connectionString: installation.deployUrl, files: MIGRATIONS });
+
+/** How many sessions the users of this test have open, apart from the test's own. */
+async function sessionsOf(...users: string[]): Promise<number> {
+  const names = users.map((url) => `'${new URL(url).username}'`).join(', ');
+  const rows = await installation.asSuperuser<{ count: number }>(
+    `select count(*)::int as count from pg_stat_activity where usename in (${names})`,
+  );
+  return rows[0]?.count ?? -1;
+}
+
+beforeAll(async () => {
+  installation = await createTestInstallation(NAME);
+  roles = (await bootstrapDatabase({ connectionString: installation.deployUrl })).roles;
+  adminUrl = await installation.createLoginUser('server', [roles.admin]);
+  deliveryUrl = await installation.createLoginUser('api', [roles.delivery]);
+});
+
+afterAll(async () => {
+  await installation.dispose();
+});
+
+// Every test starts from a database that was set up and never migrated.
+beforeEach(async () => {
+  await started?.close();
+  started = undefined;
+  warnings = [];
+  filesRead = 0;
+  const tables = await installation.asSuperuser<{ name: string }>(
+    `select schemaname || '.' || tablename as name from pg_tables
+     where schemaname in ('content', 'published') order by 1 desc`,
+  );
+  for (const table of tables) {
+    await installation.asSuperuser(`drop table if exists ${table.name} cascade`);
+  }
+  await installation.asSuperuser('truncate cms.migrations');
+});
+
+afterAll(async () => {
+  await started?.close();
+});
+
+describe('a server that may listen', () => {
+  test('in production, on a migrated database: no warning, and both databases answer as their own user', async () => {
+    const applied = await migrate();
+
+    const server = await start(production());
+
+    expect(warnings).toEqual([]);
+    expect(server.environment.name).toBe('production');
+    expect(server.migrated).toBeUndefined();
+    expect(server.storageHash).toBe(applied.storageHash);
+    expect(server.config).toEqual(CONFIG);
+    // The two databases are those of the two users: a document that the
+    // admin connection writes is in the working state, and the delivery
+    // connection reads the published state, where it is not.
+    const context = { actor: DEVELOPMENT_USER, locale: 'hr', ...CONFIG };
+    const working = workingContext({ database: server.admin.handle, ...context });
+    const published = publishedContext({ database: server.delivery.handle, ...context });
+    const written = await createDocument(working, articles, { title: 'Prvi', slug: 'prvi' });
+    expect((await listDocuments(working, articles, {})).documents.map((found) => found.id)).toEqual(
+      [written.id],
+    );
+    expect((await listDocuments(published, articles, {})).documents).toEqual([]);
+    expect(await sessionsOf(adminUrl)).toBeGreaterThan(0);
+    expect(await sessionsOf(deliveryUrl)).toBeGreaterThan(0);
+  });
+
+  test('a server that does not migrate reads neither the migration files nor DATABASE_OWNER_URL', async () => {
+    await migrate();
+
+    await start(production({ DATABASE_OWNER_URL: 'not a connection string at all' }));
+
+    expect(filesRead).toBe(0);
+  });
+
+  test('closing it ends every connection of both pools', async () => {
+    await migrate();
+    const server = await start(production());
+    expect(await sessionsOf(adminUrl, deliveryUrl)).toBeGreaterThan(0);
+
+    await server.close();
+    started = undefined;
+
+    expect(await sessionsOf(adminUrl, deliveryUrl)).toBe(0);
+  });
+});
+
+describe('what needs no database is checked first, and connects to nothing', () => {
+  // Port 9 on this machine: nothing listens there. A step that connected would say so.
+  const nowhere = {
+    DATABASE_ADMIN_URL: `postgres://server:${PASSWORD}@127.0.0.1:9/shop`,
+    DATABASE_DELIVERY_URL: `postgres://api:${PASSWORD}@127.0.0.1:9/shop`,
+  };
+
+  test('a value of SKELACMS_ENV that is not one of the three', async () => {
+    const error = await refusal(start({ ...nowhere, SKELACMS_ENV: 'prod' }));
+
+    expect(error.code).toBe('SERVER_INVALID_ENVIRONMENT');
+  });
+
+  test('a configuration that does not pass its check', async () => {
+    const codes = await refusedAt(
+      start(nowhere, { config: { ...CONFIG, defaultLocale: 'de', adminUrl: 'x' } }),
+      'environment',
+    );
+
+    expect(codes).toContain('CONFIG_UNKNOWN_LOCALE');
+    expect(codes).toContain('CONFIG_SECRET_IN_CONFIGURATION');
+  });
+
+  test.each(['DATABASE_ADMIN_URL', 'DATABASE_DELIVERY_URL'])(
+    '%s that is not set, or is empty',
+    async (variable) => {
+      for (const value of [undefined, '']) {
+        const error = await refusal(start({ ...nowhere, [variable]: value }));
+
+        expect(error.code).toBe('SERVER_INVALID_ENVIRONMENT');
+        expect(error.message).toContain(variable);
+      }
+    },
+  );
+
+  test('a connection string that cannot be read, without its password in the refusal', async () => {
+    const error = await refusal(
+      start({
+        ...nowhere,
+        DATABASE_ADMIN_URL: `postgres://server:${PASSWORD}@localhost:54x3/shop`,
+      }),
+    );
+
+    expect(error.code).toBe('DB_INVALID_CONNECTION_STRING');
+    expect(JSON.stringify([error.message, error.details])).not.toContain(PASSWORD);
+  });
+
+  test('a definition that does not pass the value check, in development too', async () => {
+    const broken = articlesWith({
+      ...articles.fields,
+      Bad_Name: { id: 'fld_aaaaaaaa', type: 'text' },
+    });
+
+    for (const environment of ['production', 'development']) {
+      const codes = await refusedAt(
+        start(
+          { ...nowhere, SKELACMS_ENV: environment, SKELACMS_MIGRATE_ON_START: 'false' },
+          { config: { ...CONFIG, collections: [broken] } },
+        ),
+        'definitions',
+      );
+      expect(codes).toContain('CONFIG_INVALID_NAME');
+    }
+    expect(warnings).toEqual([]);
+  });
+
+  test('a lockfile that is out of date, or missing, stops production', async () => {
+    const changed = articlesWith({
+      ...articles.fields,
+      teaser: { id: 'fld_aaaaaaaa', type: 'text', localized: true },
+    });
+
+    expect(
+      await refusedAt(
+        start(nowhere, { config: { ...CONFIG, collections: [changed] } }),
+        'lockfile',
+      ),
+    ).toEqual(['CONFIG_LOCKFILE_OUT_OF_DATE']);
+    expect(await refusedAt(start(nowhere, { lockfileText: undefined }), 'lockfile')).toEqual([
+      'CONFIG_LOCKFILE_OUT_OF_DATE',
+    ]);
+  });
+
+  test('a database on another host without verified TLS stops production before anything connects', async () => {
+    const error = await refusal(
+      start({
+        ...nowhere,
+        DATABASE_DELIVERY_URL: `postgres://api:${PASSWORD}@db.invalid/shop?sslmode=require`,
+      }),
+    );
+
+    expect(error.code).toBe('DB_TLS_REQUIRED');
+    expect(warnings).toEqual([]);
+  });
+
+  test('migration files that are behind the definitions: the server never writes one, in development either', async () => {
+    const changed = articlesWith({
+      ...articles.fields,
+      teaser: { id: 'fld_aaaaaaaa', type: 'text', localized: true },
+    });
+
+    const codes = await refusedAt(
+      start(
+        { ...nowhere, SKELACMS_ENV: 'development', DATABASE_OWNER_URL: installation.deployUrl },
+        { config: { ...CONFIG, collections: [changed] } },
+      ),
+      'migrate',
+    );
+
+    expect(codes).toEqual(['DB_MIGRATION_MISSING']);
+    expect(filesRead).toBe(1);
+    // The lockfile is out of date as well, which in development is a warning.
+    expect(warnings.map((warning) => [warning.step, warning.code])).toEqual([
+      ['lockfile', 'CONFIG_LOCKFILE_OUT_OF_DATE'],
+    ]);
+  });
+});
+
+describe('connecting', () => {
+  test('a database that cannot be reached stops the server, and the password is not in the refusal', async () => {
+    const error = await refusal(
+      start(production({ DATABASE_DELIVERY_URL: `postgres://api:${PASSWORD}@127.0.0.1:9/shop` }), {
+        pools: { delivery: { shorterLimits: { acquireTimeoutMs: 1000 } } },
+      }),
+    );
+
+    expect(['DB_CONNECTION_FAILED', 'DB_POOL_TIMEOUT']).toContain(error.code);
+    expect(JSON.stringify([error.message, error.details])).not.toContain(PASSWORD);
+    // The pool that did connect was closed.
+    expect(await sessionsOf(adminUrl, deliveryUrl)).toBe(0);
+  });
+});
+
+describe('TLS to the database (ADR 0104)', () => {
+  test('in development a string that asks for less than verified TLS on another host is a warning, given before anything connects', async () => {
+    const error = await refusal(
+      start(
+        development({
+          SKELACMS_MIGRATE_ON_START: 'false',
+          DATABASE_DELIVERY_URL: `postgres://api:${PASSWORD}@db.invalid/shop?sslmode=require`,
+        }),
+        { pools: { delivery: { shorterLimits: { acquireTimeoutMs: 1000 } } } },
+      ),
+    );
+
+    // db.invalid is no host: the start fails at connecting, after the warning.
+    expect(['DB_CONNECTION_FAILED', 'DB_POOL_TIMEOUT']).toContain(error.code);
+    expect(warnings.map((warning) => [warning.step, warning.code])).toEqual([
+      ['tls', 'DB_TLS_REQUIRED'],
+    ]);
+    expect(warnings[0]?.message).toContain('DATABASE_DELIVERY_URL');
+    expect(warnings[0]?.message).toContain('runs as development');
+    expect(JSON.stringify(warnings)).not.toContain(PASSWORD);
+  });
+
+  test('with the unsafe setting production starts towards such a database, and warns at every start', async () => {
+    for (let run = 0; run < 2; run += 1) {
+      warnings = [];
+      await refusal(
+        start(
+          production({
+            SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS: 'true',
+            DATABASE_DELIVERY_URL: `postgres://api:${PASSWORD}@db.invalid/shop`,
+          }),
+          { pools: { delivery: { shorterLimits: { acquireTimeoutMs: 1000 } } } },
+        ),
+      );
+
+      expect(warnings.map((warning) => warning.code)).toEqual(['DB_TLS_REQUIRED']);
+      expect(warnings[0]?.message).toContain('SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS is set');
+    }
+  });
+
+  test('a database on this machine without TLS is neither a warning nor a problem', async () => {
+    await migrate();
+
+    await start(production());
+
+    expect(warnings).toEqual([]);
+  });
+});
+
+describe('migrating at startup (ADR 0047, 0094)', () => {
+  test('development migrates: the files are applied, and the connection of the migration is gone before the server is returned', async () => {
+    const server = await start(development());
+
+    expect(filesRead).toBe(1);
+    expect(server.migrated?.migrations.map((migration) => migration.file)).toEqual([
+      '0001_create_articles.sql',
+    ]);
+    expect(server.migrated?.storageHash).toBe(server.storageHash);
+    expect(await sessionsOf(installation.deployUrl)).toBe(0);
+    expect(warnings).toEqual([]);
+  });
+
+  test('a second start finds nothing to apply', async () => {
+    await start(development());
+    await started?.close();
+
+    const server = await start(development());
+
+    expect(server.migrated?.migrations).toEqual([]);
+    expect(server.migrated?.alreadyApplied).toBe(1);
+  });
+
+  test('production does not migrate: a database that is behind stops it, and the refusal names the command', async () => {
+    const error = await refusal(start(production({ DATABASE_OWNER_URL: installation.deployUrl })));
+
+    expect(error.details?.['step']).toBe('storageHash');
+    expect(error.message).toContain('skelacms db migrate');
+    expect(filesRead).toBe(0);
+    expect(
+      await installation.asSuperuser("select 1 from pg_tables where schemaname = 'content'"),
+    ).toEqual([]);
+    expect(await refusedAt(start(production()), 'storageHash')).toEqual([
+      'DB_STORAGE_HASH_MISMATCH',
+    ]);
+  });
+
+  test('a database that is behind stops development too when it is told not to migrate', async () => {
+    const codes = await refusedAt(
+      start(development({ SKELACMS_MIGRATE_ON_START: 'false' })),
+      'storageHash',
+    );
+
+    expect(codes).toEqual(['DB_STORAGE_HASH_MISMATCH']);
+    expect(warnings).toEqual([]);
+  });
+
+  test('production migrates with the setting, and without DATABASE_OWNER_URL the setting stops it', async () => {
+    const error = await refusal(start(production({ SKELACMS_MIGRATE_ON_START: 'true' })));
+    expect(error.code).toBe('SERVER_INVALID_ENVIRONMENT');
+    expect(error.message).toContain('DATABASE_OWNER_URL');
+
+    const server = await start(
+      production({ SKELACMS_MIGRATE_ON_START: 'true', DATABASE_OWNER_URL: installation.deployUrl }),
+    );
+    expect(server.migrated?.migrations).toHaveLength(1);
+  });
+
+  test('a user of the server given as the one that deploys cannot migrate, and nothing is changed', async () => {
+    const error = await refusal(start(development({ DATABASE_OWNER_URL: adminUrl })));
+
+    expect(error.code).toBe('DB_MIGRATION_NOT_PERMITTED');
+    expect(await sessionsOf(adminUrl, deliveryUrl)).toBe(0);
+  });
+});
+
+describe("the server's own connections (ADR 0046)", () => {
+  test('a superuser as the admin connection stops production, with every problem of the step', async () => {
+    await migrate();
+
+    const codes = await refusedAt(
+      start(production({ DATABASE_ADMIN_URL: installation.superuserUrl })),
+      'connections',
+    );
+
+    expect(codes.length).toBeGreaterThan(1);
+    expect(new Set(codes)).toEqual(new Set(['DB_UNSAFE_CONNECTION']));
+    expect(await sessionsOf(deliveryUrl)).toBe(0);
+  });
+
+  test('in development the same is one warning per problem, and the server starts', async () => {
+    const server = await start(development({ DATABASE_ADMIN_URL: installation.superuserUrl }));
+
+    expect(server.migrated?.migrations).toHaveLength(1);
+    expect(warnings.length).toBeGreaterThan(1);
+    expect(new Set(warnings.map((warning) => `${warning.step} ${warning.code}`))).toEqual(
+      new Set(['connections DB_UNSAFE_CONNECTION']),
+    );
+    expect(JSON.stringify(warnings)).not.toContain(PASSWORD);
+  });
+
+  test('the two connections swapped: the delivery user cannot read the installation, which stops everywhere', async () => {
+    await migrate();
+
+    for (const environment of ['production', 'development']) {
+      const error = await refusal(
+        start({
+          SKELACMS_ENV: environment,
+          SKELACMS_MIGRATE_ON_START: 'false',
+          DATABASE_ADMIN_URL: deliveryUrl,
+          DATABASE_DELIVERY_URL: adminUrl,
+        }),
+      );
+      expect(error.code).toBe('DB_INSTALLATION_UNREADABLE');
+    }
+  });
+});
+
+describe('the database against the definitions (ADR 0050, 0052)', () => {
+  test('a column added by hand keeps the storage hash, and the comparison finds it: production stops and names it', async () => {
+    await migrate();
+    await installation.asSuperuser(
+      `set role ${roles.owner}; alter table content.articles add column added_by_hand text`,
+    );
+
+    const error = await refusal(start(production()));
+
+    expect(error.details?.['step']).toBe('catalog');
+    expect(error.message).toContain('added_by_hand');
+    expect(await refusedAt(start(production()), 'catalog')).toEqual(['DB_CATALOG_DIFFERS']);
+  });
+
+  test('a grant made by hand on a table of published is found too', async () => {
+    await migrate();
+    await installation.asSuperuser('grant select on published.articles to public');
+
+    expect(await refusedAt(start(production()), 'catalog')).toContain('DB_CATALOG_DIFFERS');
+  });
+
+  test('in development a difference is a warning with the same text, and the server starts', async () => {
+    await start(development());
+    await started?.close();
+    await installation.asSuperuser(
+      `set role ${roles.owner}; alter table content.articles add column added_by_hand text`,
+    );
+    const inProduction = await refusal(start(production()));
+
+    // The runner refuses a database that was changed by hand, so not migrating here.
+    await start(development({ SKELACMS_MIGRATE_ON_START: 'false' }));
+
+    expect(warnings.map((warning) => [warning.step, warning.code])).toEqual([
+      ['catalog', 'DB_CATALOG_DIFFERS'],
+    ]);
+    expect(inProduction.message).toContain(warnings[0]?.message);
+  });
+});
+
+describe('the collations of the locales (ADR 0077)', () => {
+  test('a locale that ICU does not know stops the server, in development too', async () => {
+    // Klingon has the shape of a locale and no collation.
+    const config = { ...CONFIG, locales: ['hr', 'en', 'tlh'] };
+
+    const codes = await refusedAt(start(development(), { config }), 'collations');
+
+    expect(codes).toEqual(['DB_COLLATION_MISSING']);
+  });
+});

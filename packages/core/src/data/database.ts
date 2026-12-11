@@ -1,6 +1,6 @@
 import { Kysely, PostgresDialect } from 'kysely';
 
-import type { DatabaseAddress, PoolLimits } from './parse-connection-string.ts';
+import type { ConnectionPool, DatabaseAddress, PoolLimits } from './parse-connection-string.ts';
 
 /**
  * The tables as the query builder sees them (plan repository, ADR 0066).
@@ -90,13 +90,64 @@ function limitsOf(own: PoolLimits, shorter: Partial<PoolLimits> = {}): PoolLimit
   return limits;
 }
 
-function open(address: DatabaseAddress, own: PoolLimits, options: DatabaseOptions): Database {
+/** A connection of a pool, as the startup holds one while it checks. */
+export type PoolConnection = Awaited<ReturnType<ConnectionPool['connect']>>;
+
+/**
+ * A database together with its pool, for the startup of the server (ADR
+ * 0098): what it checks, it checks on connections of the pool the requests
+ * will use, with the limits those carry. Not part of the package's API;
+ * request code gets a `Database`, which has no way to a bare connection.
+ */
+export interface OpenedPool<Handle extends DatabaseHandle> {
+  readonly database: Database<Handle>;
+  /** The limits every connection of the pool was opened with. */
+  readonly limits: PoolLimits;
+  /** A connection of the pool. The caller releases it. */
+  readonly connect: ConnectionPool['connect'];
+}
+
+function open(
+  address: DatabaseAddress,
+  own: PoolLimits,
+  options: DatabaseOptions,
+): OpenedPool<DatabaseHandle> {
+  const limits = limitsOf(own, options.shorterLimits);
   const pool = address.openPool({
-    limits: limitsOf(own, options.shorterLimits),
+    limits,
     ...(options.max === undefined ? {} : { max: options.max }),
   });
   const handle = new Kysely<Tables>({ dialect: new PostgresDialect({ pool }) });
-  return { handle, close: () => handle.destroy() };
+  return {
+    database: {
+      handle,
+      // The query builder ends the pool only when it ran a statement on it.
+      // A pool whose connections were used directly, as the startup does,
+      // would stay open; ending it is safe to ask for twice.
+      close: async () => {
+        await handle.destroy();
+        await pool.end();
+      },
+    },
+    limits,
+    connect: () => pool.connect(),
+  };
+}
+
+/** The admin pool with its database. For the startup only: see {@link OpenedPool}. */
+export function openAdminPool(
+  address: DatabaseAddress,
+  options: DatabaseOptions = {},
+): OpenedPool<AdminHandle> {
+  return open(address, ADMIN_LIMITS, options) as OpenedPool<AdminHandle>;
+}
+
+/** The delivery pool with its database. For the startup only: see {@link OpenedPool}. */
+export function openDeliveryPool(
+  address: DatabaseAddress,
+  options: DatabaseOptions = {},
+): OpenedPool<DeliveryHandle> {
+  return open(address, DELIVERY_LIMITS, options) as OpenedPool<DeliveryHandle>;
 }
 
 /**
@@ -109,7 +160,7 @@ export function openAdminDatabase(
   address: DatabaseAddress,
   options: DatabaseOptions = {},
 ): Database<AdminHandle> {
-  return open(address, ADMIN_LIMITS, options) as Database<AdminHandle>;
+  return openAdminPool(address, options).database;
 }
 
 /** Opens the delivery connection of the data layer, on a pool. Every read of `published` runs on it. */
@@ -117,5 +168,5 @@ export function openDeliveryDatabase(
   address: DatabaseAddress,
   options: DatabaseOptions = {},
 ): Database<DeliveryHandle> {
-  return open(address, DELIVERY_LIMITS, options) as Database<DeliveryHandle>;
+  return openDeliveryPool(address, options).database;
 }
