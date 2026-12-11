@@ -263,6 +263,15 @@ function checkSlug(
         `Set "localized: true" on "${field.from}", or remove it from the slug.`,
     );
   }
+  // Nothing public is derived from a private field (ADR 0074).
+  if (source.private === true && field.private !== true) {
+    report(
+      `${path}.from`,
+      ERROR_CODES.CONFIG_PRIVATE_SLUG_SOURCE,
+      `"${field.from}" is private, and a slug generated from it would publish what it holds. ` +
+        `Generate the slug from a field that is not private, or set "private: true" on the slug.`,
+    );
+  }
 }
 
 function checkEnum(

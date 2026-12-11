@@ -142,6 +142,10 @@ export function validateCollections(
       }
     };
 
+    // Nothing public is derived from a private field (ADR 0074). A
+    // collection reaches "published" when it has drafts; `delivery: true`
+    // joins this when that option exists (ADR 0033).
+    const reachesPublished = collection.drafts;
     if (collection.titleField !== undefined) {
       checkFieldReference(collection.titleField, 'titleField');
       const titleField = fields.get(collection.titleField);
@@ -153,9 +157,25 @@ export function validateCollections(
             `so it must always have a value. Set "required: 'always'" on it.`,
         );
       }
+      if (reachesPublished && titleField?.private === true) {
+        report(
+          'titleField',
+          ERROR_CODES.CONFIG_PRIVATE_TITLE_FIELD,
+          `"${collection.titleField}" is private, and the title of a document is shown wherever the document is. ` +
+            'Name a field that is not private.',
+        );
+      }
     }
     collection.defaultSort?.forEach((rule, index) => {
       checkFieldReference(rule.field, `defaultSort[${index}].field`);
+      if (reachesPublished && fields.get(rule.field)?.private === true) {
+        report(
+          `defaultSort[${index}].field`,
+          ERROR_CODES.CONFIG_PRIVATE_DEFAULT_SORT,
+          `"${rule.field}" is private, and the order of a published list would reveal its values. ` +
+            'Sort by a field that is not private.',
+        );
+      }
     });
     collection.search?.fields.forEach((entry, index) => {
       checkFieldReference(entry.field, `search.fields[${index}].field`);

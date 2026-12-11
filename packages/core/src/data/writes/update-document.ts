@@ -1,3 +1,4 @@
+import { UUID_AS_SENT } from '../uuid.ts';
 import { type ExpressionBuilder, sql } from 'kysely';
 
 import { CmsError } from '../../errors/cms-error.ts';
@@ -27,7 +28,6 @@ export interface DocumentVersion {
 
 /** The largest value of the column `_version`, an `integer`. */
 const MAX_VERSION = 2_147_483_647;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Updates a document in the working state, in the locale of the context
@@ -83,7 +83,7 @@ export async function updateDocument<Collection extends CollectionDefinition>(
 
   // An id that could not be one names no document. It never reaches a
   // query, where the database would refuse it as a broken uuid.
-  if (typeof id !== 'string' || !UUID.test(id)) throw notFound(collection);
+  if (typeof id !== 'string' || !UUID_AS_SENT.test(id)) throw notFound(collection);
 
   // Names come from the definition, which passed the config validator.
   const fields = Object.entries(collection.fields);

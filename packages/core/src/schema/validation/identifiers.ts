@@ -60,8 +60,15 @@ const UNSAFE_IN_JAVASCRIPT: readonly string[] = [
   'valueOf',
 ];
 
+/** The words of a filter that are not field names (plan repository, ADR 0075). */
+export const FILTER_WORDS: readonly string[] = ['and', 'not', 'or'];
+
 /** Field names the system keeps for itself. */
-export const RESERVED_FIELD_NAMES: readonly string[] = ['id', ...UNSAFE_IN_JAVASCRIPT];
+export const RESERVED_FIELD_NAMES: readonly string[] = [
+  'id',
+  ...FILTER_WORDS,
+  ...UNSAFE_IN_JAVASCRIPT,
+];
 
 /**
  * Collection names the system keeps for itself. Collections become GraphQL

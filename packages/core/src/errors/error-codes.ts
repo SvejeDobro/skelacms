@@ -61,6 +61,12 @@ export const ERROR_CODES = {
   CONFIG_SLUG_SOURCE_NOT_TEXT: 'CONFIG_SLUG_SOURCE_NOT_TEXT',
   /** A localized slug is generated from a field that is not localized. */
   CONFIG_SLUG_SOURCE_NOT_LOCALIZED: 'CONFIG_SLUG_SOURCE_NOT_LOCALIZED',
+  /** A slug that is not private is generated from a private field, and would publish what that field holds. */
+  CONFIG_PRIVATE_SLUG_SOURCE: 'CONFIG_PRIVATE_SLUG_SOURCE',
+  /** `defaultSort` names a private field: the order of a published list would reveal its values. */
+  CONFIG_PRIVATE_DEFAULT_SORT: 'CONFIG_PRIVATE_DEFAULT_SORT',
+  /** `titleField` names a private field, and the title of a document is shown wherever the document is. */
+  CONFIG_PRIVATE_TITLE_FIELD: 'CONFIG_PRIVATE_TITLE_FIELD',
   /** An enum has no options. */
   CONFIG_ENUM_WITHOUT_OPTIONS: 'CONFIG_ENUM_WITHOUT_OPTIONS',
   /** Two options of an enum have the same value. */
