@@ -470,6 +470,76 @@ describe('text fields', () => {
   });
 });
 
+describe('nothing public is derived from a private field', () => {
+  const secret: FieldDefinition = {
+    id: 'fld_aaaaaaab',
+    type: 'text',
+    required: 'always',
+    private: true,
+  };
+
+  test('a slug that is not private cannot be generated from a private field', () => {
+    expect(
+      found(
+        withFields({
+          secret,
+          slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'secret' },
+        }),
+      ),
+    ).toEqual(['fields.slug.from: CONFIG_PRIVATE_SLUG_SOURCE']);
+  });
+
+  test('a private slug may have a private source', () => {
+    expect(
+      found(
+        withFields({
+          secret,
+          slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'secret', private: true },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test('the default sort cannot name a private field', () => {
+    expect(
+      found(
+        collection({
+          fields: { secret, title: { id: 'fld_aaaaaaac', type: 'text' } },
+          defaultSort: [
+            { field: 'title', direction: 'asc' },
+            { field: 'secret', direction: 'desc' },
+          ],
+        }),
+      ),
+    ).toEqual(['defaultSort[1].field: CONFIG_PRIVATE_DEFAULT_SORT']);
+  });
+
+  test('the title field cannot be private', () => {
+    expect(found(collection({ fields: { secret }, titleField: 'secret' }))).toEqual([
+      'titleField: CONFIG_PRIVATE_TITLE_FIELD',
+    ]);
+  });
+
+  test('a collection that never reaches "published" may sort by a private field and use one as its title', () => {
+    expect(
+      found(
+        collection({
+          drafts: false,
+          fields: { secret },
+          titleField: 'secret',
+          defaultSort: [{ field: 'secret', direction: 'asc' }],
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each(['and', 'or', 'not'])('"%s" is a word of a filter and not a field name', (name) => {
+    expect(found(withFields({ [name]: { id: 'fld_aaaaaaab', type: 'text' } }))).toEqual([
+      `fields.${name}: CONFIG_RESERVED_NAME`,
+    ]);
+  });
+});
+
 describe('slug fields', () => {
   const slugWith = (maxLength: number) =>
     withFields({

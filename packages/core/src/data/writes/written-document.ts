@@ -1,3 +1,4 @@
+import { UUID_AS_STORED } from '../uuid.ts';
 import { type ExpressionBuilder, sql } from 'kysely';
 
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
@@ -64,7 +65,6 @@ function time(expression: ExpressionBuilder<Tables, string>, column: string) {
   );
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /**
@@ -78,7 +78,7 @@ export function systemFields(row: Readonly<Record<string, unknown>>): SystemFiel
   const updatedAt = row['_updated_at'];
   if (
     typeof id !== 'string' ||
-    !UUID.test(id) ||
+    !UUID_AS_STORED.test(id) ||
     typeof version !== 'number' ||
     !Number.isInteger(version) ||
     typeof createdAt !== 'string' ||

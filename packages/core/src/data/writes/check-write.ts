@@ -10,6 +10,7 @@ import {
   SLUG_PATTERN,
 } from '../../schema/field-rules.ts';
 import { isIsoDate } from '../../schema/validation/identifiers.ts';
+import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
 
 /**
  * What a write accepts (plan repository, ADR 0058, 0059, 0061).
@@ -37,12 +38,6 @@ import { isIsoDate } from '../../schema/validation/identifiers.ts';
 export { MAX_TEXT_BYTES };
 
 const SLUG_FORMAT = new RegExp(SLUG_PATTERN);
-
-/** Keys that change an object instead of naming a field. */
-const FORBIDDEN_KEYS: readonly string[] = ['__proto__', 'constructor', 'prototype'];
-
-/** How much of a key that a client wrote is repeated in a problem. */
-const MAX_KEY_LENGTH_IN_A_PROBLEM = 64;
 
 export type WriteRule =
   /** The input is not a plain object. */
@@ -329,22 +324,4 @@ function checkValue(name: string, rules: FieldRules, value: string): Found | und
 /** Counted in code points, as the config validator and PostgreSQL count. */
 function lengthOf(value: string): number {
   return Array.from(value).length;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-/**
- * A key as a problem may show it. The client wrote it, so it is cut short
- * and its control characters are removed before it reaches a message, a log
- * or an admin screen.
- */
-function shownKey(key: string): string {
-  const cut = Array.from(key.slice(0, MAX_KEY_LENGTH_IN_A_PROBLEM * 2))
-    .slice(0, MAX_KEY_LENGTH_IN_A_PROBLEM)
-    .join('');
-  return cut.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '');
 }
