@@ -5,7 +5,7 @@ import { sql } from 'kysely';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import { runBeforeWrite } from '../hooks/before-write.ts';
 import { localeTableName, mainTableName } from '../migrations/database-names.ts';
-import type { RequestContext } from '../request-context.ts';
+import type { WorkingContext } from '../request-context.ts';
 import { checkWrite, writeRefused, type WriteValue } from './check-write.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
 import {
@@ -34,7 +34,7 @@ import {
  * @throws CmsError `DB_QUERY_FAILED` when the database fails in any other way; nothing is written
  */
 export async function createDocument<Collection extends CollectionDefinition>(
-  context: RequestContext,
+  context: WorkingContext,
   collection: Collection,
   input: unknown,
 ): Promise<WrittenDocument<Collection>> {

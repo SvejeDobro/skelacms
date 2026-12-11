@@ -60,12 +60,20 @@ const TEST_PASSWORD = 'skelacms-test';
  *   further underscore. It must be unique among the integration test files,
  *   because roles are shared by the cluster. Every role and database of the
  *   test is named `<name>_...`, so the names of two tests never overlap.
+ * @param options how the database of the test is created
  * @param otherDatabases names of further databases the test will create, so
  *   that what an interrupted run left behind is cleaned up first
  */
 export async function createTestInstallation(
   name: string,
   otherDatabases: readonly string[] = [],
+  options: {
+    /**
+     * `'C'` creates the database with `LC_COLLATE` and `LC_CTYPE` `C`, in
+     * which PostgreSQL itself knows no letter outside ASCII.
+     */
+    readonly locale?: 'C';
+  } = {},
 ): Promise<TestInstallation> {
   const superuserUrl = process.env['DATABASE_URL'];
   if (superuserUrl === undefined || superuserUrl === '') {
@@ -126,7 +134,10 @@ export async function createTestInstallation(
     `create role ${escapeIdentifier(deployUser)} login createrole password ${escapeLiteral(TEST_PASSWORD)}`,
   );
   await onCluster(
-    `create database ${escapeIdentifier(name)} owner ${escapeIdentifier(deployUser)}`,
+    `create database ${escapeIdentifier(name)} owner ${escapeIdentifier(deployUser)}` +
+      (options.locale === 'C'
+        ? " template template0 locale_provider libc lc_collate 'C' lc_ctype 'C'"
+        : ''),
   );
 
   const superuserUrlIn = (database: string): string => {

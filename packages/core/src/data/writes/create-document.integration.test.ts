@@ -8,10 +8,16 @@ import { CmsError } from '../../errors/cms-error.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import { articles } from '../../testing/collections/articles/collection.ts';
 import { bootstrapDatabase } from '../bootstrap-database.ts';
-import { type Database, openDatabase } from '../database.ts';
+import {
+  type AdminHandle,
+  type Database,
+  type DeliveryHandle,
+  openAdminDatabase,
+  openDeliveryDatabase,
+} from '../database.ts';
 import { runMigrations } from '../migrations/run-migrations.ts';
 import { parseConnectionString } from '../parse-connection-string.ts';
-import { type Actor, DEVELOPMENT_USER, type RequestContext } from '../request-context.ts';
+import { type Actor, DEVELOPMENT_USER, type WorkingContext } from '../request-context.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { createDocument } from './create-document.ts';
 
@@ -24,11 +30,12 @@ const NAME = 'skelatest_create';
 const MIGRATIONS = join(import.meta.dirname, '../../testing/migrations');
 
 let installation: TestInstallation;
-let admin: Database;
-let delivery: Database;
+let admin: Database<AdminHandle>;
+let delivery: Database<DeliveryHandle>;
 
-function context(overrides: Partial<RequestContext> = {}): RequestContext {
+function context(overrides: Partial<WorkingContext> = {}): WorkingContext {
   return {
+    perspective: 'working',
     database: admin.handle,
     actor: { kind: 'system' },
     locale: 'hr',
@@ -38,7 +45,7 @@ function context(overrides: Partial<RequestContext> = {}): RequestContext {
   };
 }
 
-const create = (input: unknown, overrides: Partial<RequestContext> = {}) =>
+const create = (input: unknown, overrides: Partial<WorkingContext> = {}) =>
   createDocument(context(overrides), articles, input);
 
 async function refusal(action: Promise<unknown>): Promise<CmsError> {
@@ -70,8 +77,8 @@ beforeAll(async () => {
   });
   const adminUrl = await installation.createLoginUser('server', [roles.admin]);
   const deliveryUrl = await installation.createLoginUser('api', [roles.delivery]);
-  admin = openDatabase(parseConnectionString(adminUrl, 'the test'));
-  delivery = openDatabase(parseConnectionString(deliveryUrl, 'the test'));
+  admin = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
+  delivery = openDeliveryDatabase(parseConnectionString(deliveryUrl, 'the test'));
 });
 
 afterAll(async () => {
@@ -329,7 +336,16 @@ describe('an error of the database never carries a row', () => {
 
 describe('the roles of the database still decide', () => {
   test('the delivery role cannot create a document', async () => {
-    const error = await refusal(create({ title: 'Naslov' }, { database: delivery.handle }));
+    const error = await refusal(
+      create(
+        { title: 'Naslov' },
+        {
+          // The type refuses the delivery connection for a write. The cast shows
+          // that the database refuses it as well.
+          database: delivery.handle as unknown as AdminHandle,
+        },
+      ),
+    );
     expect(error.code).toBe('DB_QUERY_FAILED');
     // 42501: permission denied.
     expect(error.details).toEqual({ sqlState: '42501' });
