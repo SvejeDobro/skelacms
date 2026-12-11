@@ -1,0 +1,580 @@
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { CmsError } from '../../errors/cms-error.ts';
+import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import { bootstrapDatabase } from '../bootstrap-database.ts';
+import {
+  type AdminHandle,
+  type Database,
+  type DeliveryHandle,
+  openAdminDatabase,
+  openDeliveryDatabase,
+} from '../database.ts';
+import { runMigrations } from '../migrations/run-migrations.ts';
+import { buildStorageModel, EMPTY_STORAGE_MODEL } from '../migrations/storage-model.ts';
+import { migrationBetween } from '../migrations/testing/migration-chain.ts';
+import { parseConnectionString } from '../parse-connection-string.ts';
+import { readDocument } from '../reads/read-documents.ts';
+import {
+  type PublishedContext,
+  publishedContext,
+  type WorkingContext,
+  workingContext,
+} from '../request-context.ts';
+import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
+import { createDocument } from '../writes/create-document.ts';
+import { updateDocument } from '../writes/update-document.ts';
+import { publishDocument } from './publish-document.ts';
+import { pages } from './testing/publishing-fixtures.ts';
+import { unpublishDocument } from './unpublish-document.ts';
+
+// Publishing on a real database (plan repository, ADR 0083 to 0086). The
+// operations run as a user of the admin role, and what they made public is
+// read as a user of the delivery role, which is what the server does. The
+// superuser only looks at tables.
+
+const NAME = 'skelatest_publish';
+
+let installation: TestInstallation;
+let admin: Database<AdminHandle>;
+let second: Database<AdminHandle>;
+let delivery: Database<DeliveryHandle>;
+
+const base = { actor: { kind: 'system' }, locales: ['hr', 'en'], defaultLocale: 'hr' } as const;
+const working = (locale = 'hr', database = admin): WorkingContext =>
+  workingContext({ ...base, locale, database: database.handle });
+const published = (locale = 'hr'): PublishedContext =>
+  publishedContext({ ...base, locale, database: delivery.handle });
+
+async function refusal(action: Promise<unknown>): Promise<CmsError> {
+  try {
+    await action;
+  } catch (error) {
+    if (error instanceof CmsError) return error;
+    throw error;
+  }
+  throw new Error('Expected a refusal.');
+}
+
+let counter = 0;
+/** A page that may be published as it is, in Croatian. Every call makes another slug. */
+async function page(values: Record<string, unknown> = {}) {
+  counter += 1;
+  return createDocument(working(), pages, {
+    title: `Stranica ${counter}`,
+    category: 'news',
+    internalNote: 'INTERNAL-MARGIN',
+    secretTeaser: 'SECRET-TEASER',
+    ...values,
+  });
+}
+
+interface MainRow {
+  version: number;
+  published_version: number | null;
+  published_at: string | null;
+  updated_at: string;
+}
+const TIME = `'YYYY-MM-DD"T"HH24:MI:SS.US'`;
+async function rowOf(schema: 'content' | 'published', id: string): Promise<MainRow | undefined> {
+  const [row] = await installation.asSuperuser<MainRow>(
+    `select _version as version, _published_version as published_version,
+            pg_catalog.to_char(_published_at at time zone 'UTC', ${TIME}) as published_at,
+            pg_catalog.to_char(_updated_at at time zone 'UTC', ${TIME}) as updated_at
+     from ${schema}.pages where id = '${id}'`,
+  );
+  return row;
+}
+async function publishedLocales(id: string): Promise<Record<string, string | null>> {
+  const rows = await installation.asSuperuser<{ locale: string; title: string | null }>(
+    `select _locale as locale, title from published.pages__locales where _document_id = '${id}' order by 1`,
+  );
+  return Object.fromEntries(rows.map((row) => [row.locale, row.title]));
+}
+/** Everything "published" holds, as one text. */
+async function everythingPublished(): Promise<string> {
+  const rows = await installation.asSuperuser(
+    `select pg_catalog.row_to_json(m)::text as row from published.pages m
+     union all select pg_catalog.row_to_json(l)::text from published.pages__locales l`,
+  );
+  return JSON.stringify(rows);
+}
+
+beforeAll(async () => {
+  installation = await createTestInstallation(NAME);
+  const { roles } = await bootstrapDatabase({ connectionString: installation.deployUrl });
+  const { model } = buildStorageModel([pages]);
+  if (model === undefined) throw new Error('no model');
+  await runMigrations({
+    connectionString: installation.deployUrl,
+    files: migrationBetween(1, 'create_pages', EMPTY_STORAGE_MODEL, model),
+  });
+  const adminUrl = await installation.createLoginUser('server', [roles.admin]);
+  const deliveryUrl = await installation.createLoginUser('api', [roles.delivery]);
+  admin = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
+  second = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
+  delivery = openDeliveryDatabase(parseConnectionString(deliveryUrl, 'the test'));
+});
+
+afterAll(async () => {
+  await admin.close();
+  await second.close();
+  await delivery.close();
+  await installation.dispose();
+});
+
+describe('a publish', () => {
+  test('a draft is not public; published, the delivery role reads it; unpublished, it is gone again', async () => {
+    const draft = await page({ publishedOn: '2026-03-01' });
+    await updateDocument(working('en'), pages, { id: draft.id, version: 1 }, { title: 'A page' });
+    expect((await refusal(readDocument(published(), pages, draft.id))).code).toBe('NOT_FOUND');
+
+    const returned = await publishDocument(working(), pages, { id: draft.id, version: 2 });
+    expect(returned).toMatchObject({ id: draft.id, _version: 2, title: draft.title });
+
+    expect(await readDocument(published(), pages, draft.id)).toMatchObject({
+      id: draft.id,
+      title: draft.title,
+      slug: draft.slug,
+      category: 'news',
+      publishedOn: '2026-03-01',
+    });
+    expect(await readDocument(published('en'), pages, draft.id)).toMatchObject({
+      title: 'A page',
+      slug: 'a-page',
+    });
+
+    await unpublishDocument(working(), pages, draft.id);
+    expect((await refusal(readDocument(published(), pages, draft.id))).code).toBe('NOT_FOUND');
+    expect((await refusal(readDocument(published('en'), pages, draft.id))).code).toBe('NOT_FOUND');
+  });
+
+  test('is not a save: the version and the time of the last save stay, and both rows record the same publish', async () => {
+    const draft = await page();
+    const before = await rowOf('content', draft.id);
+    expect(before).toMatchObject({ version: 1, published_version: null, published_at: null });
+
+    await publishDocument(working(), pages, { id: draft.id, version: 1 });
+    const after = await rowOf('content', draft.id);
+    const twin = await rowOf('published', draft.id);
+    expect(after?.version).toBe(1);
+    expect(after?.updated_at).toBe(before?.updated_at);
+    expect(after?.published_version).toBe(1);
+    expect(after?.published_at).not.toBeNull();
+    // The value is stored twice (ADR 0084): the two agree.
+    expect(twin).toMatchObject({
+      version: 1,
+      published_version: 1,
+      published_at: after?.published_at,
+      updated_at: before?.updated_at,
+    });
+  });
+
+  test('no private value is anywhere in published, and published has no column for one', async () => {
+    const draft = await page();
+    await updateDocument(
+      working('en'),
+      pages,
+      { id: draft.id, version: 1 },
+      { title: 'With a secret', secretTeaser: 'SECRET-TEASER-EN' },
+    );
+    await publishDocument(working(), pages, { id: draft.id, version: 2 });
+
+    const everything = await everythingPublished();
+    expect(everything).toContain('With a secret');
+    expect(everything).not.toContain('INTERNAL-MARGIN');
+    expect(everything).not.toContain('SECRET-TEASER');
+    const columns = await installation.asSuperuser<{ name: string }>(
+      `select column_name as name from information_schema.columns where table_schema = 'published'`,
+    );
+    const names = columns.map((column) => column.name);
+    expect(names).toContain('title');
+    expect(names).not.toContain('internal_note');
+    expect(names).not.toContain('secret_teaser');
+    // The working state still has them.
+    expect(await readDocument(working('en'), pages, draft.id)).toMatchObject({
+      internalNote: 'INTERNAL-MARGIN',
+      secretTeaser: 'SECRET-TEASER-EN',
+    });
+  });
+
+  test('publishing the same version again succeeds and refreshes the time, on both rows', async () => {
+    const draft = await page();
+    await publishDocument(working(), pages, { id: draft.id, version: 1 });
+    const first = await rowOf('content', draft.id);
+    await publishDocument(working(), pages, { id: draft.id, version: 1 });
+    const again = await rowOf('content', draft.id);
+    expect(again?.published_version).toBe(1);
+    expect((again?.published_at ?? '') > (first?.published_at ?? '')).toBe(true);
+    expect((await rowOf('published', draft.id))?.published_at).toBe(again?.published_at);
+    expect(await publishedLocales(draft.id)).toEqual({ hr: draft.title });
+  });
+
+  test('a save that began before the publish still passes with the same version; the document is then changed', async () => {
+    const draft = await page();
+    await publishDocument(working(), pages, { id: draft.id, version: 1 });
+    // The editor read version 1 before the publish, and saves now.
+    const saved = await updateDocument(
+      working(),
+      pages,
+      { id: draft.id, version: 1 },
+      { title: 'Novi naslov' },
+    );
+    expect(saved._version).toBe(2);
+    expect(await rowOf('content', draft.id)).toMatchObject({ version: 2, published_version: 1 });
+    // The public still sees what was published.
+    expect((await readDocument(published(), pages, draft.id)).title).toBe(draft.title);
+  });
+});
+
+describe('the version of a publish', () => {
+  test('another version than the document has is a conflict that names the current one; nothing is published', async () => {
+    const draft = await page();
+    await updateDocument(working(), pages, { id: draft.id, version: 1 }, { summary: 'Sažetak' });
+    const error = await refusal(publishDocument(working(), pages, { id: draft.id, version: 1 }));
+    expect(error.code).toBe('VERSION_CONFLICT');
+    expect(error.details).toEqual({ collection: 'pages', currentVersion: 2 });
+    expect(await rowOf('published', draft.id)).toBeUndefined();
+    expect((await rowOf('content', draft.id))?.published_version).toBeNull();
+  });
+
+  test.each([undefined, null, 0, -1, 1.5, '1', 2_147_483_648])(
+    'a version of %j is refused before any statement',
+    async (version) => {
+      const draft = await page();
+      const error = await refusal(
+        publishDocument(working(), pages, { id: draft.id, version: version as number }),
+      );
+      expect(error.code).toBe('VALIDATION_FAILED');
+      expect(error.details).toMatchObject({ problems: [{ field: '_version', rule: 'version' }] });
+      expect(await rowOf('published', draft.id)).toBeUndefined();
+    },
+  );
+
+  test('an id that names nothing, or could not be an id, is not found', async () => {
+    for (const id of [
+      '019b0000-0000-7000-8000-00000000dead',
+      'x',
+      `'; drop table content.pages; --`,
+      7,
+    ]) {
+      const error = await refusal(
+        publishDocument(working(), pages, { id: id as string, version: 1 }),
+      );
+      expect(error.code).toBe('NOT_FOUND');
+      expect((await refusal(unpublishDocument(working(), pages, id))).code).toBe('NOT_FOUND');
+    }
+  });
+});
+
+describe('what blocks a publish', () => {
+  test('every locale and every field is named, and nothing is written', async () => {
+    const draft = await createDocument(working(), pages, { title: 'Bez kategorije' });
+    await updateDocument(working(), pages, { id: draft.id, version: 1 }, { slug: null });
+    // A translation that was started: a summary, and no title.
+    await updateDocument(
+      working('en'),
+      pages,
+      { id: draft.id, version: 2 },
+      { summary: 'Started' },
+    );
+
+    const error = await refusal(publishDocument(working(), pages, { id: draft.id, version: 3 }));
+    expect(error.code).toBe('VALIDATION_FAILED');
+    const { problems } = error.details as {
+      problems: { field: string; locale?: string; rule: string }[];
+    };
+    expect(problems.map((problem) => [problem.field, problem.locale, problem.rule])).toEqual([
+      ['category', undefined, 'required'],
+      ['slug', 'hr', 'required'],
+      ['title', 'en', 'required'],
+      ['slug', 'en', 'required'],
+    ]);
+    expect(JSON.stringify(error)).not.toContain('Started');
+    expect(await rowOf('published', draft.id)).toBeUndefined();
+    expect((await rowOf('content', draft.id))?.published_version).toBeNull();
+  });
+
+  test('a value the definition of today refuses is a validation failure, not an error of the database', async () => {
+    const draft = await page({ title: 'Naslov od dvadeset znakova' });
+    const stricter = {
+      ...pages,
+      fields: { ...pages.fields, title: { ...pages.fields.title, maxLength: 5 } },
+    } as const satisfies CollectionDefinition;
+    const error = await refusal(publishDocument(working(), stricter, { id: draft.id, version: 1 }));
+    expect(error.code).toBe('VALIDATION_FAILED');
+    expect(error.details).toMatchObject({
+      problems: [{ field: 'title', locale: 'hr', rule: 'maxLength' }],
+    });
+    expect(JSON.stringify(error)).not.toContain('dvadeset');
+  });
+
+  test('a refused publish leaves what was published before as it was', async () => {
+    const draft = await page();
+    await publishDocument(working(), pages, { id: draft.id, version: 1 });
+    await updateDocument(working(), pages, { id: draft.id, version: 1 }, { category: null });
+    const error = await refusal(publishDocument(working(), pages, { id: draft.id, version: 2 }));
+    expect(error.code).toBe('VALIDATION_FAILED');
+    expect(await rowOf('published', draft.id)).toMatchObject({ published_version: 1 });
+    expect(await readDocument(published(), pages, draft.id)).toMatchObject({ category: 'news' });
+  });
+});
+
+describe('the locales of a publish', () => {
+  test('a locale that holds no value any more is removed from published', async () => {
+    const draft = await page();
+    await updateDocument(
+      working('en'),
+      pages,
+      { id: draft.id, version: 1 },
+      { title: 'Translated', summary: 'Yes' },
+    );
+    await publishDocument(working(), pages, { id: draft.id, version: 2 });
+    expect(await publishedLocales(draft.id)).toEqual({ en: 'Translated', hr: draft.title });
+
+    // The translation is withdrawn: every field of it is emptied.
+    await updateDocument(
+      working('en'),
+      pages,
+      { id: draft.id, version: 2 },
+      { title: null, slug: null, summary: '' },
+    );
+    await publishDocument(working(), pages, { id: draft.id, version: 3 });
+    expect(await publishedLocales(draft.id)).toEqual({ hr: draft.title });
+    // With fallback the delivery role now reads the default locale there.
+    expect(await readDocument(published('en'), pages, draft.id)).toMatchObject({ title: null });
+    expect(await readDocument(published('en'), pages, draft.id, { fallback: true })).toMatchObject({
+      title: draft.title,
+    });
+  });
+
+  test('a locale with a private value only is not published, and blocks nothing', async () => {
+    const draft = await page();
+    await updateDocument(
+      working('en'),
+      pages,
+      { id: draft.id, version: 1 },
+      { secretTeaser: 'SECRET-TEASER-EN' },
+    );
+    await publishDocument(working(), pages, { id: draft.id, version: 2 });
+    expect(await publishedLocales(draft.id)).toEqual({ hr: draft.title });
+  });
+});
+
+describe('uniqueness on publish', () => {
+  test('a slug that another published document has is refused, with the field and the locale; nothing is written', async () => {
+    const first = await page({ title: 'Jedinstven naslov' });
+    await publishDocument(working(), pages, { id: first.id, version: 1 });
+    // The working slug of the first moves on; its published slug stays.
+    await updateDocument(working(), pages, { id: first.id, version: 1 }, { slug: 'drugi-slug' });
+    // So the working state lets a second document take the old one.
+    const other = await page({ title: 'Nešto drugo', slug: 'jedinstven-naslov' });
+
+    const error = await refusal(publishDocument(working(), pages, { id: other.id, version: 1 }));
+    expect(error.code).toBe('UNIQUE_VIOLATION');
+    expect(error.details).toEqual({ collection: 'pages', field: 'slug', locale: 'hr' });
+    expect(error.cause).toBeUndefined();
+    expect(JSON.stringify(error)).not.toContain('jedinstven-naslov');
+    expect(await rowOf('published', other.id)).toBeUndefined();
+    expect((await rowOf('content', other.id))?.published_version).toBeNull();
+  });
+
+  test('in another locale the error names that locale', async () => {
+    const first = await page();
+    await updateDocument(
+      working('en'),
+      pages,
+      { id: first.id, version: 1 },
+      { title: 'Same', slug: 'same-slug' },
+    );
+    await publishDocument(working(), pages, { id: first.id, version: 2 });
+    await updateDocument(working('en'), pages, { id: first.id, version: 2 }, { slug: 'moved' });
+
+    const other = await page();
+    await updateDocument(
+      working('en'),
+      pages,
+      { id: other.id, version: 1 },
+      { title: 'Other', slug: 'same-slug' },
+    );
+    const error = await refusal(publishDocument(working(), pages, { id: other.id, version: 2 }));
+    expect(error.code).toBe('UNIQUE_VIOLATION');
+    expect(error.details).toEqual({ collection: 'pages', field: 'slug', locale: 'en' });
+    expect(await rowOf('published', other.id)).toBeUndefined();
+  });
+});
+
+describe('the delivery role', () => {
+  test('cannot publish or unpublish: the database refuses what the type forbids, and nothing changes', async () => {
+    const draft = await page();
+    const live = await page();
+    await publishDocument(working(), pages, { id: live.id, version: 1 });
+    const asDelivery = { ...working(), database: delivery.handle as unknown as AdminHandle };
+
+    const publish = await refusal(publishDocument(asDelivery, pages, { id: draft.id, version: 1 }));
+    expect(publish.code).toBe('DB_QUERY_FAILED');
+    expect(publish.details).toMatchObject({ sqlState: '42501' });
+    const unpublish = await refusal(unpublishDocument(asDelivery, pages, live.id));
+    expect(unpublish.code).toBe('DB_QUERY_FAILED');
+    expect(unpublish.details).toMatchObject({ sqlState: '42501' });
+
+    expect(await rowOf('published', draft.id)).toBeUndefined();
+    expect(await rowOf('published', live.id)).toMatchObject({ published_version: 1 });
+  });
+
+  test('cannot write published directly either', async () => {
+    const live = await page();
+    await publishDocument(working(), pages, { id: live.id, version: 1 });
+    const client = delivery.handle.withSchema('published');
+    for (const attempt of [
+      () => client.deleteFrom('pages').where('id', '=', live.id).execute(),
+      () =>
+        client.updateTable('pages').set({ category: 'guide' }).where('id', '=', live.id).execute(),
+      () => client.deleteFrom('pages__locales').where('_document_id', '=', live.id).execute(),
+    ]) {
+      await expect(attempt()).rejects.toMatchObject({ code: '42501' });
+    }
+    expect(await rowOf('published', live.id)).toMatchObject({ published_version: 1 });
+  });
+});
+
+describe('at the same time', () => {
+  test('a save and a publish: what is published is one version, never half of each', async () => {
+    for (let round = 0; round < 12; round += 1) {
+      const draft = await page({ title: `Staro ${round}`, summary: 'staro' });
+      const results = await Promise.allSettled([
+        publishDocument(working('hr', admin), pages, { id: draft.id, version: 1 }),
+        updateDocument(
+          working('hr', second),
+          pages,
+          { id: draft.id, version: 1 },
+          {
+            title: `Novo ${round}`,
+            summary: 'novo',
+            category: 'guide',
+          },
+        ),
+      ]);
+      // The save always passes: a publish does not change the version.
+      expect(results[1].status).toBe('fulfilled');
+      const main = await installation.asSuperuser<{ category: string; published_version: number }>(
+        `select category, _published_version as published_version from published.pages where id = '${draft.id}'`,
+      );
+      if (results[0].status === 'rejected') {
+        // The save was first: the publish named a version that was gone.
+        expect((results[0].reason as CmsError).code).toBe('VERSION_CONFLICT');
+        expect(main).toEqual([]);
+        continue;
+      }
+      // The publish was first: every part of the snapshot is version 1.
+      expect(main).toEqual([{ category: 'news', published_version: 1 }]);
+      expect(await publishedLocales(draft.id)).toEqual({ hr: `Staro ${round}` });
+      expect(await rowOf('content', draft.id)).toMatchObject({ version: 2, published_version: 1 });
+    }
+  });
+
+  test('two publishes of one document: both pass, and there is one snapshot', async () => {
+    const draft = await page();
+    await updateDocument(working('en'), pages, { id: draft.id, version: 1 }, { title: 'Twice' });
+    const results = await Promise.allSettled(
+      [admin, second, admin, second, admin, second].map((database) =>
+        publishDocument(working('hr', database), pages, { id: draft.id, version: 2 }),
+      ),
+    );
+    expect(results.map((result) => result.status)).toEqual(Array(6).fill('fulfilled'));
+    const [count] = await installation.asSuperuser<{ main: number; locales: number }>(
+      `select (select count(*)::int from published.pages where id = '${draft.id}') as main,
+              (select count(*)::int from published.pages__locales where _document_id = '${draft.id}') as locales`,
+    );
+    expect(count).toEqual({ main: 1, locales: 2 });
+    const content = await rowOf('content', draft.id);
+    expect(await rowOf('published', draft.id)).toMatchObject({
+      published_version: 2,
+      published_at: content?.published_at,
+    });
+  });
+
+  test('a publish and an unpublish: the two rows agree in the end, whichever was last', async () => {
+    for (let round = 0; round < 8; round += 1) {
+      const draft = await page();
+      await Promise.all([
+        publishDocument(working('hr', admin), pages, { id: draft.id, version: 1 }),
+        unpublishDocument(working('hr', second), pages, draft.id),
+      ]);
+      const content = await rowOf('content', draft.id);
+      const twin = await rowOf('published', draft.id);
+      if (twin === undefined) {
+        expect(content).toMatchObject({ published_version: null, published_at: null });
+        expect(await publishedLocales(draft.id)).toEqual({});
+      } else {
+        expect(content).toMatchObject({ published_version: 1, published_at: twin.published_at });
+      }
+    }
+  });
+});
+
+describe('an unpublish', () => {
+  test('leaves nothing of the document in any table of published, and clears the working row', async () => {
+    const draft = await page();
+    await updateDocument(
+      working('en'),
+      pages,
+      { id: draft.id, version: 1 },
+      { title: 'To withdraw' },
+    );
+    await publishDocument(working(), pages, { id: draft.id, version: 2 });
+    const before = await rowOf('content', draft.id);
+    expect(await publishedLocales(draft.id)).toEqual({ en: 'To withdraw', hr: draft.title });
+
+    const returned = await unpublishDocument(working('en'), pages, draft.id);
+    expect(returned).toMatchObject({ id: draft.id, _version: 2, title: 'To withdraw' });
+    expect(await rowOf('published', draft.id)).toBeUndefined();
+    expect(await publishedLocales(draft.id)).toEqual({});
+    expect(await everythingPublished()).not.toContain(draft.id);
+    expect(await rowOf('content', draft.id)).toEqual({
+      version: 2,
+      published_version: null,
+      published_at: null,
+      updated_at: before?.updated_at,
+    });
+  });
+
+  test('takes no version, and of what is not published succeeds and changes nothing', async () => {
+    const draft = await page();
+    const before = await rowOf('content', draft.id);
+    await unpublishDocument(working(), pages, draft.id);
+    await unpublishDocument(working(), pages, draft.id);
+    expect(await rowOf('content', draft.id)).toEqual(before);
+  });
+
+  test('other documents stay published', async () => {
+    const kept = await page();
+    const gone = await page();
+    await publishDocument(working(), pages, { id: kept.id, version: 1 });
+    await publishDocument(working(), pages, { id: gone.id, version: 1 });
+    await unpublishDocument(working(), pages, gone.id);
+    expect(await readDocument(published(), pages, kept.id)).toMatchObject({ title: kept.title });
+  });
+});
+
+describe('the columns that say what is published', () => {
+  test.each([
+    '_publishedVersion',
+    '_published_version',
+    '_publishedAt',
+    '_published_at',
+    '_status',
+  ])('a create and an update cannot set %s', async (key) => {
+    const created = await refusal(
+      createDocument(working(), pages, { title: 'Pokušaj', category: 'news', [key]: 1 }),
+    );
+    expect(created.code).toBe('VALIDATION_FAILED');
+    expect(created.details).toMatchObject({ problems: [{ rule: 'unknownField' }] });
+    const draft = await page();
+    const updated = await refusal(
+      updateDocument(working(), pages, { id: draft.id, version: 1 }, { [key]: 1 }),
+    );
+    expect(updated.code).toBe('VALIDATION_FAILED');
+    expect((await rowOf('content', draft.id))?.published_version).toBeNull();
+  });
+});

@@ -4,31 +4,22 @@ import { type ExpressionBuilder, sql } from 'kysely';
 import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import type { FieldDefinition } from '../../schema/field-definition.ts';
 import type { Tables } from '../database.ts';
 import { runBeforeWrite } from '../hooks/before-write.ts';
 import { columnName, localeTableName, mainTableName } from '../migrations/database-names.ts';
 import { notFound, stored } from '../document-values.ts';
 import type { WorkingContext } from '../request-context.ts';
 import { checkWrite, type WriteProblem, writeRefused } from './check-write.ts';
+import { type DocumentVersion, versionProblem } from './document-version.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
 import {
   columnsOf,
+  readColumn,
   systemColumns,
   systemFields,
   WORKING,
   type WrittenDocument,
 } from './written-document.ts';
-
-/** Which document an update changes, and the version it was based on. */
-export interface DocumentVersion {
-  readonly id: string;
-  /** The `_version` the caller last read. There is no way to save without it. */
-  readonly version: number;
-}
-
-/** The largest value of the column `_version`, an `integer`. */
-const MAX_VERSION = 2_147_483_647;
 
 /**
  * Updates a document in the working state, in the locale of the context
@@ -60,18 +51,8 @@ export async function updateDocument<Collection extends CollectionDefinition>(
   const id: unknown = target.id;
   const version: unknown = target.version;
   const problems: WriteProblem[] = [];
-  if (
-    typeof version !== 'number' ||
-    !Number.isInteger(version) ||
-    version < 1 ||
-    version > MAX_VERSION
-  ) {
-    problems.push({
-      field: '_version',
-      rule: 'version',
-      message: 'An update names the version it was based on, a whole number from 1 up.',
-    });
-  }
+  const unversioned = versionProblem(version, 'An update');
+  if (unversioned !== undefined) problems.push(unversioned);
   const checked = checkWrite({
     collection,
     operation: 'update',
@@ -188,22 +169,4 @@ export async function updateDocument<Collection extends CollectionDefinition>(
   // The shape is the collection's by construction: one entry for each field
   // of the definition, and the system fields from the row.
   return { ...values, ...systemFields(rows.main) } as WrittenDocument<Collection>;
-}
-
-/**
- * How the column of a field is read, so that the value comes back as the
- * text a write takes.
- *
- * A date is formatted by the database. The driver would make it a
- * JavaScript date at local midnight, and a cast to text follows the
- * `DateStyle` of the session, which a role or a database can change.
- */
-function readColumn(
-  expression: ExpressionBuilder<Tables, string>,
-  field: FieldDefinition,
-  column: string,
-) {
-  return field.type === 'date'
-    ? sql<string | null>`pg_catalog.to_char(${expression.ref(column)}, 'YYYY-MM-DD')`.as(column)
-    : expression.ref(column).as(column);
 }

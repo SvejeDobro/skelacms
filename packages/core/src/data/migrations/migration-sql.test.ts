@@ -54,6 +54,8 @@ const ARTICLES_SQL = `CREATE TABLE "content"."articles" (
   "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
   "_created_at" timestamp(3) with time zone NOT NULL,
   "_created_by" uuid,
+  "_published_at" timestamp(3) with time zone,
+  "_published_version" integer,
   "_updated_at" timestamp(3) with time zone NOT NULL,
   "_updated_by" uuid,
   "_version" integer NOT NULL,

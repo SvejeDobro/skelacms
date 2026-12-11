@@ -2,6 +2,7 @@ import { UUID_AS_STORED } from '../uuid.ts';
 import { type ExpressionBuilder, sql } from 'kysely';
 
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import type { FieldDefinition } from '../../schema/field-definition.ts';
 import type { InferDocument } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
 import { columnName } from '../migrations/database-names.ts';
@@ -89,4 +90,22 @@ export function systemFields(row: Readonly<Record<string, unknown>>): SystemFiel
     throw new TypeError('The database returned system columns that are not what a document has.');
   }
   return { id, _version: version, _createdAt: createdAt, _updatedAt: updatedAt };
+}
+
+/**
+ * How the column of a field is read, so that the value comes back as the
+ * text a write takes.
+ *
+ * A date is formatted by the database. The driver would make it a
+ * JavaScript date at local midnight, and a cast to text follows the
+ * `DateStyle` of the session, which a role or a database can change.
+ */
+export function readColumn(
+  expression: ExpressionBuilder<Tables, string>,
+  field: FieldDefinition,
+  column: string,
+) {
+  return field.type === 'date'
+    ? sql<string | null>`pg_catalog.to_char(${expression.ref(column)}, 'YYYY-MM-DD')`.as(column)
+    : expression.ref(column).as(column);
 }

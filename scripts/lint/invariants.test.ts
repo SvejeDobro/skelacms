@@ -399,3 +399,52 @@ describe('casts to a handle or a context of the data layer', () => {
     ).toEqual([]);
   });
 });
+
+describe('the schema "published" on the admin connection', () => {
+  const PUBLISHING = 'packages/core/src/data/publishing/publish-statements.ts';
+  const text = (argument: string) =>
+    `export const a = (db: { withSchema: (schema: string) => unknown }, name: string, WORKING: string, PUBLISHED: string, schemaOf: (p: string) => string) => [name, WORKING, PUBLISHED, schemaOf, db.withSchema(${argument})];\n`;
+  const byHand = ["'published'", 'PUBLISHED', 'name', '`published`', "'content'", 'other(name)'];
+
+  test.each(byHand)('withSchema(%s) is refused outside the publishing module', async (argument) => {
+    for (const filePath of [
+      PRODUCT,
+      CONNECTION,
+      MIGRATION_STATEMENTS,
+      OUTSIDE,
+      API_PACKAGE,
+      'packages/core/src/data/database.ts',
+      'packages/core/src/data/reads/read-documents.ts',
+      'packages/core/src/data/writes/update-document.ts',
+    ]) {
+      const found = await problems(text(argument), filePath);
+      expect(found, filePath).toHaveLength(1);
+      expect(found[0]).toContain('Only the publishing module');
+    }
+  });
+
+  test('WORKING and schemaOf(perspective) are how every other file chooses a schema', async () => {
+    for (const argument of ['WORKING', 'schemaOf(name)']) {
+      expect(await problems(text(argument), PRODUCT), argument).toEqual([]);
+    }
+  });
+
+  test.each(byHand)(
+    'withSchema(%s) is allowed in the publishing module and in a test',
+    async (argument) => {
+      for (const filePath of [PUBLISHING, TEST, OUTSIDE_TEST]) {
+        expect(await problems(text(argument), filePath), filePath).toEqual([]);
+      }
+    },
+  );
+
+  test('the publishing module keeps every other rule', async () => {
+    expect(await problems("export const a = 'set search_path to x';\n", PUBLISHING)).toHaveLength(
+      1,
+    );
+    expect(
+      await problems('export const a = (x: unknown) => x as AdminHandle;\n', PUBLISHING),
+    ).toHaveLength(1);
+    expect(await problems("export * from './x.ts';\n", PUBLISHING)).toHaveLength(1);
+  });
+});
