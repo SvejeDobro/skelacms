@@ -36,6 +36,7 @@ export const pages = {
         { value: 'guide', label: { en: 'Guide' } },
       ],
     },
+    code: { id: 'fld_bbbbbbbk', type: 'text', unique: true, maxLength: 50 },
     publishedOn: { id: 'fld_bbbbbbbg', type: 'date' },
     internalNote: { id: 'fld_bbbbbbbh', type: 'text', private: true },
     secretTeaser: { id: 'fld_bbbbbbbj', type: 'text', private: true, localized: true },

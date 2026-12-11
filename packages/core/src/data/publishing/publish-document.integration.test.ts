@@ -39,6 +39,7 @@ let installation: TestInstallation;
 let admin: Database<AdminHandle>;
 let second: Database<AdminHandle>;
 let delivery: Database<DeliveryHandle>;
+let deliveryUrl: string;
 
 const base = { actor: { kind: 'system' }, locales: ['hr', 'en'], defaultLocale: 'hr' } as const;
 const working = (locale = 'hr', database = admin): WorkingContext =>
@@ -110,7 +111,7 @@ beforeAll(async () => {
     files: migrationBetween(1, 'create_pages', EMPTY_STORAGE_MODEL, model),
   });
   const adminUrl = await installation.createLoginUser('server', [roles.admin]);
-  const deliveryUrl = await installation.createLoginUser('api', [roles.delivery]);
+  deliveryUrl = await installation.createLoginUser('api', [roles.delivery]);
   admin = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
   second = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
   delivery = openDeliveryDatabase(parseConnectionString(deliveryUrl, 'the test'));
@@ -513,15 +514,16 @@ describe('at the same time', () => {
   });
 });
 
-describe('two publishes that take slugs from each other', () => {
+describe('two publishes that take a unique value from each other', () => {
   const KEY = 4711;
+  type Table = 'pages' | 'pages__locales';
 
-  /** Makes every publish stop after it deleted its old rows, until `release`. */
-  async function pauseAfterDelete(): Promise<() => Promise<void>> {
+  /** Makes every transaction stop after it deleted a row of the table, until `release`. */
+  async function pauseAfterDelete(table: Table): Promise<() => Promise<void>> {
     await installation.asSuperuser(
       `create function public.pause_for_the_test() returns trigger language plpgsql as
        'begin perform pg_catalog.pg_advisory_xact_lock_shared(${KEY}); return null; end';
-       create trigger pause_for_the_test after delete on published.pages__locales
+       create trigger pause_for_the_test after delete on published.${table}
        for each row execute function public.pause_for_the_test()`,
     );
     const holder = await installation.connect(installation.deployUrl);
@@ -530,6 +532,12 @@ describe('two publishes that take slugs from each other', () => {
       await holder.query(`select pg_catalog.pg_advisory_unlock(${KEY})`);
     };
   }
+  async function removePause(table: Table): Promise<void> {
+    await installation.asSuperuser(
+      `drop trigger if exists pause_for_the_test on published.${table};
+       drop function if exists public.pause_for_the_test()`,
+    );
+  }
   async function waiting(): Promise<number> {
     const [row] = await installation.asSuperuser<{ n: number }>(
       `select count(*)::int as n from pg_catalog.pg_stat_activity
@@ -537,14 +545,43 @@ describe('two publishes that take slugs from each other', () => {
     );
     return row?.n ?? 0;
   }
-  async function removePause(): Promise<void> {
-    await installation.asSuperuser(
-      `drop trigger if exists pause_for_the_test on published.pages__locales;
-       drop function if exists public.pause_for_the_test()`,
-    );
+
+  /**
+   * Publishes both at once, holds whichever deleted its old rows first at
+   * that point until both wait, and returns how each ended.
+   */
+  async function together(
+    table: Table,
+    first: { id: string; version: number },
+    other: { id: string; version: number },
+  ): Promise<string[]> {
+    const release = await pauseAfterDelete(table);
+    try {
+      const both = Promise.allSettled([
+        publishDocument(working('hr', admin), pages, first),
+        publishDocument(working('hr', second), pages, other),
+      ]);
+      for (let tries = 0; (await waiting()) < 2; tries += 1) {
+        if (tries > 150) throw new Error('The two publishes did not come to wait.');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      await release();
+      return (await both).map((result) =>
+        result.status === 'rejected' ? (result.reason as CmsError).code : 'published',
+      );
+    } finally {
+      await removePause(table);
+    }
   }
 
-  test('each takes what the other still has published: none passes, nothing changes, and a deadlock says "send it again"', async () => {
+  // Without the lock on the tables of "published" (ADR 0090) each of the
+  // two waits for the other in both tests: each deleted its old row, and
+  // the insert of a key that an open transaction deleted waits for it. The
+  // database then ends one with a deadlock. With the lock they run one
+  // after the other, and each is refused as it would be alone: the value
+  // it takes is still published by the other.
+
+  test('a localized slug: no deadlock; each is refused as it would be alone, and nothing changes', async () => {
     const a = await page({ title: 'A', slug: 'swap-p' });
     await updateDocument(
       working('en'),
@@ -568,32 +605,96 @@ describe('two publishes that take slugs from each other', () => {
     await updateDocument(working('en'), pages, { id: a.id, version: 3 }, { slug: 'swap-q2' });
     await updateDocument(working('en'), pages, { id: b.id, version: 3 }, { slug: 'swap-q' });
 
-    const release = await pauseAfterDelete();
+    const codes = await together(
+      'pages__locales',
+      { id: a.id, version: 4 },
+      { id: b.id, version: 4 },
+    );
+    expect(codes).toEqual(['UNIQUE_VIOLATION', 'UNIQUE_VIOLATION']);
+    expect(await publishedLocales(a.id)).toEqual({ en: 'A', hr: 'A' });
+    expect(await publishedLocales(b.id)).toEqual({ en: 'B', hr: 'B' });
+    expect(await rowOf('published', a.id)).toMatchObject({ published_version: 2 });
+    expect(await rowOf('published', b.id)).toMatchObject({ published_version: 2 });
+    expect(await rowOf('content', a.id)).toMatchObject({ version: 4, published_version: 2 });
+  });
+
+  test('a unique field that is not localized: the same, in the main table', async () => {
+    const a = await page({ code: 'code-p' });
+    const b = await page({ code: 'code-r' });
+    await publishDocument(working(), pages, { id: a.id, version: 1 });
+    await publishDocument(working(), pages, { id: b.id, version: 1 });
+    // In the working state the two exchange their codes.
+    await updateDocument(working(), pages, { id: b.id, version: 1 }, { code: 'code-x' });
+    await updateDocument(working(), pages, { id: a.id, version: 1 }, { code: 'code-r' });
+    await updateDocument(working(), pages, { id: b.id, version: 2 }, { code: 'code-p' });
+
+    const codes = await together('pages', { id: a.id, version: 2 }, { id: b.id, version: 3 });
+    expect(codes).toEqual(['UNIQUE_VIOLATION', 'UNIQUE_VIOLATION']);
+    const published = await installation.asSuperuser<{ code: string }>(
+      `select code from published.pages where id in ('${a.id}', '${b.id}') order by code`,
+    );
+    expect(published).toEqual([{ code: 'code-p' }, { code: 'code-r' }]);
+    expect(await rowOf('published', a.id)).toMatchObject({ published_version: 1 });
+    expect(await rowOf('published', b.id)).toMatchObject({ published_version: 1 });
+  });
+
+  test('one takes what the other lets go of in the same publish: it waits, and then both are published', async () => {
+    const a = await page({ code: 'code-free' });
+    const b = await page({ code: 'code-held' });
+    await publishDocument(working(), pages, { id: b.id, version: 1 });
+    await updateDocument(working(), pages, { id: b.id, version: 1 }, { code: 'code-other' });
+    await updateDocument(working(), pages, { id: a.id, version: 1 }, { code: 'code-held' });
+    // B first, so that A waits for the publish that frees the code.
+    const release = await pauseAfterDelete('pages');
     try {
-      const both = Promise.allSettled([
-        publishDocument(working('hr', admin), pages, { id: a.id, version: 4 }),
-        publishDocument(working('hr', second), pages, { id: b.id, version: 4 }),
-      ]);
+      const first = publishDocument(working('hr', admin), pages, { id: b.id, version: 2 });
+      for (let tries = 0; (await waiting()) < 1; tries += 1) {
+        if (tries > 150) throw new Error('The publish did not come to the pause.');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const then = publishDocument(working('hr', second), pages, { id: a.id, version: 2 });
       for (let tries = 0; (await waiting()) < 2; tries += 1) {
-        if (tries > 100) throw new Error('The two publishes did not reach the pause.');
+        if (tries > 150) throw new Error('The second publish did not come to wait.');
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       await release();
-      const results = await both;
-      const codes = results.map((result) =>
-        result.status === 'rejected' ? (result.reason as CmsError).code : 'published',
-      );
-      // One after the other, each would be refused: the slug it takes is
-      // still published by the other. At the same time each waits for the
-      // other, the database ends one, and the other is then refused.
-      expect([...codes].sort()).toEqual(['DB_TRANSACTION_ABORTED', 'UNIQUE_VIOLATION']);
-      // Nothing is half-written: both are published as they were.
-      expect(await publishedLocales(a.id)).toEqual({ en: 'A', hr: 'A' });
-      expect(await rowOf('published', a.id)).toMatchObject({ published_version: 2 });
-      expect(await rowOf('published', b.id)).toMatchObject({ published_version: 2 });
-      expect(await rowOf('content', a.id)).toMatchObject({ version: 4, published_version: 2 });
+      await first;
+      await then;
     } finally {
-      await removePause();
+      await removePause('pages');
+    }
+    expect(
+      await installation.asSuperuser(
+        `select code from published.pages where id in ('${a.id}', '${b.id}') order by code`,
+      ),
+    ).toEqual([{ code: 'code-held' }, { code: 'code-other' }]);
+  });
+
+  test('the delivery role cannot take the lock, and a read does not wait for it', async () => {
+    const live = await page();
+    await publishDocument(working(), pages, { id: live.id, version: 1 });
+    const asDelivery = await installation.connect(deliveryUrl);
+    for (const table of ['pages', 'pages__locales']) {
+      await asDelivery.query('begin');
+      await expect(
+        asDelivery.query(`lock table published.${table} in share row exclusive mode`),
+      ).rejects.toMatchObject({ code: '42501' });
+      await asDelivery.query('rollback');
+    }
+
+    const release = await pauseAfterDelete('pages');
+    try {
+      const publish = publishDocument(working('hr', admin), pages, { id: live.id, version: 1 });
+      for (let tries = 0; (await waiting()) < 1; tries += 1) {
+        if (tries > 150) throw new Error('The publish did not come to the pause.');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      // The publish holds both locks and is in the middle of its work.
+      expect(await readDocument(published(), pages, live.id)).toMatchObject({ id: live.id });
+      await release();
+      await publish;
+    } finally {
+      await removePause('pages');
     }
   });
 });

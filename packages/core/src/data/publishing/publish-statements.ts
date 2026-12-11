@@ -90,6 +90,29 @@ export function selectWorkingLocales(
 }
 
 /**
+ * Takes the lock under which a publish and an unpublish write a table of
+ * `published` (ADR 0090): `SHARE ROW EXCLUSIVE`, which conflicts with
+ * itself and with every write, and with no read. Publishes and unpublishes
+ * of one collection so run one after the other.
+ *
+ * Without it two publishes that each take a unique value the other still
+ * has published wait for each other: each deleted its old row first, and
+ * an insert of a key that an open transaction deleted waits for it.
+ *
+ * The caller takes it on the main table and then on the table of the
+ * locales, always in that order, after the lock on the working row.
+ */
+export function lockPublishedTable(table: StorageTable) {
+  if (table.schema !== PUBLISHED) throw new TypeError('Not a table of "published".');
+  return sql`lock table ${sql.id(PUBLISHED, table.name)} in share row exclusive mode`;
+}
+
+/** The tables of a collection in `published`, in the order in which they are locked. */
+export function inLockOrder(tables: PublishedTables): StorageTable[] {
+  return tables.locales === undefined ? [tables.main] : [tables.main, tables.locales];
+}
+
+/**
  * Removes the document from `published`. The rows of its locales go with
  * the main row: the foreign key deletes them (ADR 0053).
  */
@@ -197,10 +220,8 @@ const columnNameOf = (name: string): string => columnName(name);
  * in code units, whatever the order of the project's list in a context.
  * Every publish then writes in the same order in every process.
  *
- * It does not rule a deadlock out. Two publishes that each take a slug the
- * other still has published wait for each other in any order, because each
- * deleted its old rows first; a test shows it, and the database ends one
- * with `DB_TRANSACTION_ABORTED`.
+ * The order alone rules no deadlock out; the lock on the tables of
+ * `published` does (`lockPublishedTable`).
  */
 export function publishOrder(locales: readonly string[]): string[] {
   return [...locales].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));

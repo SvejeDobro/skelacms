@@ -13,6 +13,8 @@ import {
   deletePublished,
   insertPublishedLocale,
   insertPublishedMain,
+  inLockOrder,
+  lockPublishedTable,
   lockWorkingRow,
   publishOrder,
   publishedTables,
@@ -30,6 +32,9 @@ import {
  *   the delivery role can write nothing (ADR 0046, 0073);
  * - it publishes exactly the version the caller names, and locks the
  *   working row first, so a save cannot land in the middle (ADR 0085);
+ * - it then locks the tables of the collection in `published`, the main
+ *   one and the one of the locales, so publishes of one collection run one
+ *   after the other and cannot wait for each other (ADR 0090);
  * - it publishes the whole document: the default locale and every other
  *   that holds a value. One that holds none is removed from `published`
  *   if it was there, which deletes public content, on purpose (ADR 0083);
@@ -100,6 +105,10 @@ export async function publishDocument<Collection extends CollectionDefinition>(
       });
       if (checked.problems.length > 0) throw publishRefused(collection, checked.problems);
 
+      // One publish of a collection at a time from here on (ADR 0090).
+      for (const table of inLockOrder(tables)) {
+        await lockPublishedTable(table).execute(transaction);
+      }
       // The snapshot is replaced whole: a locale that is no longer being
       // published goes with the old rows.
       await deletePublished(transaction, collection, id).execute();

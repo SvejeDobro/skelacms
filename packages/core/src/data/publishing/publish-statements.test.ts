@@ -6,7 +6,9 @@ import type { Tables } from '../database.ts';
 import {
   deletePublished,
   insertPublishedLocale,
+  inLockOrder,
   insertPublishedMain,
+  lockPublishedTable,
   lockWorkingRow,
   publishedTables,
   publishOrder,
@@ -102,7 +104,7 @@ describe('a publish and an unpublish select nothing from published', () => {
 describe('the statements, word for word', () => {
   test('the lock is the first thing, on the working row', () => {
     expect(STATEMENTS.lock.compile().sql).toBe(
-      'select "_version" as "_version", "category" as "category", ' +
+      'select "_version" as "_version", "category" as "category", "code" as "code", ' +
         `pg_catalog.to_char("published_on", 'YYYY-MM-DD') as "published_on", ` +
         '"internal_note" as "internal_note" ' +
         'from "content"."pages" where "id" = $1 for update',
@@ -112,11 +114,11 @@ describe('the statements, word for word', () => {
   test('the main row is copied inside the database, by the columns of published', () => {
     const { sql, parameters } = STATEMENTS.main.compile();
     expect(sql).toBe(
-      'insert into "published"."pages" ("id", "_created_at", "_created_by", "_published_at", "_published_by", "_published_version", "_updated_at", "_updated_by", "_version", "category", "published_on") ' +
+      'insert into "published"."pages" ("id", "_created_at", "_created_by", "_published_at", "_published_by", "_published_version", "_updated_at", "_updated_by", "_version", "category", "code", "published_on") ' +
         'select "id" as "id", "_created_at" as "_created_at", "_created_by" as "_created_by", ' +
         'pg_catalog.now() as "_published_at", CAST($1 AS uuid) as "_published_by", "_version" as "_published_version", ' +
         '"_updated_at" as "_updated_at", "_updated_by" as "_updated_by", "_version" as "_version", ' +
-        '"category" as "category", "published_on" as "published_on" ' +
+        '"category" as "category", "code" as "code", "published_on" as "published_on" ' +
         'from "content"."pages" where "id" = $2',
     );
     expect(parameters).toEqual([ACTOR, ID]);
@@ -174,6 +176,40 @@ describe('a private field', () => {
       expect(sql).not.toContain('drop table');
       expect(parameters).toContain(hostile);
     }
+  });
+});
+
+describe('the lock on the tables of published', () => {
+  test('the main table, then the table of the locales, each in the mode that lets reads through', () => {
+    expect(
+      inLockOrder(tables).map((table) => lockPublishedTable(table).compile(unconnected).sql),
+    ).toEqual([
+      'lock table "published"."pages" in share row exclusive mode',
+      'lock table "published"."pages__locales" in share row exclusive mode',
+    ]);
+  });
+
+  test('a collection without a localized field has one table to lock', () => {
+    const plain = {
+      ...pages,
+      fields: { category: pages.fields.category, code: pages.fields.code },
+    } as const satisfies CollectionDefinition;
+    expect(inLockOrder(publishedTables(plain)).map((table) => table.name)).toEqual(['pages']);
+  });
+
+  test('a table of another schema is not locked by it', () => {
+    expect(() => lockPublishedTable({ ...tables.main, schema: 'content' })).toThrow(TypeError);
+  });
+
+  test('a hostile name is quoted as an identifier', () => {
+    const { sql, parameters } = lockPublishedTable({
+      ...tables.main,
+      name: 'x"; drop table "published"."pages"; --',
+    }).compile(unconnected);
+    expect(sql).toBe(
+      'lock table "published"."x""; drop table ""published"".""pages""; --" in share row exclusive mode',
+    );
+    expect(parameters).toEqual([]);
   });
 });
 
