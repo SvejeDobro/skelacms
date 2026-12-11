@@ -40,6 +40,7 @@ const Check = Type.Union([
     strict,
   ),
   Type.Object({ rule: Type.Literal('slugFormat'), column: Type.String() }, strict),
+  Type.Object({ rule: Type.Literal('notEmpty'), column: Type.String() }, strict),
   Type.Object({ rule: Type.Literal('oneOf'), column: Type.String(), values: names }, strict),
 ]);
 

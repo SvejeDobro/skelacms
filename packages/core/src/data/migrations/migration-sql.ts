@@ -97,6 +97,8 @@ function constraintSql(schema: StorageSchema, constraint: StorageConstraint): st
     case 'slugFormat':
       // The "C" collation: a to z means the 26 ASCII letters in every database.
       return `${name} CHECK ((${column} COLLATE pg_catalog."C") ~ ${escapeLiteral(SLUG_PATTERN)})`;
+    case 'notEmpty':
+      return `${name} CHECK (${column} <> '')`;
     case 'oneOf':
       return `${name} CHECK (${column} IN (${check.values.map((value) => escapeLiteral(value)).join(', ')}))`;
   }

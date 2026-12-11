@@ -48,6 +48,8 @@ export interface StorageColumn {
 export type CheckRule =
   | { readonly rule: 'maxLength'; readonly column: string; readonly max: number }
   | { readonly rule: 'slugFormat'; readonly column: string }
+  /** The column never holds the empty string: an empty text is no value (ADR 0097). */
+  | { readonly rule: 'notEmpty'; readonly column: string }
   | { readonly rule: 'oneOf'; readonly column: string; readonly values: readonly string[] };
 
 export type StorageConstraint =
@@ -214,6 +216,13 @@ function checksOf(
   switch (field.type) {
     case 'text':
       if (field.maxLength !== undefined) checks.push(maxLength(field.maxLength));
+      // An empty text is stored as no value (ADR 0097). The data layer
+      // makes it so; the database holds the rule too.
+      checks.push({
+        kind: 'check',
+        name: OBJECT_NAMES.notEmpty(collectionId, field.id),
+        check: { rule: 'notEmpty', column },
+      });
       break;
     case 'slug':
       // Every slug has a limit (ADR 0071).

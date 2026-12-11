@@ -62,6 +62,50 @@ describe('what a write is', () => {
     expect(values({}, { operation: 'update' })).toEqual({});
   });
 
+  describe('an empty text is no value (ADR 0097)', () => {
+    test('in an update it clears the field, as null does', () => {
+      expect(values({ body: '' }, { operation: 'update' })).toEqual({ body: null });
+      expect(values({ body: '' }, { operation: 'update' })).toEqual(
+        values({ body: null }, { operation: 'update' }),
+      );
+    });
+
+    test('in a create it is what null is: no value, and no default instead of it', () => {
+      expect(values({ ...valid, body: '' })).toEqual({ ...valid, body: null });
+      const notes = collection({ note: { id: 'fld_aaaaaaab', type: 'text', default: 'none' } });
+      expect(values({}, { collection: notes })).toEqual({ note: 'none' });
+      expect(values({ note: '' }, { collection: notes })).toEqual({ note: null });
+      expect(values({ note: null }, { collection: notes })).toEqual({ note: null });
+    });
+
+    test('the rules of the field do not see it: a minimum length and a pattern let it clear', () => {
+      const notes = collection({
+        code: { id: 'fld_aaaaaaab', type: 'text', minLength: 3, maxLength: 5, pattern: '^[A-Z]+$' },
+      });
+      expect(values({ code: '' }, { collection: notes })).toEqual({ code: null });
+      expect(problems({ code: 'AB' }, { collection: notes })).toEqual(['code: minLength']);
+    });
+
+    test('only the empty string: a text of spaces is a value, kept as it was sent', () => {
+      for (const body of [' ', '\n', '\t ', '\u00a0', '\u200b']) {
+        expect(values({ body }, { operation: 'update' })).toEqual({ body });
+      }
+      const notes = collection({ code: { id: 'fld_aaaaaaab', type: 'text', minLength: 3 } });
+      expect(problems({ code: '  ' }, { collection: notes })).toEqual(['code: minLength']);
+    });
+
+    test('only a text: an empty slug, option or date is refused as before', () => {
+      expect(problems({ ...valid, slug: '' })).toEqual(['slug[hr]: format']);
+      expect(problems({ ...valid, status: '' })).toEqual(['status: option']);
+      expect(problems({ ...valid, publishedOn: '' })).toEqual(['publishedOn: format']);
+    });
+
+    test('a required text cannot be cleared with it', () => {
+      expect(problems({ title: '' })).toEqual(['title[hr]: required']);
+      expect(problems({ title: '' }, { operation: 'update' })).toEqual(['title[hr]: required']);
+    });
+  });
+
   test('a text is stored as it was sent: nothing is trimmed or normalized', () => {
     const title = '  Na\u0301slov  ';
     expect(values({ ...valid, title })['title']).toBe(title);

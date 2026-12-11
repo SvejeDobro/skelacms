@@ -359,6 +359,7 @@ Input is validated where it enters the system, once. Inside the core, types are 
 | Environment variables                            | at startup, in one module                                              |
 
 - **A write is checked by one function of the data layer,** `checkWrite` in `packages/core/src/data/writes` (ADR 0061, 0068). The checks of one value run in a fixed order: the type, the size in bytes, NUL characters and lone surrogates, the length, the options and formats, and the pattern last. A check that fails ends the checks of that value, so a pattern never runs on a value that is too long.
+- **An empty text is no value** (ADR 0097). The check of a write turns `''` for a `text` field into `null`, and nothing else does: a text of spaces is a value and is kept as it was sent. Every column of a text field has `CHECK (column <> '')`, so no other path can store one either. "No value" therefore has one shape, `null`, in the database, in a filter (`null: true`; `eq ''` matches nothing) and in every response.
 - **An empty string is not a slug.** A slug is generated before the check runs (ADR 0064), never after it, so the check refuses an empty one. Until the generator exists (prototype 6c), a slug is sent or left out.
 - **The rules of a field are written once,** in `fieldRules` (`packages/core/src/schema/field-rules.ts`). The check and both JSON Schemas of a document are made from that list. A new field type or a new rule is added there first.
 - **There are two JSON Schemas of a write, and they are not interchangeable:**

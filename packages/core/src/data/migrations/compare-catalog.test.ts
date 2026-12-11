@@ -26,6 +26,24 @@ describe('reading the definition of a CHECK', () => {
     expect(readCheckDefinition(SLUG)).toEqual({ rule: 'slugFormat', column: 'slug' });
   });
 
+  test('not the empty string', () => {
+    expect(readCheckDefinition("CHECK ((title <> ''::text))")).toEqual({
+      rule: 'notEmpty',
+      column: 'title',
+    });
+    // Only that: another value, another operator or a cast it does not have is not read as it.
+    for (const definition of [
+      "CHECK ((title <> 'x'::text))",
+      "CHECK ((title <> ' '::text))",
+      "CHECK ((title = ''::text))",
+      "CHECK ((title <> ''::text) OR true)",
+      "CHECK (((title <> ''::text) OR (title IS NULL)))",
+      "CHECK ((title <> body))",
+    ]) {
+      expect(readCheckDefinition(definition)?.rule).not.toBe('notEmpty');
+    }
+  });
+
   test('one of several values, and one of one', () => {
     expect(
       readCheckDefinition("CHECK ((status = ANY (ARRAY['idea'::text, 'ready'::text])))"),
@@ -229,6 +247,22 @@ function articlesIn(schema: string): CatalogRelation[] {
           references: null,
         },
         {
+          name: 'col_7d5ycgx6_fld_r5fm3mt5_not_empty_check',
+          kind: 'c',
+          definition: "CHECK ((title <> ''::text))",
+          isPlain: true,
+          columns: ['title'],
+          references: null,
+        },
+        {
+          name: 'col_7d5ycgx6_fld_njp57ye3_not_empty_check',
+          kind: 'c',
+          definition: "CHECK ((body <> ''::text))",
+          isPlain: true,
+          columns: ['body'],
+          references: null,
+        },
+        {
           name: 'col_7d5ycgx6_fld_tifuuzpi_max_length_check',
           kind: 'c',
           definition: 'CHECK ((char_length(slug) <= 200))',
@@ -362,7 +396,9 @@ describe('what is missing', () => {
         );
       }),
     ).toEqual([
+      'the constraint col_7d5ycgx6_fld_njp57ye3_not_empty_check on content.articles__locales is missing (a check that body is not the empty string)',
       'the constraint col_7d5ycgx6_fld_r5fm3mt5_max_length_check on content.articles__locales is missing (a check that title has at most 200 characters)',
+      'the constraint col_7d5ycgx6_fld_r5fm3mt5_not_empty_check on content.articles__locales is missing (a check that title is not the empty string)',
       'the constraint col_7d5ycgx6_fld_tifuuzpi_format_check on content.articles__locales is missing (a check that slug is a slug)',
       'the constraint col_7d5ycgx6_fld_tifuuzpi_max_length_check on content.articles__locales is missing (a check that slug has at most 200 characters)',
       'the constraint col_7d5ycgx6_locales_document_fk on content.articles__locales is missing (a foreign key on (_document_id) to content.articles (id), deleting with it)',

@@ -163,11 +163,27 @@
       "constraints": [
         {
           "kind": "check",
+          "name": "col_7d5ycgx6_fld_njp57ye3_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "body"
+          }
+        },
+        {
+          "kind": "check",
           "name": "col_7d5ycgx6_fld_r5fm3mt5_max_length_check",
           "check": {
             "rule": "maxLength",
             "column": "title",
             "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_r5fm3mt5_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "title"
           }
         },
         {
@@ -412,11 +428,27 @@
       "constraints": [
         {
           "kind": "check",
+          "name": "col_7d5ycgx6_fld_njp57ye3_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "body"
+          }
+        },
+        {
+          "kind": "check",
           "name": "col_7d5ycgx6_fld_r5fm3mt5_max_length_check",
           "check": {
             "rule": "maxLength",
             "column": "title",
             "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_r5fm3mt5_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "title"
           }
         },
         {

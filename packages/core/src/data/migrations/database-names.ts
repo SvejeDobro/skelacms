@@ -41,6 +41,8 @@ export const OBJECT_NAMES = {
   maxLength: (collectionId: string, fieldId: string) =>
     `${collectionId}_${fieldId}_max_length_check`,
   slugFormat: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_format_check`,
+  notEmpty: (collectionId: string, fieldId: string) =>
+    `${collectionId}_${fieldId}_not_empty_check`,
   enumOptions: (collectionId: string, fieldId: string) =>
     `${collectionId}_${fieldId}_options_check`,
   unique: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_key`,

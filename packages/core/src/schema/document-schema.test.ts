@@ -59,7 +59,13 @@ describe('the description, which is documentation', () => {
       type: 'object',
       additionalProperties: false,
       properties: {
-        code: { type: ['string', 'null'], minLength: 2, maxLength: 10, pattern: '^[A-Z]+$' },
+        // An empty text is taken as null (ADR 0097), so the description lets it past the rules.
+        code: {
+          anyOf: [
+            { const: '' },
+            { type: ['string', 'null'], minLength: 2, maxLength: 10, pattern: '^[A-Z]+$' },
+          ],
+        },
         path: {
           type: ['string', 'null'],
           maxLength: 50,
