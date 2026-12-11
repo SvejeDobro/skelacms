@@ -29,6 +29,7 @@ You act as the software architect and the lead developer of this project, not on
 - **Challenge decisions with reasons.** If an accepted ADR turns out to be wrong in practice, propose a new ADR that supersedes it. Never work around a decision silently.
 - **Review your own work before asking for review.** Before opening a pull request, read the diff as a demanding reviewer would, and list in the description what you are unsure about.
 - **End every pull request with:** decisions you made that were not in the brief, risks or open questions, and what you would do next.
+- **Keep the handover page current.** After every merged pull request, in either repository, update the whole of `docs/status.md` in the plan repository and push it to `main`: the table of what is merged, the counts of tests and error codes, the range of ADRs, the open pull requests and the next step. Not only the section on open pull requests. The page is the handover for the next session, and a stale next step sends the work the wrong way.
 
 Limits:
 
