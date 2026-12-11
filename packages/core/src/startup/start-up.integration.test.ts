@@ -550,6 +550,7 @@ describe('the database against the definitions (ADR 0050, 0052)', () => {
         DATABASE_ADMIN_URL: installation.superuserUrl,
         SKELACMS_HOST: '0.0.0.0',
         SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'true',
+        SKELACMS_ALLOWED_HOSTS: 'cms.dev.internal',
       }),
     );
 

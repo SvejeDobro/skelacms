@@ -26,8 +26,8 @@ interface Options {
   readonly admin?: readonly ApiMount[];
   readonly delivery?: readonly ApiMount[];
   readonly corsOrigins?: readonly string[];
-  /** The unsafe setting: a development server that was put on the network in words. */
-  readonly onNetwork?: boolean;
+  /** The hosts a development server on the network was told it answers to (ADR 0111). */
+  readonly allowedHosts?: readonly string[];
 }
 
 async function server(options: Options = {}): Promise<FastifyInstance> {
@@ -36,7 +36,7 @@ async function server(options: Options = {}): Promise<FastifyInstance> {
     environment: {
       isDevelopment: (options.environment ?? 'production') === 'development',
       logLevel: options.level ?? 'info',
-      adminWithoutLoginOnNetwork: options.onNetwork ?? false,
+      allowedHosts: options.allowedHosts ?? [],
     },
     out,
     ...(options.admin === undefined ? {} : { admin: options.admin }),

@@ -22,7 +22,7 @@ import {
   DELIVERY_PREFIX,
   headersFor,
   isAllowedOrigin,
-  isLoopbackHostHeader,
+  isAllowedHostHeader,
   LIMITS,
   PREFLIGHT_HEADERS,
   problemHeadersFor,
@@ -55,10 +55,7 @@ declare module 'fastify' {
 export type ApiMount = (scope: FastifyInstance) => void | Promise<void>;
 
 export interface ServerInput {
-  readonly environment: Pick<
-    ServerEnvironment,
-    'isDevelopment' | 'logLevel' | 'adminWithoutLoginOnNetwork'
-  >;
+  readonly environment: Pick<ServerEnvironment, 'isDevelopment' | 'logLevel' | 'allowedHosts'>;
   readonly out: LogDestination;
   /** The routes of the admin API. Mounted in development only. */
   readonly admin?: readonly ApiMount[];
@@ -274,22 +271,21 @@ export async function buildServer(input: ServerInput): Promise<FastifyInstance> 
     await app.register(
       async (scope) => {
         // The admin API has no login. A page the developer visits must not
-        // reach it through a name that resolves to this machine. A server
-        // that was put on the network in words answers to its name there.
-        if (!input.environment.adminWithoutLoginOnNetwork) {
-          scope.addHook('onRequest', (request, _reply, done) => {
-            done(
-              isLoopbackHostHeader(request.headers.host)
-                ? undefined
-                : refuse(
-                    400,
-                    'headers.host',
-                    'host',
-                    'Until it has a login the admin API answers only to localhost, 127.0.0.1 or [::1].',
-                  ),
-            );
-          });
-        }
+        // reach it through a name that resolves to this server, on this
+        // machine or on the network: the check is never off (ADR 0111).
+        const allowedHosts = new Set(input.environment.allowedHosts);
+        scope.addHook('onRequest', (request, _reply, done) => {
+          done(
+            isAllowedHostHeader(request.headers.host, allowedHosts)
+              ? undefined
+              : refuse(
+                  400,
+                  'headers.host',
+                  'host',
+                  'Until it has a login the admin API answers only to localhost, 127.0.0.1, [::1] and the hosts the server was told it answers to.',
+                ),
+          );
+        });
         scope.addHook('onRequest', (request, _reply, done) => {
           request.actor = DEVELOPMENT_USER;
           done();

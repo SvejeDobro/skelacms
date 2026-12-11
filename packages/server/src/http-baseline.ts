@@ -85,14 +85,23 @@ export function isAllowedOrigin(
   return typeof origin === 'string' && allowed.has(origin);
 }
 
-const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/;
+/** The host of a `Host` header, its port left out: a name, or an IPv6 address in brackets. */
+const HOST_HEADER = /^(\[[0-9a-f:.]+\]|[^:[\]\s/@]+)(?::\d{1,5})?$/;
+const LOOPBACK_NAMES: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**
- * Whether the `Host` header of a request names this machine (ADR 0095).
- * A page on any site can send a request to 127.0.0.1, and a hostile name
- * can be made to resolve to it (DNS rebinding); the browser then sends
- * that name here. Read as text, like the host the server listens on.
+ * Whether the `Host` header of a request to the admin API names this
+ * server (ADR 0095, 0111): a loopback name, or one of the hosts a
+ * development server on the network was told it answers to. A page on any
+ * site can send a request to an address, and a hostile name can be made to
+ * resolve to it (DNS rebinding); the browser then sends that name here.
+ * Read as text and compared whole, in lower case. The check is never off.
  */
-export function isLoopbackHostHeader(host: string | string[] | undefined): boolean {
-  return typeof host === 'string' && LOOPBACK_HOST.test(host.toLowerCase());
+export function isAllowedHostHeader(
+  host: string | string[] | undefined,
+  allowed: ReadonlySet<string>,
+): boolean {
+  if (typeof host !== 'string') return false;
+  const name = HOST_HEADER.exec(host.toLowerCase())?.[1];
+  return name !== undefined && (LOOPBACK_NAMES.has(name) || allowed.has(name));
 }

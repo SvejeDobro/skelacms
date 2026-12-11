@@ -6,6 +6,7 @@ import {
   readFromBody,
   readFromUrl,
   type Refuse,
+  versionOf,
 } from './read-parameters.ts';
 
 /** A value that must never be repeated in a refusal. */
@@ -215,14 +216,14 @@ describe('the parameters of a GET (ADR 0099)', () => {
 
   describe('one document', () => {
     test('takes a locale and fallback', () => {
-      expect(readFromUrl({ locale: 'en', fallback: 'true' }, refuse, true)).toEqual({
+      expect(readFromUrl({ locale: 'en', fallback: 'true' }, refuse, 'document')).toEqual({
         locale: 'en',
         query: { fallback: true },
       });
     });
 
     test.each(['filter', 'sort', 'limit', 'after'])('and not %s', (name) => {
-      expect(refusal(() => readFromUrl({ [name]: 'x' }, refuse, true))).toEqual([
+      expect(refusal(() => readFromUrl({ [name]: 'x' }, refuse, 'document'))).toEqual([
         400,
         'query',
         'unknown',
@@ -268,4 +269,73 @@ describe('the body of a search (ADR 0099)', () => {
       expect(refusal(() => readFromBody({ [name]: 1 }, refuse))).toEqual([400, 'body', 'unknown']);
     },
   );
+});
+
+describe('a write (ADR 0099)', () => {
+  test('takes a locale in its URL and nothing else', () => {
+    expect(readFromUrl({ locale: 'en' }, refuse, 'write')).toEqual({ locale: 'en', query: {} });
+  });
+
+  test.each(['fallback', 'filter', 'sort', 'limit', 'after', 'version', 'force', 'publish'])(
+    'and not %s',
+    (name) => {
+      expect(refusal(() => readFromUrl({ [name]: 'true' }, refuse, 'write'))).toEqual([
+        400,
+        'query',
+        'unknown',
+      ]);
+    },
+  );
+});
+
+describe('the version in If-Match (ADR 0099)', () => {
+  test.each([
+    ['"1"', 1],
+    ['"42"', 42],
+    ['"2147483647"', 2_147_483_647],
+    // Larger than a version can be: the data layer says so, with its own rule.
+    ['"9999999999"', 9_999_999_999],
+  ])('%s is the version %d', (header, version) => {
+    expect(versionOf(header, refuse)).toBe(version);
+  });
+
+  test('without the header the answer is 428', () => {
+    expect(refusal(() => versionOf(undefined, refuse))).toEqual([
+      428,
+      'headers.if-match',
+      'required',
+    ]);
+  });
+
+  test.each([
+    '*',
+    '"1", "2"',
+    '"1","2"',
+    'W/"1"',
+    '1',
+    '""',
+    '"0"',
+    '"01"',
+    '"-1"',
+    '"1.0"',
+    '"1e3"',
+    '" 1"',
+    '"1" ',
+    ' "1"',
+    "'1'",
+    '"abc"',
+    `"${MARKER}"`,
+    '"99999999999"',
+    '',
+  ])('%j is not one strong tag of a version: 400, and it is not repeated', (header) => {
+    expect(refusal(() => versionOf(header, refuse))).toEqual([400, 'headers.if-match', 'format']);
+  });
+
+  test('a header that arrived as a list is refused', () => {
+    expect(refusal(() => versionOf(['"1"', '"1"'], refuse))).toEqual([
+      400,
+      'headers.if-match',
+      'format',
+    ]);
+  });
 });

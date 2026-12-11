@@ -29,6 +29,7 @@ describe('SKELACMS_ENV (ADR 0094)', () => {
       host: '127.0.0.1',
       port: 3000,
       adminWithoutLoginOnNetwork: false,
+      allowedHosts: [],
       logLevel: 'info',
     });
   });
@@ -145,6 +146,7 @@ describe('SKELACMS_HOST and SKELACMS_PORT (ADR 0095)', () => {
       SKELACMS_ENV: 'development',
       SKELACMS_HOST: '0.0.0.0',
       SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'true',
+      SKELACMS_ALLOWED_HOSTS: 'cms.dev.internal',
     });
 
     expect(environment.host).toBe('0.0.0.0');
@@ -176,6 +178,7 @@ describe('SKELACMS_HOST and SKELACMS_PORT (ADR 0095)', () => {
       readEnvironment({
         SKELACMS_ENV: 'development',
         SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'true',
+        SKELACMS_ALLOWED_HOSTS: 'cms.dev.internal',
       }).adminWithoutLoginOnNetwork,
     ).toBe(false);
   });
@@ -255,5 +258,87 @@ describe('what a refusal says', () => {
 
     expect(everything).not.toContain('hunter2');
     expect(everything).not.toContain('db.example');
+  });
+});
+
+describe('SKELACMS_ALLOWED_HOSTS (ADR 0111)', () => {
+  const onNetwork = (more: Record<string, string | undefined> = {}) => ({
+    SKELACMS_ENV: 'development',
+    SKELACMS_HOST: '0.0.0.0',
+    SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'true',
+    ...more,
+  });
+
+  test('a development server on the network does not start without it', () => {
+    const error = refusal(onNetwork());
+
+    expect(variablesOf(error)).toEqual(['SKELACMS_ALLOWED_HOSTS']);
+    expect(error.message).toContain('SKELACMS_ALLOWED_HOSTS=');
+  });
+
+  test('with it the server starts, and the hosts are returned in lower case, once each', () => {
+    const environment = readEnvironment(
+      onNetwork({
+        SKELACMS_ALLOWED_HOSTS: 'cms.dev.internal, 192.168.1.20,CMS.dev.internal,[2001:DB8::1]',
+      }),
+    );
+
+    expect(environment.allowedHosts).toEqual(['cms.dev.internal', '192.168.1.20', '[2001:db8::1]']);
+    expect(environment.adminWithoutLoginOnNetwork).toBe(true);
+  });
+
+  test.each([
+    '',
+    ' ',
+    '*',
+    '*.dev.internal',
+    'cms.dev.internal,',
+    ',cms.dev.internal',
+    'cms.dev.internal,,other',
+    'http://cms.dev.internal',
+    'cms.dev.internal:3000',
+    'cms.dev.internal/admin',
+    'user@cms.dev.internal',
+    'cms dev internal',
+    '2001:db8::1',
+    '-cms.dev.internal',
+    'cms..internal',
+    '.internal',
+    Array.from({ length: 21 }, (_, n) => `h${String(n)}.internal`).join(','),
+  ])('%j is not a list of hosts, and the server does not start', (value) => {
+    const error = refusal(onNetwork({ SKELACMS_ALLOWED_HOSTS: value }));
+
+    expect(variablesOf(error)).toEqual(['SKELACMS_ALLOWED_HOSTS']);
+  });
+
+  test('the unsafe setting requires it on a loopback host too', () => {
+    expect(variablesOf(refusal(onNetwork({ SKELACMS_HOST: '127.0.0.1' })))).toEqual([
+      'SKELACMS_ALLOWED_HOSTS',
+    ]);
+  });
+
+  test.each([
+    [{ SKELACMS_ENV: 'development' }],
+    [{ SKELACMS_ENV: 'development', SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'false' }],
+    [{ SKELACMS_ENV: 'production' }],
+    [{}],
+  ])(
+    'without the unsafe setting it is refused: it restricts nothing by itself (%j)',
+    (variables) => {
+      const error = refusal({ ...variables, SKELACMS_ALLOWED_HOSTS: 'cms.dev.internal' });
+
+      expect(variablesOf(error)).toEqual(['SKELACMS_ALLOWED_HOSTS']);
+    },
+  );
+
+  test('outside development the unsafe setting opens nothing, and the list is not asked for', () => {
+    const environment = readEnvironment({
+      SKELACMS_ENV: 'production',
+      SKELACMS_HOST: '0.0.0.0',
+      SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'true',
+    });
+
+    expect(environment.allowedHosts).toEqual([]);
+    expect(environment.adminWithoutLoginOnNetwork).toBe(false);
   });
 });

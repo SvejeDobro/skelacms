@@ -20,6 +20,15 @@ export const MAX_SORT_LENGTH = 1000;
 
 const LIST_PARAMETERS = ['locale', 'fallback', 'filter', 'sort', 'limit', 'after'] as const;
 const DOCUMENT_PARAMETERS = ['locale', 'fallback'] as const;
+const WRITE_PARAMETERS = ['locale'] as const;
+
+/** Which parameters a request takes: those of a list, of one document, or of a write. */
+export type ParametersOf = 'list' | 'document' | 'write';
+const PARAMETERS: Readonly<Record<ParametersOf, readonly string[]>> = {
+  list: LIST_PARAMETERS,
+  document: DOCUMENT_PARAMETERS,
+  write: WRITE_PARAMETERS,
+};
 
 /** What a request asked to read. Nothing in it is trusted. */
 export interface ReadRequest {
@@ -113,10 +122,14 @@ const WHOLE_NUMBER = /^[1-9]\d{0,8}$/;
  * The parameters of a GET.
  *
  * @param query the query string as the framework parsed it: a string for a parameter, a list for one given twice
- * @param one `true` for a read of one document, which takes `locale` and `fallback` only
+ * @param of which parameters the request takes: a list all six, one document `locale` and `fallback`, a write `locale`
  * @throws what `refuse` makes, for a parameter that is unknown or repeated, and for a filter that is too long or no JSON
  */
-export function readFromUrl(query: unknown, refuse: Refuse, one = false): ReadRequest {
+export function readFromUrl(
+  query: unknown,
+  refuse: Refuse,
+  of: ParametersOf = 'list',
+): ReadRequest {
   // The parser of the framework returns an object with a prototype of its
   // own, so this asks only for an object. Anything else is a mistake of the
   // program: reading it as "no parameters" would ignore what was sent.
@@ -124,7 +137,7 @@ export function readFromUrl(query: unknown, refuse: Refuse, one = false): ReadRe
     throw new TypeError('The query string of a request is an object of its parameters.');
   }
   const input: Record<string, unknown> = Object.fromEntries(Object.entries(query));
-  knownOnce('query', input, one ? DOCUMENT_PARAMETERS : LIST_PARAMETERS, refuse);
+  knownOnce('query', input, PARAMETERS[of], refuse);
   const { locale, fallback, filter, sort, limit, after } = input;
 
   if (fallback !== undefined && fallback !== 'true') {
@@ -158,4 +171,36 @@ export function readFromBody(body: unknown, refuse: Refuse): ReadRequest {
   knownOnce('body', body, LIST_PARAMETERS, refuse);
   const { locale, ...query } = body;
   return { locale, query };
+}
+
+/** One strong tag made of a version and nothing else: `"12"`. */
+const VERSION_TAG = /^"([1-9]\d{0,9})"$/;
+
+/**
+ * The version a save or a publish was based on, from `If-Match` (ADR
+ * 0099). Exactly one strong tag: `*`, a list of tags and a weak tag would
+ * each mean "whatever is there", which is what the version exists to
+ * prevent.
+ *
+ * @throws what `refuse` makes: 428 without the header, 400 for a header that is not one such tag
+ */
+export function versionOf(header: string | string[] | undefined, refuse: Refuse): number {
+  if (header === undefined) {
+    throw refuse(
+      428,
+      'headers.if-match',
+      'required',
+      'This request names the version it was based on: If-Match with the ETag of the document as it was read.',
+    );
+  }
+  const match = typeof header === 'string' ? VERSION_TAG.exec(header) : null;
+  if (match === null) {
+    throw refuse(
+      400,
+      'headers.if-match',
+      'format',
+      'If-Match is exactly one tag as an ETag of a document gave it, for example "3". No "*", no list and no weak tag.',
+    );
+  }
+  return Number(match[1]);
 }

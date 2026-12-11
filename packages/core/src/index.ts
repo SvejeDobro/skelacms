@@ -21,6 +21,7 @@ export type { LoginUserSql } from './data/login-user-sql.ts';
 export type { InstallationRoles } from './data/role-names.ts';
 export {
   ADMIN_ON_NETWORK_VARIABLE,
+  ALLOWED_HOSTS_VARIABLE,
   DEFAULT_HOST,
   DEFAULT_PORT,
   ENV_VARIABLE,
