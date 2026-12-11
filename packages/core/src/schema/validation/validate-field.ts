@@ -7,7 +7,12 @@ import type {
   SlugField,
   TextField,
 } from '../field-definition.ts';
-import { MAX_LENGTH_WITH_PATTERN, MAX_SLUG_LENGTH, PATTERN_FLAGS } from '../field-rules.ts';
+import {
+  MAX_ENUM_VALUE_LENGTH,
+  MAX_LENGTH_WITH_PATTERN,
+  MAX_SLUG_LENGTH,
+  PATTERN_FLAGS,
+} from '../field-rules.ts';
 import { isIsoDate } from './identifiers.ts';
 import { quoteList } from './quote-list.ts';
 
@@ -296,6 +301,14 @@ function checkEnum(
         `${path}.options[${index}].value`,
         ERROR_CODES.CONFIG_DUPLICATE_ENUM_VALUE,
         `The value "${option.value}" is already used by option ${values.indexOf(option.value)}.`,
+      );
+    }
+    // The value is the author's, and may be long: the message does not repeat it.
+    if (Array.from(option.value).length > MAX_ENUM_VALUE_LENGTH) {
+      report(
+        `${path}.options[${index}].value`,
+        ERROR_CODES.CONFIG_INVALID_LIMIT,
+        `The value of an option is at most ${MAX_ENUM_VALUE_LENGTH} characters long.`,
       );
     }
     checkLocalizedText(option.label, `${path}.options[${index}].label`, locales, report);

@@ -566,14 +566,14 @@ describe('the default sort names only what a list can be sorted by', () => {
     }
   });
 
-  test('an enum with a value longer than 200 characters is refused', () => {
+  test('an enum with a value longer than 200 characters is refused as an enum, not as a sort', () => {
     expect(
       sortedBy({
         id: 'fld_aaaaaaac',
         type: 'enum',
         options: [{ value: 'a' }, { value: 'b'.repeat(201) }],
       }),
-    ).toEqual(['defaultSort[1].field: CONFIG_DEFAULT_SORT_NOT_SORTABLE']);
+    ).toEqual(['fields.sorted.options[1].value: CONFIG_INVALID_LIMIT']);
   });
 
   test('a text of at most 200, a slug, an enum and a date are accepted', () => {
@@ -678,6 +678,36 @@ describe('enum fields', () => {
     expect(
       found(withFields({ status: { id: 'fld_aaaaaaab', type: 'enum', options: [] } })),
     ).toEqual(['fields.status.options: CONFIG_ENUM_WITHOUT_OPTIONS']);
+  });
+
+  test('a value is at most 200 characters long, counted as characters', () => {
+    const astral = String.fromCodePoint(0x1f600);
+    const withValue = (value: string) =>
+      withFields({
+        status: { id: 'fld_aaaaaaab', type: 'enum', options: [{ value: 'idea' }, { value }] },
+      });
+    expect(found(withValue('a'.repeat(200)))).toEqual([]);
+    // 200 characters that are 400 UTF-16 units.
+    expect(found(withValue(astral.repeat(200)))).toEqual([]);
+    expect(found(withValue('a'.repeat(201)))).toEqual([
+      'fields.status.options[1].value: CONFIG_INVALID_LIMIT',
+    ]);
+    expect(found(withValue(astral.repeat(201)))).toEqual([
+      'fields.status.options[1].value: CONFIG_INVALID_LIMIT',
+    ]);
+  });
+
+  test('the message about a value that is too long does not repeat it', () => {
+    const issues = validateCollections(
+      [
+        withFields({
+          status: { id: 'fld_aaaaaaab', type: 'enum', options: [{ value: 'x'.repeat(5000) }] },
+        }),
+      ],
+      { locales: ['hr', 'en'] },
+    );
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.message.length).toBeLessThan(200);
   });
 
   test('the same value twice', () => {

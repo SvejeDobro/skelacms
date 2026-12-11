@@ -43,7 +43,7 @@ export const ERROR_CODES = {
   CONFIG_DEFAULT_CONFLICT: 'CONFIG_DEFAULT_CONFLICT',
   /** `default` is not a valid value of the field. */
   CONFIG_INVALID_DEFAULT: 'CONFIG_INVALID_DEFAULT',
-  /** A limit is not a valid value: a negative or fractional length, or a date that does not exist. */
+  /** A limit is not a valid value, or a value is beyond one: a negative or fractional length, a date that does not exist, an enum value that is too long. */
   CONFIG_INVALID_LIMIT: 'CONFIG_INVALID_LIMIT',
   /** A minimum is above its maximum. */
   CONFIG_MIN_ABOVE_MAX: 'CONFIG_MIN_ABOVE_MAX',

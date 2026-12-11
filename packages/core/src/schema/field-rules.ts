@@ -35,11 +35,17 @@ export const MAX_SLUG_LENGTH = 200;
 /**
  * A list is sorted by a text only when the text is at most this long, in
  * code points (plan repository, ADR 0081): a `text` field with a
- * `maxLength` up to this, a slug, an enum whose values are. The value of a
- * sort key goes into the cursor of a list, and the limits of a cursor are
- * derived from this number (ADR 0082), so there is one source for them.
+ * `maxLength` up to this, a slug, an enum. The value of a sort key goes
+ * into the cursor of a list, and the limits of a cursor are derived from
+ * this number (ADR 0082), so there is one source for them.
  */
 export const MAX_SORTABLE_TEXT_LENGTH = 200;
+
+/**
+ * The longest value of an enum, in code points. The config validator
+ * refuses a longer one, so every enum can be sorted by (ADR 0081).
+ */
+export const MAX_ENUM_VALUE_LENGTH = MAX_SORTABLE_TEXT_LENGTH;
 
 /**
  * The limit of a slug field: its own, or the one every slug has.
