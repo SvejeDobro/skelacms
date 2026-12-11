@@ -543,6 +543,23 @@ describe('db migrate', () => {
     expect((await run('schema', 'check', '--locales', 'en', '--print-sql')).code).toBe(2);
   });
 
+  test('--lock-timeout is a whole number of seconds from 1 to 3600, and only for this command', async () => {
+    env = { DATABASE_OWNER_URL: UNREACHABLE };
+
+    for (const value of ['0', '-1', '1.5', '10s', '3601', '']) {
+      const result = await run('db', 'migrate', `--lock-timeout=${value}`);
+      expect(result.code, value).toBe(2);
+      expect(result.err).toContain('--lock-timeout');
+    }
+    // Accepted: the next thing that fails is the connection.
+    expect((await run('db', 'migrate', '--lock-timeout', '30')).err).toContain(
+      'DB_CONNECTION_FAILED',
+    );
+    expect((await run('db', 'bootstrap', '--lock-timeout', '30')).code).toBe(2);
+    expect((await run('schema', 'check', '--locales', 'en', '--lock-timeout', '30')).code).toBe(2);
+    expect((await run('--help')).out).toContain('--lock-timeout');
+  });
+
   test('the files are checked before anything connects: a problem in them has a code', async () => {
     env = { DATABASE_OWNER_URL: UNREACHABLE };
     writeMigration('0001_create_articles.sql', `${HEADER}COMMIT;\n`);

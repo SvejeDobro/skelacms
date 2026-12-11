@@ -6,6 +6,7 @@ import { OWNER_URL_VARIABLE } from '../bootstrap-database.ts';
 import { type DatabaseAddress, parseConnectionString } from '../parse-connection-string.ts';
 import { areInstallationRoles, type InstallationRoles } from '../role-names.ts';
 import { checkServerVersion } from '../server-version.ts';
+import { cmsStateDifferences, readCmsState } from './cms-state.ts';
 import { compareCatalog } from './compare-catalog.ts';
 import { type Migration, readMigrations } from './migration-file.ts';
 import { type AppliedMigration, historyProblems } from './migration-history.ts';
@@ -37,7 +38,28 @@ export interface MigrateInput {
    * nothing and returns the SQL that would run, with the role names filled in.
    */
   readonly mode?: 'apply' | 'print';
+  /**
+   * How long a migration waits for a lock, in milliseconds, before it gives
+   * up and is rolled back. Default: {@link DEFAULT_LOCK_TIMEOUT_MS}.
+   */
+  readonly lockTimeoutMs?: number;
 }
+
+/**
+ * Ten seconds. A migration that waits for a table behind a long query of the
+ * server holds up every query that comes after it, reads included. Better
+ * that it gives up and is run again.
+ */
+export const DEFAULT_LOCK_TIMEOUT_MS = 10_000;
+
+/** The SQLSTATE of "lock not available": a lock timeout. */
+const LOCK_NOT_AVAILABLE = '55P03';
+
+const isLockTimeout = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  'code' in error &&
+  error.code === LOCK_NOT_AVAILABLE;
 
 export interface MigrateResult {
   readonly database: string;
@@ -197,9 +219,23 @@ async function step(
   address: DatabaseAddress,
   migrations: readonly Migration[],
   mode: 'apply' | 'print',
+  lockTimeoutMs: number,
 ): Promise<Step> {
+  // Before anything can wait: the timeout holds for the lock of the runner
+  // and for every lock the SQL of the migration takes.
+  await client.query(MIGRATION_SESSION.setLockTimeout, [String(lockTimeoutMs)]);
+  const waited = `${lockTimeoutMs / 1000} ${lockTimeoutMs === 1000 ? 'second' : 'seconds'}`;
   // Two runners at once: the second waits here, and then finds the work done.
-  await client.query("select pg_advisory_xact_lock(hashtext('cms.migrate'))");
+  try {
+    await client.query("select pg_advisory_xact_lock(hashtext('cms.migrate'))");
+  } catch (error) {
+    if (!isLockTimeout(error)) throw error;
+    throw fail(
+      ERROR_CODES.DB_MIGRATION_LOCK_TIMEOUT,
+      `The lock that lets one migration run at a time was not free within ${waited}: another "skelacms db migrate" is running on ${address.redacted}, or a session holds its advisory lock. Nothing was changed. Run the command again, or wait longer with --lock-timeout.`,
+      { lock: 'migrations', lockTimeoutMs },
+    );
+  }
   const roles = await enter(client);
 
   const applied = await readApplied(client);
@@ -238,11 +274,21 @@ async function step(
   }
 
   const before = await client.query<{ id: string }>('select pg_current_xact_id()::text as id');
+  const session = await client.query<{ lockTimeout: string }>(MIGRATION_SESSION.read);
+  const cms = await readCmsState(client);
   try {
     // The simple protocol: several statements, no parameters.
     await client.query(sql);
   } catch (error) {
     const cause = address.withoutSecrets(error);
+    if (isLockTimeout(error)) {
+      throw fail(
+        ERROR_CODES.DB_MIGRATION_LOCK_TIMEOUT,
+        `${next.sqlFile} did not get a lock on a table within ${waited}: a query or an open transaction of another session holds it (${cause.message}). The migration was rolled back and nothing was changed; the migrations before it stay applied. Run the command again when the table is free, or wait longer with --lock-timeout.`,
+        { lock: 'table', file: next.sqlFile, lockTimeoutMs },
+        cause,
+      );
+    }
     throw fail(
       ERROR_CODES.DB_MIGRATION_FAILED,
       `${next.sqlFile} failed: ${cause.message}. The migration was rolled back; the migrations before it stay applied.`,
@@ -256,7 +302,7 @@ async function step(
   const after = await client.query<{ id: string; user: string }>(
     'select pg_current_xact_id()::text as id, current_user::text as "user"',
   );
-  const path = await client.query<{ path: string }>(MIGRATION_SESSION.readSearchPath);
+  const path = await client.query<{ path: string; lockTimeout: string }>(MIGRATION_SESSION.read);
   const left =
     after.rows[0]?.id !== before.rows[0]?.id
       ? 'ended the transaction it was given. What it did before that is committed and cannot be rolled back: compare the database with the snapshots by hand'
@@ -264,12 +310,22 @@ async function step(
         ? 'left the owner role'
         : path.rows[0]?.path !== ''
           ? 'changed the search path'
-          : undefined;
+          : path.rows[0].lockTimeout !== session.rows[0]?.lockTimeout
+            ? 'changed the lock timeout'
+            : undefined;
   if (left !== undefined) {
     throw fail(
       ERROR_CODES.DB_MIGRATION_FAILED,
-      `${next.sqlFile} ${left}. A migration runs inside one transaction, as the owner role, with an empty search path, and changes none of the three.`,
+      `${next.sqlFile} ${left}. A migration runs inside one transaction, as the owner role, with an empty search path and the lock timeout of the runner, and changes none of them.`,
       { file: next.sqlFile },
+    );
+  }
+  const changedInCms = cmsStateDifferences(cms, await readCmsState(client));
+  if (changedInCms.length > 0) {
+    throw fail(
+      ERROR_CODES.DB_MIGRATION_CHANGED_CMS,
+      `${next.sqlFile} changed the schema cms. A migration never does: the bootstrap creates what is in it, and this command records the migration itself. The migration was rolled back. What changed:${listed(changedInCms)}`,
+      { file: next.sqlFile, changes: changedInCms },
     );
   }
   await requireState(
@@ -304,6 +360,11 @@ async function step(
  */
 export async function runMigrations(input: MigrateInput): Promise<MigrateResult> {
   const mode = input.mode ?? 'apply';
+  const lockTimeoutMs = input.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS;
+  // Zero would mean "wait for ever" to PostgreSQL.
+  if (!Number.isInteger(lockTimeoutMs) || lockTimeoutMs < 1 || lockTimeoutMs > 3_600_000) {
+    throw new RangeError('lockTimeoutMs must be a whole number of milliseconds from 1 to 3600000.');
+  }
   const { issues, migrations } = readMigrations(input.files);
   const first = issues[0];
   if (first !== undefined) {
@@ -326,7 +387,7 @@ export async function runMigrations(input: MigrateInput): Promise<MigrateResult>
       await client.query('begin');
       let result: Step;
       try {
-        result = await step(client, address, migrations, mode);
+        result = await step(client, address, migrations, mode, lockTimeoutMs);
         await client.query(mode === 'print' ? 'rollback' : 'commit');
       } catch (error) {
         await client.query('rollback');

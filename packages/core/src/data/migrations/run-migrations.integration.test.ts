@@ -44,8 +44,13 @@ let deliveryUrl: string;
 let admin: Client;
 let delivery: Client;
 
-const migrate = (files: readonly File[], mode?: 'apply' | 'print') =>
-  runMigrations({ connectionString: installation.deployUrl, files, ...(mode ? { mode } : {}) });
+const migrate = (files: readonly File[], mode?: 'apply' | 'print', lockTimeoutMs?: number) =>
+  runMigrations({
+    connectionString: installation.deployUrl,
+    files,
+    ...(mode ? { mode } : {}),
+    ...(lockTimeoutMs === undefined ? {} : { lockTimeoutMs }),
+  });
 
 async function refusal(action: Promise<unknown>): Promise<CmsError> {
   try {
@@ -441,6 +446,134 @@ describe('a migration edited by hand before it was applied', () => {
     );
     expect(error.message).toContain('invalid transaction termination');
     expect(await applied()).toEqual([1]);
+  });
+});
+
+describe('a migration never changes cms', () => {
+  const edited = (extra: string): File[] =>
+    withFile(CHAIN, '0002_add_teaser.sql', (sql) => `${sql}${extra}\n`);
+
+  async function refusedForCms(extra: string): Promise<CmsError> {
+    const error = await refusedWith(migrate(edited(extra)), ERROR_CODES.DB_MIGRATION_CHANGED_CMS);
+    expect(error.message).toContain('0002_add_teaser.sql changed the schema cms');
+    expect(await applied()).toEqual([1]);
+    return error;
+  }
+
+  test('a function created in cms is named, and the migration is rolled back', async () => {
+    const error = await refusedForCms(
+      'create function cms.helper() returns int language sql as $$ select 1 $$;',
+    );
+    expect(error.message).toContain('new or changed: the function cms.helper()');
+    expect(
+      await installation.asSuperuser("select 1 from pg_proc where proname = 'helper'"),
+    ).toEqual([]);
+  });
+
+  test('a table created in cms', async () => {
+    const error = await refusedForCms('create table cms.notes (x int);');
+    expect(error.message).toContain('the relation cms.notes');
+  });
+
+  test('a changed row of cms.installation, without its content in the message', async () => {
+    const error = await refusedForCms('update cms.installation set bootstrapped_at = now();');
+    expect(error.message).toContain('the content of cms.installation was changed');
+    expect(error.message).not.toContain(roles.admin);
+  });
+
+  test('a row written to cms.migrations by the file itself', async () => {
+    const error = await refusedForCms(
+      "insert into cms.migrations (number, name, sql_checksum, snapshot_checksum, hash_before, hash_after) values (9, 'x', 'x', 'x', 'x', 'x');",
+    );
+    expect(error.message).toContain('the content of cms.migrations was changed');
+  });
+
+  test('a grant on a table of cms', async () => {
+    const error = await refusedForCms('grant insert on cms.migrations to {{skelacms:admin}};');
+    expect(error.message).toContain('the relation cms.migrations');
+  });
+
+  test('a changed column of a table of cms', async () => {
+    await refusedForCms('alter table cms.migrations alter column name drop not null;');
+  });
+
+  test('a migration that leaves cms alone still records itself', async () => {
+    expect((await migrate(CHAIN)).migrations).toHaveLength(3);
+    expect(await applied()).toEqual([1, 2, 3]);
+  });
+});
+
+describe('a lock that is not free', () => {
+  const TIMEOUT = 300;
+  let other: Client;
+
+  beforeAll(async () => {
+    other = await installation.connect(installation.superuserUrl);
+  });
+
+  /** Runs while another session holds something in an open transaction. */
+  async function whileHeld(sql: string, action: () => Promise<void>): Promise<void> {
+    await other.query('begin');
+    try {
+      await other.query(sql);
+      await action();
+    } finally {
+      await other.query('rollback');
+    }
+  }
+
+  test('another run holds the lock of migrations: gives up in time, changes nothing, says so', async () => {
+    await whileHeld("select pg_advisory_xact_lock(hashtext('cms.migrate'))", async () => {
+      const started = Date.now();
+      const error = await refusedWith(
+        migrate(CHAIN, 'apply', TIMEOUT),
+        ERROR_CODES.DB_MIGRATION_LOCK_TIMEOUT,
+      );
+      expect(Date.now() - started).toBeLessThan(5000);
+      expect(error.message).toContain('was not free within 0.3 seconds');
+      expect(error.message).toContain('Run the command again');
+      expect(error.details).toMatchObject({ lock: 'migrations' });
+    });
+    expect(await applied()).toEqual([]);
+    expect(await tables()).toEqual([]);
+  });
+
+  test('a session that only read from a table the migration changes: the same', async () => {
+    await migrate(ONE);
+    await whileHeld('select 1 from content.articles__locales', async () => {
+      const started = Date.now();
+      const error = await refusedWith(
+        migrate(CHAIN, 'apply', TIMEOUT),
+        ERROR_CODES.DB_MIGRATION_LOCK_TIMEOUT,
+      );
+      expect(Date.now() - started).toBeLessThan(5000);
+      expect(error.message).toContain(
+        '0002_add_teaser.sql did not get a lock on a table within 0.3 seconds',
+      );
+      expect(error.message).toContain('Run the command again');
+      expect(error.details).toMatchObject({ lock: 'table', file: '0002_add_teaser.sql' });
+      expect(error.cause).toBeInstanceOf(Error);
+    });
+    expect(await applied()).toEqual([1]);
+    // Once the table is free, the same command goes through.
+    expect((await migrate(CHAIN, 'apply', TIMEOUT)).migrations.map((m) => m.number)).toEqual([
+      2, 3,
+    ]);
+  });
+
+  test('a block in the file cannot lift the timeout: caught after the fact', async () => {
+    const files = withFile(
+      CHAIN,
+      '0002_add_teaser.sql',
+      (sql) => `${sql}do $$ begin perform set_config('lock_timeout', '0', true); end $$;\n`,
+    );
+    const error = await refusedWith(migrate(files), ERROR_CODES.DB_MIGRATION_FAILED);
+    expect(error.message).toContain('changed the lock timeout');
+    expect(await applied()).toEqual([1]);
+  });
+
+  test('a timeout of zero, which would wait for ever, is not accepted', async () => {
+    await expect(migrate(CHAIN, 'apply', 0)).rejects.toThrow(RangeError);
   });
 });
 

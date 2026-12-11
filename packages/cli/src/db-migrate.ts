@@ -11,6 +11,8 @@ export interface DbMigrateOptions {
   readonly directory: string;
   /** Print the SQL that would run, with the role names filled in, and apply nothing. */
   readonly printSql: boolean;
+  /** How long a migration waits for a lock, in seconds. `undefined` for the default of the runner. */
+  readonly lockTimeoutSeconds: number | undefined;
 }
 
 /**
@@ -46,6 +48,9 @@ export async function dbMigrate(options: DbMigrateOptions, io: CliIo): Promise<n
     connectionString,
     files,
     mode: options.printSql ? 'print' : 'apply',
+    ...(options.lockTimeoutSeconds === undefined
+      ? {}
+      : { lockTimeoutMs: options.lockTimeoutSeconds * 1000 }),
   });
 
   if (options.printSql) {

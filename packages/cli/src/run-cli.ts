@@ -21,6 +21,7 @@ skelacms db migrate     Applies the pending migrations from the folder "migratio
                         checks that the files of applied migrations are unchanged
                         and that the tables are what the last one describes; a
                         database changed by hand is refused. Safe to run again.
+                        Gives up when it cannot get a lock in time; see --lock-timeout.
                         Connects with DATABASE_OWNER_URL, as "db bootstrap" does.
 
 Options for the schema commands and for "db migrate":
@@ -43,6 +44,10 @@ Options for "db migrate":
   --print-sql         Applies nothing. Makes the same checks and prints the SQL of
                       the pending migrations, with the role names of this database
                       filled in: a migration file names roles by placeholder.
+  --lock-timeout <s>  How many seconds a migration waits for a lock, on a table or
+                      on another run, before it gives up and is rolled back.
+                      A whole number from 1 to 3600. Default: 10. A migration that
+                      waits for a table holds up every query that comes after it.
 
   -h, --help          Shows this text.
 
@@ -70,6 +75,7 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
           retire: { type: 'string', multiple: true, default: [] },
           'role-prefix': { type: 'string' },
           'print-sql': { type: 'boolean', default: false },
+          'lock-timeout': { type: 'string' },
           help: { type: 'boolean', short: 'h', default: false },
         },
       });
@@ -92,7 +98,9 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
       ) {
         throw new UsageError('"db bootstrap" takes --role-prefix and no other option.');
       }
-      if (values['print-sql']) throw new UsageError('--print-sql works only with "db migrate".');
+      if (values['print-sql'] || values['lock-timeout'] !== undefined) {
+        throw new UsageError('--print-sql and --lock-timeout work only with "db migrate".');
+      }
       return await dbBootstrap({ rolePrefix: values['role-prefix'] }, io);
     }
     if (command === 'db migrate') {
@@ -101,11 +109,28 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
         values.retire.length > 0 ||
         values['role-prefix'] !== undefined
       ) {
-        throw new UsageError('"db migrate" takes --dir and --print-sql and no other option.');
+        throw new UsageError(
+          '"db migrate" takes --dir, --print-sql and --lock-timeout and no other option.',
+        );
       }
-      return await dbMigrate({ directory: values.dir, printSql: values['print-sql'] }, io);
+      const timeout = values['lock-timeout'];
+      if (timeout !== undefined && (!/^[1-9][0-9]{0,3}$/.test(timeout) || Number(timeout) > 3600)) {
+        throw new UsageError(
+          '--lock-timeout is a whole number of seconds from 1 to 3600: --lock-timeout 30',
+        );
+      }
+      return await dbMigrate(
+        {
+          directory: values.dir,
+          printSql: values['print-sql'],
+          lockTimeoutSeconds: timeout === undefined ? undefined : Number(timeout),
+        },
+        io,
+      );
     }
-    if (values['print-sql']) throw new UsageError('--print-sql works only with "db migrate".');
+    if (values['print-sql'] || values['lock-timeout'] !== undefined) {
+      throw new UsageError('--print-sql and --lock-timeout work only with "db migrate".');
+    }
     if (command !== 'schema check' && command !== 'schema lock') {
       throw new UsageError(`There is no command "${command}".`);
     }

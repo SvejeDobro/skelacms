@@ -147,6 +147,10 @@ export const ERROR_CODES = {
   DB_MIGRATION_RESULT_DIFFERS: 'DB_MIGRATION_RESULT_DIFFERS',
   /** The SQL of a migration failed, or left the transaction, the role or the search path it was given. Rolled back where that is still possible. */
   DB_MIGRATION_FAILED: 'DB_MIGRATION_FAILED',
+  /** A lock was not given within the lock timeout: another run migrates, or a query of the server holds a table. Rolled back; the command can be run again. */
+  DB_MIGRATION_LOCK_TIMEOUT: 'DB_MIGRATION_LOCK_TIMEOUT',
+  /** The SQL of a migration changed something in the schema `cms`, which only the bootstrap and the runner write. Rolled back. */
+  DB_MIGRATION_CHANGED_CMS: 'DB_MIGRATION_CHANGED_CMS',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
