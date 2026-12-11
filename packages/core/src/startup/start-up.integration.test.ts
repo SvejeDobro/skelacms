@@ -326,44 +326,51 @@ describe('connecting', () => {
 });
 
 describe('TLS to the database (ADR 0104)', () => {
-  test('in development a string that asks for less than verified TLS on another host is a warning, given before anything connects', async () => {
-    const error = await refusal(
-      start(
-        development({
-          SKELACMS_MIGRATE_ON_START: 'false',
-          DATABASE_DELIVERY_URL: `postgres://api:${PASSWORD}@db.invalid/shop?sslmode=require`,
-        }),
-        { pools: { delivery: { shorterLimits: { acquireTimeoutMs: 1000 } } } },
-      ),
-    );
-
-    // db.invalid is no host: the start fails at connecting, after the warning.
-    expect(['DB_CONNECTION_FAILED', 'DB_POOL_TIMEOUT']).toContain(error.code);
-    expect(warnings.map((warning) => [warning.step, warning.code])).toEqual([
-      ['tls', 'DB_TLS_REQUIRED'],
-    ]);
-    expect(warnings[0]?.message).toContain('DATABASE_DELIVERY_URL');
-    expect(warnings[0]?.message).toContain('runs as development');
-    expect(JSON.stringify(warnings)).not.toContain(PASSWORD);
-  });
-
-  test('with the unsafe setting production starts towards such a database, and warns at every start', async () => {
-    for (let run = 0; run < 2; run += 1) {
-      warnings = [];
-      await refusal(
-        start(
-          production({
-            SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS: 'true',
-            DATABASE_DELIVERY_URL: `postgres://api:${PASSWORD}@db.invalid/shop`,
+  test.each(['development', 'test', 'production'])(
+    'in %s a string that asks for less than verified TLS on another host is refused before anything connects (ADR 0109)',
+    async (environment) => {
+      for (const variable of [
+        'DATABASE_ADMIN_URL',
+        'DATABASE_DELIVERY_URL',
+        'DATABASE_OWNER_URL',
+      ]) {
+        const error = await refusal(
+          start({
+            ...development({ SKELACMS_ENV: environment, SKELACMS_MIGRATE_ON_START: 'true' }),
+            [variable]: `postgres://someone:${PASSWORD}@db.invalid/shop?sslmode=require`,
           }),
-          { pools: { delivery: { shorterLimits: { acquireTimeoutMs: 1000 } } } },
-        ),
-      );
+        );
 
-      expect(warnings.map((warning) => warning.code)).toEqual(['DB_TLS_REQUIRED']);
-      expect(warnings[0]?.message).toContain('SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS is set');
-    }
-  });
+        expect(error.code, variable).toBe('DB_TLS_REQUIRED');
+        expect(JSON.stringify([error.message, error.details])).not.toContain(PASSWORD);
+      }
+      expect(warnings).toEqual([]);
+      expect(filesRead).toBe(0);
+    },
+  );
+
+  test.each(['development', 'production'])(
+    'with the unsafe setting %s starts towards such a database, and warns at every start',
+    async (environment) => {
+      for (let run = 0; run < 2; run += 1) {
+        warnings = [];
+        await refusal(
+          start(
+            production({
+              SKELACMS_ENV: environment,
+              SKELACMS_MIGRATE_ON_START: 'false',
+              SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS: 'true',
+              DATABASE_DELIVERY_URL: `postgres://api:${PASSWORD}@db.invalid/shop`,
+            }),
+            { pools: { delivery: { shorterLimits: { acquireTimeoutMs: 1000 } } } },
+          ),
+        );
+
+        expect(warnings.map((warning) => warning.code)).toEqual(['DB_TLS_REQUIRED']);
+        expect(warnings[0]?.message).toContain('SKELACMS_UNSAFE_DATABASE_WITHOUT_TLS is set');
+      }
+    },
+  );
 
   test('a database on this machine without TLS is neither a warning nor a problem', async () => {
     await migrate();
@@ -503,7 +510,22 @@ describe('the database against the definitions (ADR 0050, 0052)', () => {
     expect(await refusedAt(start(production()), 'catalog')).toContain('DB_CATALOG_DIFFERS');
   });
 
-  test('in development a difference is a warning with the same text, and the server starts', async () => {
+  test('in development with migrating on, a database changed by hand stops the server: the runner compares first (ADR 0108)', async () => {
+    await start(development());
+    await started?.close();
+    await installation.asSuperuser(
+      `set role ${roles.owner}; alter table content.articles add column added_by_hand text`,
+    );
+
+    const error = await refusal(start(development()));
+
+    expect(error.code).toBe('DB_MIGRATION_DATABASE_DIFFERS');
+    expect(error.message).toContain('added_by_hand');
+    expect(warnings).toEqual([]);
+    expect(await sessionsOf(adminUrl, deliveryUrl, installation.deployUrl)).toBe(0);
+  });
+
+  test('in development without migrating a difference is a warning with the same text, and the server starts', async () => {
     await start(development());
     await started?.close();
     await installation.asSuperuser(

@@ -4,7 +4,7 @@ import {
   connectionProblems,
   DELIVERY_URL_VARIABLE,
 } from '../data/check-server-connections.ts';
-import { type DatabaseSettings, readDatabaseSettings } from '../data/database-settings.ts';
+import { readDatabaseSettings } from '../data/database-settings.ts';
 import {
   type AdminHandle,
   type Database,
@@ -221,18 +221,25 @@ function partsOf(config: unknown): Omit<ProjectConfig, 'collections'> & {
  * | `definitions`: the value check, and that the migration engine can express them | stops | stops |
  * | `lockfile`: the hashes of the definitions against the lockfile | stops | warns |
  * | `connect`: both pools connect; the version of PostgreSQL | stops | stops |
- * | `tls`: the database sees TLS where a connection was opened with it (ADR 0104) | stops | warns |
+ * | `tls`: the database sees TLS where a connection was opened with it (ADR 0104, 0109) | stops | stops |
  * | `migrate`: when it is on, the migration files are applied, on a connection of their own that is closed before the next step | stops | stops |
  * | `connections`: what each connection is and may do (ADR 0046) | stops | warns |
  * | `limits`: the timeouts are in force on both pools (ADR 0096) | stops | stops |
  * | `storageHash`: the definitions against the database (ADR 0052) | stops | stops |
- * | `catalog`: the catalog against the storage model, whole (ADR 0050) | stops | warns |
+ * | `catalog`: the catalog against the storage model, whole (ADR 0050, 0108) | stops | warns, when the server does not migrate |
  * | `collations`: the ICU collation of every locale exists (ADR 0077) | stops | stops |
  * | `collationVersions`: recorded against actual | warns | warns |
  *
- * Within a step every problem is reported, not the first. A database on
- * another host without verified TLS is a warning at every start wherever
- * it is accepted at all: through the unsafe setting, or in development.
+ * Within a step every problem is reported, not the first.
+ *
+ * TLS does not depend on the environment (ADR 0109): a database on another
+ * host without verified TLS is refused everywhere, and where the unsafe
+ * setting accepts it, that is a warning at every start.
+ *
+ * When the server migrates, which is the default in development, a
+ * database that was changed by hand stops it there as well: the migration
+ * runner makes the comparison of `catalog` first and refuses (ADR 0108).
+ * The warning is reached only with `SKELACMS_MIGRATE_ON_START=false`.
  *
  * It never generates a migration: when the definitions are ahead of the
  * migration files it stops and names `skelacms db generate` (ADR 0094).
@@ -267,48 +274,31 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
   const parts = partsOf(input.config);
 
   /**
-   * In development a connection string that asks for less than verified
-   * TLS on another host is taken as written, with a warning (ADR 0104).
-   * Only then: a string that asks for nothing is verified there as
-   * everywhere. The same warning is given where the unsafe setting let
-   * the string through.
+   * A connection string is read once, and the environment decides nothing
+   * about TLS (ADR 0109): a string that asks for less than verified TLS on
+   * another host is refused here, in development as anywhere. Where the
+   * unsafe setting let one through, that is said at every start.
    */
-  const addressOf = (
-    variable: string,
-    purpose: string,
-  ): { readonly address: DatabaseAddress; readonly settings: DatabaseSettings } => {
-    const text = connectionStringOf(variables, variable, purpose);
-    let used = settings;
-    let address: DatabaseAddress;
-    try {
-      address = parseConnectionString(text, variable, settings);
-    } catch (error) {
-      const isWeak = error instanceof CmsError && error.code === ERROR_CODES.DB_TLS_REQUIRED;
-      if (strict || !isWeak) throw error;
-      used = { ...settings, withoutTls: true };
-      address = parseConnectionString(text, variable, used);
-    }
-    for (const problem of weakTlsProblems(variable, address, settings)) {
-      warn({ step: 'tls', ...problem });
-    }
-    return { address, settings: used };
+  const addressOf = (variable: string, purpose: string): DatabaseAddress => {
+    const address = parseConnectionString(
+      connectionStringOf(variables, variable, purpose),
+      variable,
+      settings,
+    );
+    for (const problem of weakTlsProblems(variable, address)) warn({ step: 'tls', ...problem });
+    return address;
   };
-  const adminAddress = addressOf(
-    ADMIN_URL_VARIABLE,
-    'the server: the admin API and every write',
-  ).address;
-  const deliveryAddress = addressOf(DELIVERY_URL_VARIABLE, 'the delivery API').address;
+  const adminAddress = addressOf(ADMIN_URL_VARIABLE, 'the server: the admin API and every write');
+  const deliveryAddress = addressOf(DELIVERY_URL_VARIABLE, 'the delivery API');
   // Read only when the server migrates (ADR 0047).
-  const owner = environment.migrateOnStart
-    ? {
-        text: connectionStringOf(
-          variables,
-          OWNER_URL_VARIABLE,
-          'the user that deploys, which migrating at startup needs',
-        ),
-        settings: addressOf(OWNER_URL_VARIABLE, 'the user that deploys').settings,
-      }
+  const ownerText = environment.migrateOnStart
+    ? connectionStringOf(
+        variables,
+        OWNER_URL_VARIABLE,
+        'the user that deploys, which migrating at startup needs',
+      )
     : undefined;
+  if (ownerText !== undefined) addressOf(OWNER_URL_VARIABLE, 'the user that deploys');
 
   // --- definitions ---
   must(
@@ -337,7 +327,7 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
   );
 
   // --- migrate, the part without a database: never from files that are behind ---
-  const migrationFiles = owner === undefined ? undefined : await input.readMigrationFiles();
+  const migrationFiles = ownerText === undefined ? undefined : await input.readMigrationFiles();
   if (migrationFiles !== undefined) {
     const read = readMigrations(migrationFiles);
     // A chain with issues is reported by the runner, with its own codes.
@@ -368,7 +358,7 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
         await checkServerVersion(onDelivery);
 
         step = 'tls';
-        should(step, [
+        must(step, [
           ...brokenTlsProblems(ADMIN_URL_VARIABLE, adminAddress, await sessionIsEncrypted(onAdmin)),
           ...brokenTlsProblems(
             DELIVERY_URL_VARIABLE,
@@ -381,11 +371,11 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
         // On a connection of its own, which the runner closes before it
         // returns: no request is ever served while it exists (ADR 0047).
         const migrated =
-          owner === undefined || migrationFiles === undefined
+          ownerText === undefined || migrationFiles === undefined
             ? undefined
             : await runMigrations({
-                connectionString: owner.text,
-                settings: owner.settings,
+                connectionString: ownerText,
+                settings,
                 files: migrationFiles,
               });
 
