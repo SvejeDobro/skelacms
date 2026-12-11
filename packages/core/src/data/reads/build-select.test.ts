@@ -86,7 +86,9 @@ describe('the statement of a read', () => {
         `pg_catalog.to_char("m"."published_on", 'YYYY-MM-DD') as "published_on",`,
         '"m"."status" as "status",',
         '"l"."slug" as "slug",',
-        '"l"."title" as "title"',
+        '"l"."title" as "title",',
+        // When it was published, and no counter of versions (ADR 0088).
+        `pg_catalog.to_char("m"."_published_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "_published_at"`,
         'from "published"."content" as "m"',
         'left join "published"."content__locales" as "l" on "l"."_document_id" = "m"."id" and "l"."_locale" = $1',
         'where (("l"."title" COLLATE "hr-x-icu") ILIKE $2 ESCAPE $3',
@@ -105,6 +107,11 @@ describe('the statement of a read', () => {
     const statement = compiled('working', {});
     expect(statement.sql).toContain('"m"."internal_note" as "internal_note"');
     expect(statement.sql).toContain('"m"."_version" as "_version"');
+    // What the status is derived from (ADR 0084), and the time formatted by the database.
+    expect(statement.sql).toContain('"m"."_published_version" as "_published_version"');
+    expect(statement.sql).toContain(
+      `pg_catalog.to_char("m"."_published_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "_published_at"`,
+    );
     expect(statement.sql).toContain('from "content"."content" as "m"');
     expect(statement.sql).toContain(
       'order by "m"."_created_at" desc nulls last, "m"."id" desc nulls last',

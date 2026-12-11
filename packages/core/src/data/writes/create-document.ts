@@ -10,6 +10,8 @@ import { checkWrite, writeRefused, type WriteValue } from './check-write.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
 import {
   columnsOf,
+  publishedState,
+  publishedStateColumns,
   systemColumns,
   systemFields,
   WORKING,
@@ -84,7 +86,10 @@ export async function createDocument<Collection extends CollectionDefinition>(
           _created_by: actor,
           _updated_by: actor,
         })
-        .returning(systemColumns)
+        .returning((expression) => [
+          ...systemColumns(expression),
+          ...(collection.drafts ? publishedStateColumns(expression) : []),
+        ])
         .executeTakeFirstOrThrow();
 
       if (Object.keys(localized).length > 0) {
@@ -104,7 +109,13 @@ export async function createDocument<Collection extends CollectionDefinition>(
   );
   // The shape is the collection's by construction: one entry for each field
   // of the definition, and the system fields from the row.
-  return { ...fields, ...systemFields(written.system) } as WrittenDocument<Collection>;
+  const system = systemFields(written.system);
+  return {
+    ...fields,
+    ...system,
+    // What the row says, not what a new document must be: the database's word.
+    ...(collection.drafts ? publishedState(system._version, written.system) : {}),
+  } as WrittenDocument<Collection>;
 }
 
 function generatedDefault(from: 'now' | 'uuid'): WriteValue {

@@ -21,8 +21,40 @@ export interface SystemFields {
   readonly _updatedAt: string;
 }
 
-/** A document as a write returns it: in the working state, in the locale of the write. */
+/**
+ * How the working state of a document relates to the published one (plan
+ * repository, ADR 0084, 0088). **Exactly these three values, for good:**
+ * approval and scheduling are values of their own when they arrive.
+ */
+export type DocumentStatus = 'draft' | 'published' | 'changed';
+
+/** What a document in the working state says about its published state (ADR 0088). */
+export interface PublishedState {
+  /** `draft`: not published. `published`: as it is now. `changed`: saved since. */
+  readonly _status: DocumentStatus;
+  /** When it was last published, like the other times; `null` for a draft. */
+  readonly _publishedAt: string | null;
+}
+
+/**
+ * The published state, for a collection with drafts; nothing for one
+ * without. A collection whose type does not say may have it.
+ */
+export type PublishedStateOf<Collection extends CollectionDefinition> =
+  Collection extends CollectionDefinition<string, infer Drafts>
+    ? [Drafts] extends [true]
+      ? PublishedState
+      : [Drafts] extends [false]
+        ? unknown
+        : Partial<PublishedState>
+    : never;
+
+/**
+ * A document in the working state, in one locale: what a write returns and
+ * what a read of `working` returns. One shape for both.
+ */
 export type WrittenDocument<Collection extends CollectionDefinition> = SystemFields &
+  PublishedStateOf<Collection> &
   Omit<InferDocument<Collection>, 'id'>;
 
 /**
@@ -60,6 +92,21 @@ export function systemColumns(expression: ExpressionBuilder<Tables, string>) {
   ];
 }
 
+/**
+ * The two columns of the working row that say what is published (ADR
+ * 0084), read back with the system columns in a collection with drafts.
+ */
+export function publishedStateColumns(expression: ExpressionBuilder<Tables, string>) {
+  return [
+    expression.ref('_published_version').as('_published_version'),
+    sql<
+      string | null
+    >`pg_catalog.to_char(${expression.ref('_published_at')} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`.as(
+      '_published_at',
+    ),
+  ];
+}
+
 function time(expression: ExpressionBuilder<Tables, string>, column: string) {
   return sql<string>`pg_catalog.to_char(${expression.ref(column)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`.as(
     column,
@@ -90,6 +137,37 @@ export function systemFields(row: Readonly<Record<string, unknown>>): SystemFiel
     throw new TypeError('The database returned system columns that are not what a document has.');
   }
   return { id, _version: version, _createdAt: createdAt, _updatedAt: updatedAt };
+}
+
+/**
+ * The status of a document, from the two columns of its working row and
+ * its version (ADR 0084): a draft has neither, and it is `changed` when
+ * the version that is published is not the one it has now.
+ *
+ * @throws TypeError when the row holds one of the two without the other, which only publish and unpublish write, together
+ */
+export function publishedState(
+  version: number,
+  row: Readonly<Record<string, unknown>>,
+): PublishedState {
+  const publishedVersion = row['_published_version'] ?? null;
+  const publishedAt = row['_published_at'] ?? null;
+  if (publishedVersion === null && publishedAt === null) {
+    return { _status: 'draft', _publishedAt: null };
+  }
+  if (
+    typeof publishedVersion !== 'number' ||
+    !Number.isInteger(publishedVersion) ||
+    publishedVersion > version ||
+    typeof publishedAt !== 'string' ||
+    !TIME.test(publishedAt)
+  ) {
+    throw new TypeError('The database returned system columns that are not what a document has.');
+  }
+  return {
+    _status: publishedVersion === version ? 'published' : 'changed',
+    _publishedAt: publishedAt,
+  };
 }
 
 /**

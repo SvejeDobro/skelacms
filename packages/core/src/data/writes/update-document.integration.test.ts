@@ -113,6 +113,8 @@ describe('updating a document', () => {
       _version: 2,
       _createdAt: created._createdAt,
       _updatedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) as unknown,
+      _status: 'draft',
+      _publishedAt: null,
       title: 'Drugi',
       slug: 'prvi',
       body: null,

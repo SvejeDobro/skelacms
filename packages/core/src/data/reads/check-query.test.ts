@@ -341,6 +341,23 @@ describe('a private field', () => {
     ]);
   });
 
+  test.each(['_status', '_publishedAt', '_publishedVersion', '_published_at', '_version'])(
+    'no query can name %s, in either perspective: the answer is that of a field that does not exist',
+    (name) => {
+      for (const perspective of ['published', 'working'] as const) {
+        const answer = (asked: string) =>
+          JSON.stringify(
+            check(
+              { filter: { [asked]: { eq: 'a' } }, sort: [{ field: asked, direction: 'asc' }] },
+              perspective,
+            ),
+          ).replaceAll(asked, '<name>');
+        expect(answer(name)).toBe(answer('inventedName'));
+        expect(answer(name)).toContain('unknownField');
+      }
+    },
+  );
+
   test('the answer is that of a field that does not exist, word for word', () => {
     const answer = (name: string) => {
       const checked = check({
