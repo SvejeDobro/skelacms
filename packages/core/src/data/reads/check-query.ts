@@ -52,7 +52,26 @@ const OPERATORS: Readonly<Record<ReadableType, readonly Operator[]>> = {
 
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
-export type Condition =
+/**
+ * The mark of what `checkQuery` returned. The symbol is not exported, so
+ * no other module can write a value of a type that carries it: a condition
+ * or a query can only come out of the check. The translation to SQL takes
+ * these types and nothing else, and the compiler, not a review, refuses a
+ * condition put together by hand.
+ */
+const CHECKED: unique symbol = Symbol('checked by checkQuery');
+
+interface Checked {
+  readonly [CHECKED]: true;
+}
+
+function checked<const Value extends object>(value: Value): Value & Checked {
+  return { ...value, [CHECKED]: true };
+}
+
+export type Condition = Checked & ConditionShape;
+
+type ConditionShape =
   | { readonly kind: 'and' | 'or'; readonly conditions: readonly Condition[] }
   | { readonly kind: 'not'; readonly condition: Condition }
   | {
@@ -76,7 +95,7 @@ export interface SortKey {
   readonly direction: 'asc' | 'desc';
 }
 
-export interface CheckedQuery {
+export interface CheckedQuery extends Checked {
   readonly perspective: Perspective;
   readonly locale: string;
   /** Every field the perspective has, for the selection. */
@@ -172,14 +191,14 @@ export function checkQuery(toCheck: QueryToCheck): QueryCheck {
   if (problems.length > 0) return { ok: false, problems };
   return {
     ok: true,
-    query: {
+    query: checked({
       perspective,
       locale: toCheck.locale,
       fields,
       filter: filter === undefined || isNothing(filter) ? undefined : filter,
       sort,
       limit,
-    },
+    }),
   };
 }
 
@@ -250,7 +269,7 @@ class FilterChecker {
           failed = true;
         } else {
           const inner = this.group(value, at, depth + 1);
-          add(inner === undefined ? undefined : { kind: 'not', condition: inner });
+          add(inner === undefined ? undefined : checked({ kind: 'not', condition: inner }));
         }
       } else {
         // `Map.get` and not a property read: a key like "toString" names nothing.
@@ -258,6 +277,10 @@ class FilterChecker {
         if (field === undefined) {
           // The same words for a field that does not exist and for one this
           // perspective does not have: the answer must not tell them apart.
+          // For the same reason the message never suggests a name ("did you
+          // mean …") and never lists the fields of the definition. If a
+          // suggestion is ever added, it is taken from `this.fields`, the
+          // list of this perspective, and from nothing else (ADR 0074).
           this.report(
             at,
             'unknownField',
@@ -272,7 +295,7 @@ class FilterChecker {
     if (failed) return undefined;
     return parts.length === 1 && parts[0] !== undefined
       ? parts[0]
-      : { kind: 'and', conditions: parts };
+      : checked({ kind: 'and', conditions: parts });
   }
 
   private tooDeep(path: string): void {
@@ -312,7 +335,7 @@ class FilterChecker {
       if (condition === undefined) failed = true;
       else conditions.push(condition);
     }
-    return failed ? undefined : { kind, conditions };
+    return failed ? undefined : checked({ kind, conditions });
   }
 
   private manyConditions(path: string): void {
@@ -363,7 +386,7 @@ class FilterChecker {
     if (failed) return undefined;
     return parts.length === 1 && parts[0] !== undefined
       ? parts[0]
-      : { kind: 'and', conditions: parts };
+      : checked({ kind: 'and', conditions: parts });
   }
 
   private operator(
@@ -377,7 +400,7 @@ class FilterChecker {
         this.report(path, 'type', '"null" takes true or false.');
         return undefined;
       }
-      return { kind: 'empty', field, isEmpty: input };
+      return checked({ kind: 'empty', field, isEmpty: input });
     }
     if (operator === 'in') {
       if (!Array.isArray(input)) {
@@ -399,13 +422,13 @@ class FilterChecker {
         if (value === undefined) failed = true;
         else values.push(value);
       }
-      return failed ? undefined : { kind: 'in', field, values };
+      return failed ? undefined : checked({ kind: 'in', field, values });
     }
     const value = this.value(field, input, path);
     if (value === undefined) return undefined;
     return operator === 'contains' || operator === 'startsWith'
-      ? { kind: 'match', field, operator, value }
-      : { kind: 'compare', field, operator, value };
+      ? checked({ kind: 'match', field, operator, value })
+      : checked({ kind: 'compare', field, operator, value });
   }
 
   /** A value of the type of the field, as it will be bound. The order of the checks is that of a write (ADR 0061). */

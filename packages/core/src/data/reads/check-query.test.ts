@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { Perspective } from '../../schema/infer-document.ts';
 import {
+  type CheckedQuery,
   checkQuery,
   type Condition,
   DEFAULT_LIMIT,
@@ -466,6 +467,33 @@ describe('a refused query', () => {
     expect(checked.problems[0]?.path).toBe(`filter.${'k'.repeat(64)}`);
     const second = check({ filter: { [`a${CONTROLS}b`]: { eq: 'a' } } });
     expect(!second.ok && second.problems[0]?.path).toBe('filter.ab');
+  });
+});
+
+describe('a checked query', () => {
+  test('cannot be written by hand: only the check makes one, and the compiler says so', () => {
+    const accepted = check({ filter: { status: { eq: 'idea' } } });
+    if (!accepted.ok) throw new Error('refused');
+    const { query } = accepted;
+    const field = query.fields.get('internalNote') ?? query.sort[0]?.field;
+    if (field === undefined) throw new Error('no field');
+
+    // @ts-expect-error A condition without the mark of the check is not a condition.
+    const byHand: Condition = { kind: 'empty', field, isEmpty: true };
+    // @ts-expect-error Nor is a group of conditions.
+    const group: Condition = { kind: 'and', conditions: [] };
+    const { filter, sort, limit, perspective, locale, fields } = query;
+    // @ts-expect-error Nor a query copied field by field: the mark is not among them.
+    const copied: CheckedQuery = { filter, sort, limit, perspective, locale, fields };
+    // What the check returned is one, also after a spread.
+    const kept: CheckedQuery = { ...query, limit: 5 };
+
+    expect([byHand, group, copied, kept]).toHaveLength(4);
+  });
+
+  test('the mark does not show in what is serialized', () => {
+    const accepted = check({ filter: { status: { eq: 'idea' } } });
+    expect(JSON.stringify(accepted)).not.toContain('checked');
   });
 });
 
