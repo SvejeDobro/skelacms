@@ -14,7 +14,7 @@ import { runMigrations } from '../migrations/run-migrations.ts';
 import { buildStorageModel, EMPTY_STORAGE_MODEL } from '../migrations/storage-model.ts';
 import { migrationBetween } from '../migrations/testing/migration-chain.ts';
 import { parseConnectionString } from '../parse-connection-string.ts';
-import { readDocument } from '../reads/read-documents.ts';
+import { listDocuments, readDocument } from '../reads/read-documents.ts';
 import {
   type PublishedContext,
   publishedContext,
@@ -40,6 +40,7 @@ let admin: Database<AdminHandle>;
 let second: Database<AdminHandle>;
 let delivery: Database<DeliveryHandle>;
 let deliveryUrl: string;
+let adminUrl: string;
 
 const base = { actor: { kind: 'system' }, locales: ['hr', 'en'], defaultLocale: 'hr' } as const;
 const working = (locale = 'hr', database = admin): WorkingContext =>
@@ -110,7 +111,7 @@ beforeAll(async () => {
     connectionString: installation.deployUrl,
     files: migrationBetween(1, 'create_pages', EMPTY_STORAGE_MODEL, model),
   });
-  const adminUrl = await installation.createLoginUser('server', [roles.admin]);
+  adminUrl = await installation.createLoginUser('server', [roles.admin]);
   deliveryUrl = await installation.createLoginUser('api', [roles.delivery]);
   admin = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
   second = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
@@ -740,6 +741,149 @@ describe('an unpublish', () => {
     await publishDocument(working(), pages, { id: gone.id, version: 1 });
     await unpublishDocument(working(), pages, gone.id);
     expect(await readDocument(published(), pages, kept.id)).toMatchObject({ title: kept.title });
+  });
+});
+
+describe('the status of a document', () => {
+  const A_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+  /** The time of the row, as the API writes it: the column holds milliseconds. */
+  const asReturned = (time: string | null | undefined) => `${(time ?? '').slice(0, 23)}Z`;
+
+  test('draft, published, changed, published again, draft: every operation returns it, and a read agrees', async () => {
+    const draft = await page();
+    expect(draft).toMatchObject({ _status: 'draft', _publishedAt: null });
+    expect(await readDocument(working(), pages, draft.id)).toEqual(draft);
+
+    const first = await publishDocument(working(), pages, { id: draft.id, version: 1 });
+    expect(first).toMatchObject({ _version: 1, _status: 'published' });
+    expect(first._publishedAt).toMatch(A_TIME);
+    // The database's word, not this process's clock.
+    expect(first._publishedAt).toBe(asReturned((await rowOf('content', draft.id))?.published_at));
+    expect(await readDocument(working(), pages, draft.id)).toEqual(first);
+
+    const saved = await updateDocument(
+      working(),
+      pages,
+      { id: draft.id, version: 1 },
+      { summary: 'Novo' },
+    );
+    expect(saved).toMatchObject({
+      _version: 2,
+      _status: 'changed',
+      _publishedAt: first._publishedAt,
+    });
+    expect(await readDocument(working(), pages, draft.id)).toEqual(saved);
+
+    const second = await publishDocument(working(), pages, { id: draft.id, version: 2 });
+    expect(second._status).toBe('published');
+    expect((second._publishedAt ?? '') >= (first._publishedAt ?? '')).toBe(true);
+
+    const withdrawn = await unpublishDocument(working(), pages, draft.id);
+    expect(withdrawn).toMatchObject({ _version: 2, _status: 'draft', _publishedAt: null });
+    expect(await readDocument(working(), pages, draft.id)).toEqual(withdrawn);
+  });
+
+  test('is of the document, not of a locale: a save in one locale changes it in every one', async () => {
+    const draft = await page();
+    await publishDocument(working(), pages, { id: draft.id, version: 1 });
+    expect((await readDocument(working('en'), pages, draft.id))._status).toBe('published');
+    await updateDocument(working('en'), pages, { id: draft.id, version: 1 }, { summary: 'New' });
+    expect((await readDocument(working(), pages, draft.id))._status).toBe('changed');
+    expect((await readDocument(working('en'), pages, draft.id))._status).toBe('changed');
+  });
+
+  test('a list of the working state has each document with its own', async () => {
+    const [a, b, c] = [await page(), await page(), await page()];
+    await publishDocument(working(), pages, { id: b.id, version: 1 });
+    await publishDocument(working(), pages, { id: c.id, version: 1 });
+    await updateDocument(working(), pages, { id: c.id, version: 1 }, { summary: 'Novo' });
+    const { documents } = await listDocuments(working(), pages, {
+      filter: { id: { in: [a.id, b.id, c.id] } },
+    });
+    expect(
+      Object.fromEntries(documents.map((document) => [document.id, document._status])),
+    ).toEqual({ [a.id]: 'draft', [b.id]: 'published', [c.id]: 'changed' });
+  });
+
+  test('the published state says when it was published, the same time, and has no status and no version', async () => {
+    const draft = await page({ publishedOn: '2026-03-01' });
+    const returned = await publishDocument(working(), pages, { id: draft.id, version: 1 });
+    const read = await readDocument(published(), pages, draft.id);
+    expect(read).toEqual({
+      id: draft.id,
+      _createdAt: draft._createdAt,
+      _updatedAt: draft._updatedAt,
+      _publishedAt: returned._publishedAt,
+      title: draft.title,
+      slug: draft.slug,
+      summary: null,
+      category: 'news',
+      code: null,
+      publishedOn: '2026-03-01',
+    });
+    const text = JSON.stringify(
+      (await listDocuments(published(), pages, { filter: { id: { eq: draft.id } } })).documents,
+    );
+    for (const absent of ['_status', '_version', '_publishedVersion', '_published']) {
+      expect(text.replace('"_publishedAt"', '')).not.toContain(absent);
+    }
+  });
+
+  test('a save after the publish leaves what the public reads, and its time, as they were', async () => {
+    const draft = await page();
+    const returned = await publishDocument(working(), pages, { id: draft.id, version: 1 });
+    const before = await readDocument(published(), pages, draft.id);
+    await updateDocument(working(), pages, { id: draft.id, version: 1 }, { title: 'Promijenjeno' });
+    expect(await readDocument(published(), pages, draft.id)).toEqual(before);
+    expect(before._publishedAt).toBe(returned._publishedAt);
+  });
+
+  test.each(['_status', '_publishedAt', '_publishedVersion'])(
+    'no query can filter or sort by %s, in either perspective',
+    async (name) => {
+      for (const context of [working(), published()]) {
+        for (const input of [
+          { filter: { [name]: { eq: 'published' } } },
+          { sort: [{ field: name, direction: 'asc' }] },
+        ]) {
+          const error = await refusal(listDocuments(context, pages, input));
+          expect(error.code).toBe('VALIDATION_FAILED');
+          expect(JSON.stringify(error.details)).toContain('unknownField');
+        }
+      }
+    },
+  );
+
+  test('is the same whatever DateStyle and time zone the role of the connection has', async () => {
+    const draft = await page();
+    const returned = await publishDocument(working(), pages, { id: draft.id, version: 1 });
+    await installation.asSuperuser(
+      `alter role ${NAME}_server set datestyle to 'German, DMY'; alter role ${NAME}_server set timezone to 'Asia/Tokyo';
+       alter role ${NAME}_api set datestyle to 'German, DMY'; alter role ${NAME}_api set timezone to 'Asia/Tokyo'`,
+    );
+    const styled = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
+    const styledDelivery = openDeliveryDatabase(parseConnectionString(deliveryUrl, 'the test'));
+    try {
+      expect(await readDocument(working('hr', styled), pages, draft.id)).toEqual(returned);
+      expect(
+        (await readDocument({ ...published(), database: styledDelivery.handle }, pages, draft.id))
+          ._publishedAt,
+      ).toBe(returned._publishedAt);
+      // And a publish through such a connection returns a time it can be read by.
+      const again = await publishDocument(working('hr', styled), pages, {
+        id: draft.id,
+        version: 1,
+      });
+      expect(again._status).toBe('published');
+      expect(again._publishedAt).toMatch(A_TIME);
+    } finally {
+      await styled.close();
+      await styledDelivery.close();
+      await installation.asSuperuser(
+        `alter role ${NAME}_server reset datestyle; alter role ${NAME}_server reset timezone;
+         alter role ${NAME}_api reset datestyle; alter role ${NAME}_api reset timezone`,
+      );
+    }
   });
 });
 

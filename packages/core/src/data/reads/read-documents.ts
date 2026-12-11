@@ -8,7 +8,11 @@ import { localeTableName, mainTableName } from '../migrations/database-names.ts'
 import { queryFailed } from '../query-failed.ts';
 import type { RequestContext } from '../request-context.ts';
 import { UUID_AS_SENT, UUID_AS_STORED } from '../uuid.ts';
-import type { SystemFields } from '../writes/written-document.ts';
+import {
+  publishedState,
+  type SystemFields,
+  type WrittenDocument,
+} from '../writes/written-document.ts';
 import { type CheckedQuery, checkQuery, type Condition, queryRefused } from './check-query.ts';
 import { writeCursor } from './cursor.ts';
 import { type ReadableField, schemaOf } from './readable-fields.ts';
@@ -43,19 +47,22 @@ type PrivateFields<Collection extends CollectionDefinition> =
     : never;
 
 /**
- * A document as a read returns it, in the locale of the context.
+ * A document as a read returns it, in the locale of the context (ADR 0062, 0088).
  *
- * In `published` it has no private field and no `_version`. Which system
- * fields of the published state the API returns is decided with publishing
- * (ADR 0062).
+ * In `published` it has no private field and no version counter, and it
+ * says when it was published. In `working` it is what a write returns:
+ * with `_version` and, in a collection with drafts, `_status` and
+ * `_publishedAt`.
  */
 export type ReadDocument<
   Collection extends CollectionDefinition,
   P extends Perspective,
 > = P extends 'published'
-  ? Omit<SystemFields, '_version'> &
-      Omit<InferDocument<Collection, 'published'>, 'id' | PrivateFields<Collection>>
-  : SystemFields & Omit<InferDocument<Collection>, 'id'>;
+  ? Omit<SystemFields, '_version'> & { readonly _publishedAt: string } & Omit<
+        InferDocument<Collection, 'published'>,
+        'id' | PrivateFields<Collection>
+      >
+  : WrittenDocument<Collection>;
 
 export interface DocumentList<Document> {
   readonly documents: readonly Document[];
@@ -109,7 +116,7 @@ export async function listDocuments<
   const read = await run(context, collection, query);
   const rows = read.slice(0, query.limit);
   const documents = rows.map(
-    (row) => documentOf(query, row) as ReadDocument<Collection, Context['perspective']>,
+    (row) => documentOf(collection, query, row) as ReadDocument<Collection, Context['perspective']>,
   );
   const last = rows.at(-1);
   if (read.length <= query.limit || last === undefined) return { documents };
@@ -182,6 +189,7 @@ export function buildSelect(
   let built = select.select([
     ...fields.map((field) => selected(field, build).as(field.column)),
     ...(query.perspective === 'working' ? [sql.ref(`${MAIN}._version`).as('_version')] : []),
+    ...publishedColumns(collection, query.perspective),
   ]);
   const { filter } = query;
   if (filter !== undefined) {
@@ -240,6 +248,26 @@ function beyond(
     );
   }
   return expression.or(alternatives);
+}
+
+/**
+ * The system columns of the published state (ADR 0088). They are selected
+ * and returned, and no query can name them: they are not on the list of
+ * `readableFields`, so no filter, sort or cursor reaches them.
+ *
+ * - `published`: when the snapshot was made. No version counter.
+ * - `working`: when, and of which version, for `_status`.
+ */
+function publishedColumns(collection: CollectionDefinition, perspective: Perspective) {
+  if (!collection.drafts) return [];
+  const at = sql<
+    string | null
+  >`pg_catalog.to_char(${sql.ref(`${MAIN}._published_at`)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`.as(
+    '_published_at',
+  );
+  return perspective === 'published'
+    ? [at]
+    : [at, sql.ref(`${MAIN}._published_version`).as('_published_version')];
 }
 
 /** The cursor of a row: the values of its sort keys, as the database returned them, and its id. */
@@ -421,6 +449,7 @@ const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /** A row as a document: one entry for each field of the perspective, by its name. */
 function documentOf(
+  collection: CollectionDefinition,
   query: CheckedQuery,
   row: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> {
@@ -441,6 +470,13 @@ function documentOf(
       throw new TypeError('The database returned system columns that are not what a document has.');
     }
     document['_version'] = version;
+    if (collection.drafts) Object.assign(document, publishedState(version, row));
+  } else if (collection.drafts) {
+    const publishedAt = row['_published_at'];
+    if (typeof publishedAt !== 'string' || !TIME.test(publishedAt)) {
+      throw new TypeError('The database returned system columns that are not what a document has.');
+    }
+    document['_publishedAt'] = publishedAt;
   }
   return document;
 }

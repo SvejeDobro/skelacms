@@ -112,6 +112,9 @@ describe('creating a document', () => {
       _version: 1,
       _createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) as unknown,
       _updatedAt: document._createdAt,
+      // A new document is a draft (ADR 0084).
+      _status: 'draft',
+      _publishedAt: null,
       title: 'Prvi članak',
       slug: 'prvi-clanak',
       body: 'Tekst.',

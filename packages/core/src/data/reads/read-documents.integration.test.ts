@@ -177,6 +177,11 @@ describe('the two perspectives', () => {
       _version: 2,
       _createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) as unknown,
       _updatedAt: expect.stringMatching(/Z$/) as unknown,
+      // The helper that fills "published" here does not record it on the
+      // working row, as a publish does. The status after a real publish
+      // is shown in the tests of publishing.
+      _status: 'draft',
+      _publishedAt: null,
       title: 'Čaj od šipka',
       slug: 'caj',
       content: '100% prirodno',
@@ -195,6 +200,9 @@ describe('the two perspectives', () => {
       id: ids['caj'],
       _createdAt: expect.stringMatching(/Z$/) as unknown,
       _updatedAt: expect.stringMatching(/Z$/) as unknown,
+      _publishedAt: expect.stringMatching(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+      ) as unknown,
       title: 'Čaj od šipka',
       slug: 'caj',
       content: '100% prirodno',

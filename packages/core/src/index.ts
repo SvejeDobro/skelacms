@@ -69,7 +69,12 @@ export { listDocuments, readDocument } from './data/reads/read-documents.ts';
 export type { DocumentList, ReadDocument } from './data/reads/read-documents.ts';
 export type { QueryProblem, QueryRule } from './data/reads/check-query.ts';
 export { createDocument } from './data/writes/create-document.ts';
-export type { SystemFields, WrittenDocument } from './data/writes/written-document.ts';
+export type {
+  DocumentStatus,
+  PublishedState,
+  SystemFields,
+  WrittenDocument,
+} from './data/writes/written-document.ts';
 export type { WriteProblem, WriteRule } from './data/writes/check-write.ts';
 export { updateDocument } from './data/writes/update-document.ts';
 export { publishDocument } from './data/publishing/publish-document.ts';

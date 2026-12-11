@@ -15,6 +15,8 @@ import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
 import {
   columnsOf,
   readColumn,
+  publishedState,
+  publishedStateColumns,
   systemColumns,
   systemFields,
   WORKING,
@@ -108,7 +110,11 @@ export async function updateDocument<Collection extends CollectionDefinition>(
         }))
         .where('id', '=', id)
         .where('_version', '=', version)
-        .returning((expression) => [...systemColumns(expression), ...read(expression, false)])
+        .returning((expression) => [
+          ...systemColumns(expression),
+          ...(collection.drafts ? publishedStateColumns(expression) : []),
+          ...read(expression, false),
+        ])
         .executeTakeFirst();
 
       if (row === undefined) {
@@ -168,5 +174,11 @@ export async function updateDocument<Collection extends CollectionDefinition>(
   );
   // The shape is the collection's by construction: one entry for each field
   // of the definition, and the system fields from the row.
-  return { ...values, ...systemFields(rows.main) } as WrittenDocument<Collection>;
+  const system = systemFields(rows.main);
+  return {
+    ...values,
+    ...system,
+    // A save of a published document makes it `changed` (ADR 0084).
+    ...(collection.drafts ? publishedState(system._version, rows.main) : {}),
+  } as WrittenDocument<Collection>;
 }
