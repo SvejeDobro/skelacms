@@ -366,6 +366,12 @@ Everything a plugin adds carries the plugin's namespace.
   - Until it has a login (ADR 0095) the admin API answers only to a `Host` header that names this machine, unless the server was put on the network with `SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK`.
   - The limits are the constants of `LIMITS`: a body of the admin API 4 MB, of the delivery API 64 kB, a path parameter 100 characters, 30 seconds to receive a request. A route does not raise them.
   - What is no HTTP (Node's `clientError`) is answered as a problem too, and logged as a request without a route.
+- **A REST controller is a translation and nothing else** (`packages/api-rest`, ADR 0099, 0110): parameters to a query, a document to a body. It holds no rule about documents and decides nothing about what a client sees:
+  - What it may not decide it gets from the server when its routes are mounted (`restApis` in `packages/server/src/rest-apis.ts`): who a request acts as, and `refuse`, the error for a request the HTTP layer refuses. Everything else it throws on, and the server answers it.
+  - A parameter that is not known, or is given twice, is refused; nothing is ignored or merged. A refusal of the HTTP layer never repeats a name or a value the client wrote.
+  - `filter` in a URL is parsed by `secure-json-parse`, after its length is checked, and goes to the data layer and nowhere else.
+  - The object the framework parses a query string into has a prototype of its own. Read it with `Object.entries`; a test for a "plain object" reads it as empty.
+- **The routes of an API are tested over HTTP in the server package,** on the server as the command starts it and on a real database (`admin-api.integration.test.ts`). The test helpers of the core are imported as `@skelacms/core/testing/<file>`, by test files only.
 - **A request that the client aborts leaves a line of its own,** with the event `aborted`, the route and the duration.
 - **A line the framework logs by itself never holds its message,** because the message may quote the URL. A code on the table `FRAMEWORK_MESSAGES` of `log.ts` gets a sentence of ours instead; a new entry is a sentence without anything from the request.
 - REST answers with `application/problem+json` (RFC 9457) and includes the `code`. GraphQL puts the same `code` in `extensions.code`. The same failure has the same code in both.

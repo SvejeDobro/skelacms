@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
 
-import type { LogLevel, ServerEnvironment } from '@skelacms/core';
+import {
+  type Actor,
+  DEVELOPMENT_USER,
+  type LogLevel,
+  type ServerEnvironment,
+} from '@skelacms/core';
 import {
   fastify,
   type FastifyInstance,
@@ -29,24 +34,13 @@ import {
   problemBody,
   problemOf,
   problemOfClientError,
-  refusedRequest,
+  refuse,
 } from './problem.ts';
-
-/** Who a request acts as. */
-export interface Actor {
-  readonly id: string;
-}
-
-/**
- * The one user every request to the admin API acts as until authentication
- * exists (ADR 0095). It is set by the code that mounts the admin API in
- * development and nowhere else.
- */
-export const DEVELOPMENT_ACTOR: Actor = { id: 'development' };
 
 declare module 'fastify' {
   interface FastifyRequest {
     /** Who the request acts as, when someone. */
+    /** The one fixed user of the core in development (ADR 0095), until authentication. */
     actor: Actor | null;
     /** When the request arrived, for the line of a request that was aborted. */
     startedAt: number;
@@ -83,7 +77,9 @@ function requestLine(request: FastifyRequest, reply: FastifyReply): void {
     route: request.is404 ? 'unknown' : (request.routeOptions.url ?? 'unknown'),
     status: reply.statusCode,
     durationMs: Math.round(reply.elapsedTime),
-    ...(request.actor === null ? {} : { actor: request.actor.id }),
+    ...(request.actor === null
+      ? {}
+      : { actor: request.actor.kind === 'user' ? request.actor.id : request.actor.kind }),
     ...(reply.problemCode === null ? {} : { code: reply.problemCode }),
     ...headersOf(request),
   });
@@ -118,20 +114,8 @@ function sendProblem(request: FastifyRequest, reply: FastifyReply, problem: Prob
     .send(problemBody(problem, request.id));
 }
 
-/** Thrown by the check of the `Host` header; answered as a refusal of the request. */
-class HostRefused extends Error {
-  override readonly name = 'HostRefused';
-}
-
-const HOST_REFUSED = refusedRequest(
-  400,
-  'headers.host',
-  'host',
-  'Until it has a login the admin API answers only to localhost, 127.0.0.1 or [::1].',
-);
-
 function answerError(error: unknown, request: FastifyRequest, reply: FastifyReply): FastifyReply {
-  const problem = error instanceof HostRefused ? HOST_REFUSED : problemOf(error);
+  const problem = problemOf(error);
   // What a client can do nothing about is what an operator must see. A
   // refusal of a request is on the line of the request, by its code.
   if (problem.status >= 500) {
@@ -294,11 +278,20 @@ export async function buildServer(input: ServerInput): Promise<FastifyInstance> 
         // that was put on the network in words answers to its name there.
         if (!input.environment.adminWithoutLoginOnNetwork) {
           scope.addHook('onRequest', (request, _reply, done) => {
-            done(isLoopbackHostHeader(request.headers.host) ? undefined : new HostRefused());
+            done(
+              isLoopbackHostHeader(request.headers.host)
+                ? undefined
+                : refuse(
+                    400,
+                    'headers.host',
+                    'host',
+                    'Until it has a login the admin API answers only to localhost, 127.0.0.1 or [::1].',
+                  ),
+            );
           });
         }
         scope.addHook('onRequest', (request, _reply, done) => {
-          request.actor = DEVELOPMENT_ACTOR;
+          request.actor = DEVELOPMENT_USER;
           done();
         });
         for (const mount of input.admin ?? []) await mount(scope);

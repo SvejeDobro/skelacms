@@ -1,4 +1,4 @@
-import { CmsError, ERROR_CODES } from '@skelacms/core';
+import { CmsError, DEVELOPMENT_USER, ERROR_CODES } from '@skelacms/core';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
 
@@ -135,8 +135,11 @@ describe('the admin API until authentication exists (ADR 0095)', () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ data: { actor: { id: 'development' } } });
-    expect(out.lines().at(-1)).toMatchObject({ event: 'request', actor: 'development' });
+    expect(response.json()).toEqual({ data: { actor: DEVELOPMENT_USER } });
+    expect(out.lines().at(-1)).toMatchObject({
+      event: 'request',
+      actor: '00000000-0000-7000-8000-000000000001',
+    });
   });
 
   test.each(['test', 'production'] as const)(

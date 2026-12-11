@@ -230,6 +230,13 @@ importers:
       '@skelacms/core':
         specifier: workspace:*
         version: link:../core
+      secure-json-parse:
+        specifier: 4.1.1
+        version: 4.1.1
+    devDependencies:
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
 
   packages/cli:
     dependencies:
@@ -275,6 +282,9 @@ importers:
 
   packages/server:
     dependencies:
+      '@skelacms/api-rest':
+        specifier: workspace:*
+        version: link:../api-rest
       '@skelacms/core':
         specifier: workspace:*
         version: link:../core
