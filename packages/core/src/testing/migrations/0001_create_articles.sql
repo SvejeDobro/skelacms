@@ -1,6 +1,6 @@
 -- skelacms migration 0001
 -- from: v1:sha256:46632c95630c0ba9d814949458fe12fd1da038e5ee6564fe45741b070d24c1c2
--- to:   v1:sha256:a08f218d22ad10c458d48426c7fee29bab83eecb9b59b1ff07f5707786fd0107
+-- to:   v1:sha256:5774a7db1be38b391f7a7bd2ea935975be98b93ffc6420c9e9cfa9247febc872
 
 CREATE TABLE "content"."articles" (
   "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
@@ -12,10 +12,22 @@ CREATE TABLE "content"."articles" (
   "_updated_by" uuid,
   "_version" integer NOT NULL,
   "published_on" date,
-  "status" text,
+  "status" text COLLATE pg_catalog."C",
   CONSTRAINT "col_7d5ycgx6_fld_5jgkfims_options_check" CHECK ("status" IN ('idea', 'ready', 'writing')),
   CONSTRAINT "col_7d5ycgx6_pk" PRIMARY KEY ("id")
 );
+
+CREATE INDEX "col_7d5ycgx6_created_at_idx" ON "content"."articles" ("_created_at", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_5jgkfims_asc_idx" ON "content"."articles" ("status", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_5jgkfims_desc_idx" ON "content"."articles" ("status" DESC NULLS LAST, "id" DESC NULLS LAST);
+
+CREATE INDEX "col_7d5ycgx6_fld_y93kweyg_asc_idx" ON "content"."articles" ("published_on", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_y93kweyg_desc_idx" ON "content"."articles" ("published_on" DESC NULLS LAST, "id" DESC NULLS LAST);
+
+CREATE INDEX "col_7d5ycgx6_updated_at_idx" ON "content"."articles" ("_updated_at", "id");
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "content"."articles" TO {{skelacms:admin}};
 
@@ -30,10 +42,24 @@ CREATE TABLE "published"."articles" (
   "_updated_by" uuid,
   "_version" integer NOT NULL,
   "published_on" date,
-  "status" text,
+  "status" text COLLATE pg_catalog."C",
   CONSTRAINT "col_7d5ycgx6_fld_5jgkfims_options_check" CHECK ("status" IN ('idea', 'ready', 'writing')),
   CONSTRAINT "col_7d5ycgx6_pk" PRIMARY KEY ("id")
 );
+
+CREATE INDEX "col_7d5ycgx6_created_at_idx" ON "published"."articles" ("_created_at", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_5jgkfims_asc_idx" ON "published"."articles" ("status", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_5jgkfims_desc_idx" ON "published"."articles" ("status" DESC NULLS LAST, "id" DESC NULLS LAST);
+
+CREATE INDEX "col_7d5ycgx6_fld_y93kweyg_asc_idx" ON "published"."articles" ("published_on", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_y93kweyg_desc_idx" ON "published"."articles" ("published_on" DESC NULLS LAST, "id" DESC NULLS LAST);
+
+CREATE INDEX "col_7d5ycgx6_published_at_idx" ON "published"."articles" ("_published_at", "id");
+
+CREATE INDEX "col_7d5ycgx6_updated_at_idx" ON "published"."articles" ("_updated_at", "id");
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "published"."articles" TO {{skelacms:admin}};
 
@@ -44,7 +70,7 @@ CREATE TABLE "content"."articles__locales" (
   "_document_id" uuid NOT NULL,
   "_locale" text NOT NULL,
   "body" text,
-  "slug" text,
+  "slug" text COLLATE pg_catalog."C",
   "title" text,
   CONSTRAINT "col_7d5ycgx6_fld_njp57ye3_not_empty_check" CHECK ("body" <> ''),
   CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check" CHECK (pg_catalog.char_length("title") <= 200),
@@ -65,7 +91,7 @@ CREATE TABLE "published"."articles__locales" (
   "_document_id" uuid NOT NULL,
   "_locale" text NOT NULL,
   "body" text,
-  "slug" text,
+  "slug" text COLLATE pg_catalog."C",
   "title" text,
   CONSTRAINT "col_7d5ycgx6_fld_njp57ye3_not_empty_check" CHECK ("body" <> ''),
   CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check" CHECK (pg_catalog.char_length("title") <= 200),

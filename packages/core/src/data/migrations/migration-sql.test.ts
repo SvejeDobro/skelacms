@@ -60,10 +60,22 @@ const ARTICLES_SQL = `CREATE TABLE "content"."articles" (
   "_updated_by" uuid,
   "_version" integer NOT NULL,
   "published_on" date,
-  "status" text,
+  "status" text COLLATE pg_catalog."C",
   CONSTRAINT "col_7d5ycgx6_fld_5jgkfims_options_check" CHECK ("status" IN ('idea', 'ready', 'writing')),
   CONSTRAINT "col_7d5ycgx6_pk" PRIMARY KEY ("id")
 );
+
+CREATE INDEX "col_7d5ycgx6_created_at_idx" ON "content"."articles" ("_created_at", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_5jgkfims_asc_idx" ON "content"."articles" ("status", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_5jgkfims_desc_idx" ON "content"."articles" ("status" DESC NULLS LAST, "id" DESC NULLS LAST);
+
+CREATE INDEX "col_7d5ycgx6_fld_y93kweyg_asc_idx" ON "content"."articles" ("published_on", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_y93kweyg_desc_idx" ON "content"."articles" ("published_on" DESC NULLS LAST, "id" DESC NULLS LAST);
+
+CREATE INDEX "col_7d5ycgx6_updated_at_idx" ON "content"."articles" ("_updated_at", "id");
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "content"."articles" TO {{skelacms:admin}};
 
@@ -78,10 +90,24 @@ CREATE TABLE "published"."articles" (
   "_updated_by" uuid,
   "_version" integer NOT NULL,
   "published_on" date,
-  "status" text,
+  "status" text COLLATE pg_catalog."C",
   CONSTRAINT "col_7d5ycgx6_fld_5jgkfims_options_check" CHECK ("status" IN ('idea', 'ready', 'writing')),
   CONSTRAINT "col_7d5ycgx6_pk" PRIMARY KEY ("id")
 );
+
+CREATE INDEX "col_7d5ycgx6_created_at_idx" ON "published"."articles" ("_created_at", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_5jgkfims_asc_idx" ON "published"."articles" ("status", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_5jgkfims_desc_idx" ON "published"."articles" ("status" DESC NULLS LAST, "id" DESC NULLS LAST);
+
+CREATE INDEX "col_7d5ycgx6_fld_y93kweyg_asc_idx" ON "published"."articles" ("published_on", "id");
+
+CREATE INDEX "col_7d5ycgx6_fld_y93kweyg_desc_idx" ON "published"."articles" ("published_on" DESC NULLS LAST, "id" DESC NULLS LAST);
+
+CREATE INDEX "col_7d5ycgx6_published_at_idx" ON "published"."articles" ("_published_at", "id");
+
+CREATE INDEX "col_7d5ycgx6_updated_at_idx" ON "published"."articles" ("_updated_at", "id");
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "published"."articles" TO {{skelacms:admin}};
 
@@ -92,7 +118,7 @@ CREATE TABLE "content"."articles__locales" (
   "_document_id" uuid NOT NULL,
   "_locale" text NOT NULL,
   "body" text,
-  "slug" text,
+  "slug" text COLLATE pg_catalog."C",
   "title" text,
   CONSTRAINT "col_7d5ycgx6_fld_njp57ye3_not_empty_check" CHECK ("body" <> ''),
   CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check" CHECK (pg_catalog.char_length("title") <= 200),
@@ -113,7 +139,7 @@ CREATE TABLE "published"."articles__locales" (
   "_document_id" uuid NOT NULL,
   "_locale" text NOT NULL,
   "body" text,
-  "slug" text,
+  "slug" text COLLATE pg_catalog."C",
   "title" text,
   CONSTRAINT "col_7d5ycgx6_fld_njp57ye3_not_empty_check" CHECK ("body" <> ''),
   CONSTRAINT "col_7d5ycgx6_fld_r5fm3mt5_max_length_check" CHECK (pg_catalog.char_length("title") <= 200),
@@ -400,5 +426,80 @@ describe('a hostile name or value stays a name or a value', () => {
     );
     const { operations } = diffStorageModels(EMPTY_STORAGE_MODEL, model, { retired: new Set() });
     expect(() => renderMigrationSql(operations)).toThrow(TypeError);
+  });
+});
+
+describe('indexes and collations (ADR 0100)', () => {
+  const withDay = (field: Record<string, unknown>): StorageModel =>
+    modelOf(
+      articlesWith({
+        ...ARTICLE_FIELDS,
+        day: { id: 'fld_aaaaaaaa', type: 'date', ...field } as never,
+      }),
+    );
+
+  test('"index: true" added to a field is two CREATE INDEX in each schema, and nothing else', () => {
+    expect(sqlBetween(withDay({}), withDay({ index: true }))).toBe(
+      [
+        'CREATE INDEX "col_7d5ycgx6_fld_aaaaaaaa_asc_idx" ON "content"."articles" ("day", "id");',
+        'CREATE INDEX "col_7d5ycgx6_fld_aaaaaaaa_desc_idx" ON "content"."articles" ("day" DESC NULLS LAST, "id" DESC NULLS LAST);',
+        'CREATE INDEX "col_7d5ycgx6_fld_aaaaaaaa_asc_idx" ON "published"."articles" ("day", "id");',
+        'CREATE INDEX "col_7d5ycgx6_fld_aaaaaaaa_desc_idx" ON "published"."articles" ("day" DESC NULLS LAST, "id" DESC NULLS LAST);',
+      ].join('\n\n') + '\n',
+    );
+  });
+
+  test('taken away again it is two DROP INDEX in each schema', () => {
+    expect(sqlBetween(withDay({ index: true }), withDay({}))).toBe(
+      [
+        'DROP INDEX "content"."col_7d5ycgx6_fld_aaaaaaaa_asc_idx";',
+        'DROP INDEX "content"."col_7d5ycgx6_fld_aaaaaaaa_desc_idx";',
+        'DROP INDEX "published"."col_7d5ycgx6_fld_aaaaaaaa_asc_idx";',
+        'DROP INDEX "published"."col_7d5ycgx6_fld_aaaaaaaa_desc_idx";',
+      ].join('\n\n') + '\n',
+    );
+  });
+
+  test('a new enum column is declared with the collation "C" of pg_catalog', () => {
+    const sql = sqlBetween(
+      modelOf(ARTICLES),
+      modelOf(
+        articlesWith({
+          ...ARTICLE_FIELDS,
+          mood: { id: 'fld_aaaaaaaa', type: 'enum', options: [{ value: 'a' }] },
+        }),
+      ),
+    );
+
+    expect(sql).toContain('ADD COLUMN "mood" text COLLATE pg_catalog."C";');
+  });
+
+  test('no index names a collation: it is that of its columns', () => {
+    const sql = sqlBetween(EMPTY_STORAGE_MODEL, modelOf(ARTICLES));
+
+    for (const line of sql.split('\n').filter((text) => text.includes('INDEX'))) {
+      expect(line).not.toContain('COLLATE');
+    }
+  });
+
+  test('a model whose column changed its collation is refused, not written', () => {
+    const before = modelOf(ARTICLES);
+    const after: StorageModel = {
+      ...before,
+      tables: before.tables.map((table) => ({
+        ...table,
+        columns: table.columns.map((column) =>
+          column.name === 'status' ? { ...column, collation: null } : column,
+        ),
+      })),
+    };
+
+    const { issues, operations } = diffStorageModels(before, after, { retired: new Set() });
+
+    expect(operations).toEqual([]);
+    expect(issues.map((issue) => issue.subject)).toEqual([
+      'content.articles.status',
+      'published.articles.status',
+    ]);
   });
 });

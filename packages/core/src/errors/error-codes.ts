@@ -217,6 +217,8 @@ export const ERROR_CODES = {
   SERVER_STARTUP_REFUSED: 'SERVER_STARTUP_REFUSED',
   /** The admin API, which has no login until authentication exists, is reachable from the network: the server runs as development on a host that is no loopback address, and the unsafe setting accepts it (ADR 0095). A warning at every start. */
   SERVER_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'SERVER_ADMIN_WITHOUT_LOGIN_ON_NETWORK',
+  /** An unsafe setting is set where it changes nothing: `SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK` outside development, where there is no admin API to open. A warning at every start, so that the setting is not taken for one that is in force, or left behind. */
+  SERVER_SETTING_WITHOUT_EFFECT: 'SERVER_SETTING_WITHOUT_EFFECT',
 
   // --- Outcomes of an API call ---
   //
