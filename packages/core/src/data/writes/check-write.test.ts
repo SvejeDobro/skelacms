@@ -1,0 +1,419 @@
+import { describe, expect, test } from 'vitest';
+
+import { CmsError } from '../../errors/cms-error.ts';
+import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import type { FieldDefinitions } from '../../schema/field-definition.ts';
+import { articles } from '../../testing/collections/articles/collection.ts';
+import { checkWrite, MAX_TEXT_BYTES, type WriteToCheck, writeRefused } from './check-write.ts';
+
+const valid = { title: 'Naslov', status: 'idea' };
+
+function check(input: unknown, overrides: Partial<WriteToCheck> = {}) {
+  return checkWrite({
+    collection: articles,
+    operation: 'create',
+    locale: 'hr',
+    defaultLocale: 'hr',
+    input,
+    ...overrides,
+  });
+}
+
+/** The problems as "field[locale]: rule", which is what a test should match on. */
+function problems(input: unknown, overrides: Partial<WriteToCheck> = {}): string[] {
+  const result = check(input, overrides);
+  if (result.ok) return [];
+  return result.problems.map(
+    ({ field, locale, rule }) => `${field}${locale === undefined ? '' : `[${locale}]`}: ${rule}`,
+  );
+}
+
+function values(input: unknown, overrides: Partial<WriteToCheck> = {}): Record<string, unknown> {
+  const result = check(input, overrides);
+  if (!result.ok) throw new Error(`Refused: ${JSON.stringify(result.problems)}`);
+  return Object.fromEntries(result.values);
+}
+
+function collection(fields: FieldDefinitions, drafts = true): CollectionDefinition {
+  return {
+    schemaVersion: 1,
+    id: 'col_aaaaaaaa',
+    name: 'notes',
+    labels: { singular: { en: 'Note' }, plural: { en: 'Notes' } },
+    drafts,
+    fields,
+  };
+}
+
+describe('what a write is', () => {
+  test('a create with its required fields is accepted, and the literal default is filled in', () => {
+    expect(values({ title: 'Naslov' })).toEqual({ title: 'Naslov', status: 'idea' });
+  });
+
+  test('a field that is left out of an update stays out of what is written', () => {
+    expect(values({ body: 'Tekst' }, { operation: 'update' })).toEqual({ body: 'Tekst' });
+  });
+
+  test('null clears a field', () => {
+    expect(values({ body: null }, { operation: 'update' })).toEqual({ body: null });
+  });
+
+  test('an update does not fill in defaults', () => {
+    expect(values({}, { operation: 'update' })).toEqual({});
+  });
+
+  test('a text is stored as it was sent: nothing is trimmed or normalized', () => {
+    const title = '  Na\u0301slov  ';
+    expect(values({ ...valid, title })['title']).toBe(title);
+  });
+
+  test.each<[string, unknown]>([
+    ['a string', 'title'],
+    ['a number', 7],
+    ['an array', [valid]],
+    ['null', null],
+    ['undefined', undefined],
+    ['a date', new Date(0)],
+    ['an instance of a class', new Map([['title', 'Naslov']])],
+  ])('%s is not a document', (_name, input) => {
+    expect(problems(input)).toEqual([': notAnObject']);
+  });
+
+  test('an object without a prototype is a document', () => {
+    const input = Object.assign(Object.create(null) as Record<string, unknown>, valid);
+    expect(problems(input)).toEqual([]);
+  });
+});
+
+describe('only the writable fields of the definition are accepted', () => {
+  test.each(['id', '_version', '_createdAt', '_updatedAt', '_createdBy', '_created_at', 'titel'])(
+    '"%s" is refused, not ignored',
+    (key) => {
+      expect(problems({ ...valid, [key]: 'x' })).toEqual([`${key}: unknownField`]);
+    },
+  );
+
+  test.each(['__proto__', 'constructor', 'prototype'])('"%s" as a key is refused', (key) => {
+    // JSON.parse makes "__proto__" an own property, which is how it arrives.
+    const input = JSON.parse(`{"title":"Naslov","${key}":{"polluted":true}}`) as unknown;
+    expect(problems(input)).toEqual([`${key}: forbiddenKey`]);
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+  });
+
+  test('a symbol as a key is refused', () => {
+    expect(problems({ ...valid, [Symbol('title')]: 'x' })).toEqual([': unknownField']);
+  });
+
+  test('a read-only field is refused', () => {
+    const notes = collection({ code: { id: 'fld_aaaaaaab', type: 'text', readOnly: true } });
+    expect(problems({ code: 'x' }, { collection: notes })).toEqual(['code: readOnly']);
+    expect(problems({ code: null }, { collection: notes })).toEqual(['code: readOnly']);
+  });
+
+  test('a field named like something every object has is looked up as an own key', () => {
+    expect(problems({ ...valid, toString: 'x', hasOwnProperty: 'x' })).toEqual([
+      'toString: unknownField',
+      'hasOwnProperty: unknownField',
+    ]);
+  });
+
+  test('every problem is reported, not only the first', () => {
+    expect(problems({ title: 7, status: 'nope', extra: 1, publishedOn: '2026-02-30' })).toEqual([
+      'extra: unknownField',
+      'title[hr]: type',
+      'status: option',
+      'publishedOn: format',
+    ]);
+  });
+});
+
+describe('a value has exactly the type of its field', () => {
+  test.each([
+    ['a number', 7],
+    ['zero', 0],
+    ['a boolean', true],
+    ['an array', ['Naslov']],
+    ['an object', { $ne: 1 }],
+    ['an object that turns itself into a string', { toString: () => 'Naslov' }],
+    ['undefined', undefined],
+  ])('%s is not a text', (_name, value) => {
+    expect(problems({ ...valid, body: value })).toEqual(['body[hr]: type']);
+  });
+
+  test.each(['status', 'publishedOn', 'slug'])('"%s" takes no number', (field) => {
+    expect(problems({ ...valid, [field]: 20260101 })[0]).toMatch(new RegExp(`^${field}.*: type$`));
+  });
+
+  test.each([
+    ['a NUL character', 'a\0b'],
+    ['a lone high surrogate', 'a\uD83Db'],
+    ['a lone low surrogate', 'a\uDE42b'],
+  ])('%s is not text', (_name, value) => {
+    expect(problems({ ...valid, body: value })).toEqual(['body[hr]: invalidText']);
+  });
+
+  test('a surrogate pair is text', () => {
+    expect(problems({ ...valid, body: 'a\uD83D\uDE42b' })).toEqual([]);
+  });
+});
+
+describe('every text has an upper limit', () => {
+  test('a text of exactly the limit is accepted, and one byte more is not', () => {
+    expect(problems({ ...valid, body: 'a'.repeat(MAX_TEXT_BYTES) })).toEqual([]);
+    expect(problems({ ...valid, body: 'a'.repeat(MAX_TEXT_BYTES + 1) })).toEqual([
+      'body[hr]: tooLarge',
+    ]);
+  });
+
+  test('the limit is in bytes, not in characters', () => {
+    // "č" is two bytes in UTF-8.
+    expect(problems({ ...valid, body: 'č'.repeat(MAX_TEXT_BYTES / 2) })).toEqual([]);
+    expect(problems({ ...valid, body: 'č'.repeat(MAX_TEXT_BYTES / 2 + 1) })).toEqual([
+      'body[hr]: tooLarge',
+    ]);
+  });
+
+  test('the limit holds for a slug and an enum too', () => {
+    const huge = 'a'.repeat(MAX_TEXT_BYTES + 1);
+    expect(problems({ ...valid, slug: huge, status: huge })).toEqual([
+      'slug[hr]: tooLarge',
+      'status: tooLarge',
+    ]);
+  });
+});
+
+describe('the rules of the definition', () => {
+  test('lengths are counted in code points', () => {
+    const notes = collection({
+      code: { id: 'fld_aaaaaaab', type: 'text', minLength: 2, maxLength: 3 },
+    });
+    const of = (code: string) => problems({ code }, { collection: notes });
+    expect(of('a')).toEqual(['code: minLength']);
+    expect(of('ab')).toEqual([]);
+    expect(of('🙂🙂🙂')).toEqual([]);
+    expect(of('🙂🙂🙂🙂')).toEqual(['code: maxLength']);
+  });
+
+  test('the title of an article is at most 200 characters', () => {
+    expect(problems({ ...valid, title: 'a'.repeat(200) })).toEqual([]);
+    expect(problems({ ...valid, title: 'a'.repeat(201) })).toEqual(['title[hr]: maxLength']);
+  });
+
+  test('a pattern', () => {
+    const notes = collection({
+      code: { id: 'fld_aaaaaaab', type: 'text', maxLength: 10, pattern: '^[A-Z]+-[0-9]+$' },
+    });
+    expect(problems({ code: 'AB-12' }, { collection: notes })).toEqual([]);
+    expect(problems({ code: 'ab-12' }, { collection: notes })).toEqual(['code: pattern']);
+  });
+
+  test('a value longer than maxLength is refused without the pattern running', () => {
+    // On this input the pattern backtracks without end: were it run, the
+    // test would not finish.
+    const notes = collection({
+      code: { id: 'fld_aaaaaaab', type: 'text', maxLength: 10, pattern: '^(a+)+$' },
+    });
+    const started = performance.now();
+    expect(problems({ code: `${'a'.repeat(60)}!` }, { collection: notes })).toEqual([
+      'code: maxLength',
+    ]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test.each([
+    ['no maxLength', {}],
+    ['a maxLength above the limit', { maxLength: 1001 }],
+  ])(
+    'a pattern with %s is neither run nor dropped: the check fails as a fault of the program',
+    (_name, limit) => {
+      const notes = collection({
+        code: { id: 'fld_aaaaaaab', type: 'text', pattern: '^(a+)+$', ...limit },
+        other: { id: 'fld_aaaaaaac', type: 'text' },
+      });
+      const started = performance.now();
+      for (const input of [{ code: `${'a'.repeat(60)}!` }, { code: 'aaa' }, { other: 'x' }, {}]) {
+        expect(() => check(input, { collection: notes })).toThrow(
+          expect.objectContaining({ code: 'CONFIG_PATTERN_WITHOUT_MAX_LENGTH' }),
+        );
+      }
+      expect(performance.now() - started).toBeLessThan(1000);
+    },
+  );
+
+  test.each(['idea', 'writing', 'ready'])('"%s" is an option', (status) => {
+    expect(problems({ ...valid, status })).toEqual([]);
+  });
+
+  test.each(['Idea', 'idea ', 'published', ''])('"%s" is not an option', (status) => {
+    expect(problems({ ...valid, status })).not.toEqual([]);
+  });
+
+  test.each(['2026-12-11', '2024-02-29'])('%s is a date', (publishedOn) => {
+    expect(problems({ ...valid, publishedOn })).toEqual([]);
+  });
+
+  test.each(['2026-02-30', '2025-02-29', '2026-1-1', '11.12.2026.', '2026-12-11T00:00:00Z', ''])(
+    '"%s" is not a date',
+    (publishedOn) => {
+      expect(problems({ ...valid, publishedOn })).toEqual(['publishedOn: format']);
+    },
+  );
+
+  test('the limits of a date', () => {
+    const notes = collection({
+      day: { id: 'fld_aaaaaaab', type: 'date', min: '2026-01-01', max: '2026-12-31' },
+    });
+    const of = (day: string) => problems({ day }, { collection: notes });
+    expect(of('2025-12-31')).toEqual(['day: min']);
+    expect(of('2026-01-01')).toEqual([]);
+    expect(of('2026-12-31')).toEqual([]);
+    expect(of('2027-01-01')).toEqual(['day: max']);
+  });
+});
+
+describe('a slug that was sent is checked and never adjusted', () => {
+  test.each(['naslov', 'moj-prvi-clanak', 'a1-b2', '2026'])('"%s" is a slug', (slug) => {
+    expect(values({ ...valid, slug })['slug']).toBe(slug);
+  });
+
+  test.each([
+    'Naslov',
+    'članak',
+    'moj--clanak',
+    '-naslov',
+    'naslov-',
+    'moj clanak',
+    'moj_clanak',
+    'naslov\n',
+    ' naslov',
+    'a/b',
+  ])('"%s" is refused', (slug) => {
+    expect(problems({ ...valid, slug })).toEqual(['slug[hr]: format']);
+  });
+
+  test('an empty slug is refused: a slug is generated before the check, never after it', () => {
+    expect(problems({ ...valid, slug: '' })).toEqual(['slug[hr]: format']);
+  });
+
+  test('a slug may be left out or cleared', () => {
+    expect(problems(valid)).toEqual([]);
+    expect(values({ ...valid, slug: null })['slug']).toBeNull();
+  });
+});
+
+describe('required', () => {
+  test('a field that is always required must be there on a create', () => {
+    expect(problems({})).toEqual(['title[hr]: required']);
+    expect(problems({ title: null })).toEqual(['title[hr]: required']);
+  });
+
+  test('an empty string is not a value', () => {
+    expect(problems({ title: '' })).toEqual(['title[hr]: required']);
+  });
+
+  test('a default satisfies it, and null against a default does not', () => {
+    expect(problems({ title: 'Naslov' })).toEqual([]);
+    expect(problems({ title: 'Naslov', status: null })).toEqual(['status: required']);
+  });
+
+  test('a generated default satisfies it', () => {
+    const notes = collection({
+      day: { id: 'fld_aaaaaaab', type: 'date', required: 'always', defaultFrom: 'now' },
+    });
+    expect(problems({}, { collection: notes })).toEqual([]);
+  });
+
+  test('an update may leave it out, and may not clear it', () => {
+    const update = { operation: 'update' } as const;
+    expect(problems({ body: 'Tekst' }, update)).toEqual([]);
+    expect(problems({ title: null }, update)).toEqual(['title[hr]: required']);
+    expect(problems({ title: '' }, update)).toEqual(['title[hr]: required']);
+    expect(problems({ status: null }, update)).toEqual(['status: required']);
+  });
+
+  test('a field that is required on publish may be empty in a draft', () => {
+    expect(problems({ ...valid, publishedOn: null })).toEqual([]);
+    expect(problems({ publishedOn: null }, { operation: 'update' })).toEqual([]);
+  });
+
+  test('in a collection without drafts, required holds on every save', () => {
+    const notes = collection({ day: { id: 'fld_aaaaaaab', type: 'date', required: true } }, false);
+    expect(problems({}, { collection: notes })).toEqual(['day: required']);
+    expect(problems({ day: null }, { collection: notes, operation: 'update' })).toEqual([
+      'day: required',
+    ]);
+  });
+
+  describe('on a localized field it holds in the default locale', () => {
+    const en = { locale: 'en', defaultLocale: 'hr' };
+
+    test('another locale may clear it or leave it out', () => {
+      expect(problems({ title: null }, { ...en, operation: 'update' })).toEqual([]);
+      expect(problems({ body: 'Text' }, { ...en, operation: 'update' })).toEqual([]);
+    });
+
+    test('a document cannot be created in another locale first', () => {
+      expect(problems({ title: 'Title' }, en)).toEqual(['title[hr]: required']);
+    });
+
+    test('a field that is not localized is required in every locale of a write', () => {
+      expect(problems({ status: null }, { ...en, operation: 'update' })).toEqual([
+        'status: required',
+      ]);
+    });
+
+    test('a collection without such a field can be created in any locale', () => {
+      const notes = collection({ text: { id: 'fld_aaaaaaab', type: 'text', localized: true } });
+      expect(problems({ text: 'Text' }, { ...en, collection: notes })).toEqual([]);
+    });
+  });
+});
+
+describe('a problem never repeats what was sent', () => {
+  const secret = 'hunter2-hunter2';
+
+  test.each([
+    ['a text that is too long', { title: secret.repeat(20) }],
+    ['a value that is not an option', { ...valid, status: secret }],
+    ['a value that is not a date', { ...valid, publishedOn: secret }],
+    ['a value that is not a slug', { ...valid, slug: secret.toUpperCase() }],
+    ['a value of the wrong type', { ...valid, body: { secret } }],
+    ['the value of an unknown key', { ...valid, extra: secret }],
+  ])('%s', (_name, input) => {
+    const result = check(input);
+    expect(result.ok).toBe(false);
+    expect(JSON.stringify(result).toLowerCase()).not.toContain('hunter2');
+    if (!result.ok) {
+      const error = writeRefused(articles, result.problems);
+      expect(JSON.stringify([error.message, error.details]).toLowerCase()).not.toContain('hunter2');
+    }
+  });
+
+  test('an unknown key is cut to 64 characters', () => {
+    const result = check({ ...valid, ['k'.repeat(5000)]: 1 });
+    expect(result.ok ? [] : result.problems.map((problem) => problem.field)).toEqual([
+      'k'.repeat(64),
+    ]);
+  });
+
+  test('control characters are removed from an unknown key', () => {
+    const key = 'a\r\nb\u001b[31mc\u0000d\u202ee\u2028f';
+    const result = check({ ...valid, [key]: 1 });
+    expect(result.ok ? [] : result.problems.map((problem) => problem.field)).toEqual([
+      'ab[31mcdef',
+    ]);
+  });
+});
+
+describe('the error of a refused write', () => {
+  test('has the code VALIDATION_FAILED and lists the problems', () => {
+    const result = check({ title: 7, extra: 1 });
+    if (result.ok) throw new Error('Expected a refusal.');
+    const error = writeRefused(articles, result.problems);
+    expect(error).toBeInstanceOf(CmsError);
+    expect(error.code).toBe('VALIDATION_FAILED');
+    expect(error.message).toContain('2 problems');
+    expect(error.details).toEqual({ collection: 'articles', problems: result.problems });
+    expect(() => JSON.stringify(error.details)).not.toThrow();
+  });
+});

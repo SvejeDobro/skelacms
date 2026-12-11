@@ -49,6 +49,8 @@ export const ERROR_CODES = {
   CONFIG_MIN_ABOVE_MAX: 'CONFIG_MIN_ABOVE_MAX',
   /** `pattern` is not a valid regular expression. */
   CONFIG_INVALID_PATTERN: 'CONFIG_INVALID_PATTERN',
+  /** A field has a `pattern` and no `maxLength`, or one above the limit for fields with a pattern. */
+  CONFIG_PATTERN_WITHOUT_MAX_LENGTH: 'CONFIG_PATTERN_WITHOUT_MAX_LENGTH',
   /** `unique.scope` lists the same scope twice. */
   CONFIG_DUPLICATE_UNIQUE_SCOPE: 'CONFIG_DUPLICATE_UNIQUE_SCOPE',
   /** `unique` is scoped to the locale on a field that is not localized. */
@@ -155,6 +157,15 @@ export const ERROR_CODES = {
   DB_MIGRATION_LOCK_TIMEOUT: 'DB_MIGRATION_LOCK_TIMEOUT',
   /** The SQL of a migration changed something in the schema `cms`, which only the bootstrap and the runner write. Rolled back. */
   DB_MIGRATION_CHANGED_CMS: 'DB_MIGRATION_CHANGED_CMS',
+
+  // --- Outcomes of an API call ---
+  //
+  // A code without a prefix is something a client of an API is expected to
+  // handle (plan repository, ADR 0063). Every other code has the prefix of
+  // its area.
+
+  /** A write was refused: its input is not what the definition accepts. The details list every problem, without the values. */
+  VALIDATION_FAILED: 'VALIDATION_FAILED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

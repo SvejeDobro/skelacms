@@ -150,6 +150,17 @@ module.exports = {
       to: { path: 'node_modules/(ajv|typebox)/' },
     },
     {
+      name: 'the-description-of-a-write-is-never-run',
+      // When the package that builds OpenAPI exists, name it here and
+      // nowhere else. Do not add an API package: it checks a request with
+      // the shape, which holds no pattern.
+      comment:
+        'ADR 0068: the JSON Schema that describes a write holds patterns and is documentation. Nothing compiles it to check a request; only tests import it.',
+      severity: 'error',
+      from: { pathNot: TEST_CODE },
+      to: { path: '^packages/core/src/schema/write-description-schema\\.ts$' },
+    },
+    {
       name: 'product-code-starts-no-process',
       comment:
         'ASVS 1.2.5: nothing under packages or plugins starts an operating system process, so there is no command to inject into. Tests may.',
