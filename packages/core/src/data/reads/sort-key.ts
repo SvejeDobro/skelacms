@@ -13,7 +13,7 @@ const codePoints = (text: string): number => Array.from(text).length;
 
 /**
  * Whether a list may be sorted by a field (plan repository, ADR 0081). A
- * date, a time and an id always. A text only when no value of it is longer
+ * date, a time, an id and an enum always. A text only when no value of it is longer
  * than `MAX_SORTABLE_TEXT_LENGTH`: the value of a sort key goes into the
  * cursor, and a cursor has a limit. So the definition decides whether a
  * list can be paged, never the data.
@@ -23,10 +23,8 @@ export function isSortable(field: ReadableField): boolean {
     case 'text':
     case 'slug':
       return field.maxLength !== undefined && field.maxLength <= MAX_SORTABLE_TEXT_LENGTH;
+    // No value of an enum is longer: the config validator sees to it (`MAX_ENUM_VALUE_LENGTH`).
     case 'enum':
-      return (field.options ?? []).every(
-        (option) => codePoints(option) <= MAX_SORTABLE_TEXT_LENGTH,
-      );
     case 'date':
     case 'time':
     case 'id':
