@@ -190,6 +190,10 @@ describe('TLS to the database (ADR 0104, 0107)', () => {
     settings = { withoutTls: false, caFile: undefined as string | undefined },
   ) => parseConnectionString(`postgres://app:${PASSWORD}@${rest}`, 'DATABASE_ADMIN_URL', settings);
 
+  test('port 0 is refused: the driver would take it as no port, and read one from the environment', () => {
+    expect(failureOf(() => parse('localhost:0/shop')).message).toContain('its port is 0');
+  });
+
   test('a database on another host is verified, with or without sslmode=verify-full', () => {
     expect(parse('db.example.com/shop')).toMatchObject({ local: false, tls: 'verified' });
     expect(parse('db.example.com/shop?sslmode=verify-full')).toMatchObject({

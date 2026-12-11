@@ -8,6 +8,7 @@ import { openAdminDatabase } from './database.ts';
 import type { DatabaseSettings } from './database-settings.ts';
 import { type DatabaseAddress, parseConnectionString } from './parse-connection-string.ts';
 import { queryFailed } from './query-failed.ts';
+import { withEnvironment } from './testing/driver-environment.ts';
 import { tlsDatabase } from './testing/tls-database.ts';
 
 // TLS to PostgreSQL, against a server with a certificate that an authority
@@ -144,6 +145,30 @@ describe.skipIf(server === undefined)('TLS to PostgreSQL (ADR 0104, 0107)', () =
       expect((await refusal(address('localhost', { sslmode: 'verify-full' }, unsafe))).code).toBe(
         'DB_CONNECTION_FAILED',
       );
+    });
+  });
+
+  describe('the environment (ADR 0107)', () => {
+    test('PGSSLMODE=disable does not switch TLS off, and PGHOST does not move the check of the name', async () => {
+      const hostile = { PGSSLMODE: 'disable', PGHOST: '127.0.0.1', PGSSLNEGOTIATION: 'postgres' };
+      const target = address('localhost', { sslmode: 'verify-full', sslrootcert: ca });
+
+      expect((await withEnvironment(hostile, () => sessionOf(target))).ssl).toBe(true);
+      expect(
+        (
+          await withEnvironment(hostile, () =>
+            refusal(address('localhost', { sslmode: 'verify-full' })),
+          )
+        ).code,
+      ).toBe('DB_CONNECTION_FAILED');
+    });
+
+    test('PGSSLMODE=require does not switch TLS on where the string asks for none', async () => {
+      const session = await withEnvironment({ PGSSLMODE: 'require' }, () =>
+        sessionOf(address('localhost', {})),
+      );
+
+      expect(session.ssl).toBe(false);
     });
   });
 

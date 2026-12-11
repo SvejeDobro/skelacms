@@ -157,6 +157,31 @@ function guarded(inner: PostgresPoolClient, endedBy: () => Error | undefined): P
   };
 }
 
+/** What a connection calls itself when the string gives no `application_name`. */
+const APPLICATION_NAME = 'skelacms';
+
+/**
+ * The driver's client, with nothing left for the environment to fill in
+ * (plan repository, ADR 0107).
+ *
+ * For every setting it is not given, the driver reads a `PG*` variable:
+ * `PGHOST`, `PGOPTIONS`, `PGSSLMODE`, `PGPASSWORD` and more. It takes a
+ * setting as "not given" when it is empty or false, so each one is given
+ * here with a value that counts (see `target` in `parseConnectionString`).
+ * One cannot be: `replication` is off only when it is absent, and then
+ * `PGREPLICATION` fills it. It is removed here, after the driver has read
+ * its settings and before it connects.
+ */
+class StatedClient extends Client {
+  constructor(config?: ClientConfig) {
+    super(config);
+    // Not in the driver's types: the settings it sends when it connects.
+    const settings = (this as unknown as { connectionParameters: { replication?: unknown } })
+      .connectionParameters;
+    settings.replication = undefined;
+  }
+}
+
 /**
  * The TLS options of a connection, built here and nowhere else (ADR 0104):
  * what a driver, or a version of it, takes an `sslmode` to mean decides
@@ -251,6 +276,8 @@ export function parseConnectionString(
 
   if (url.hostname === '') throw invalid('it names no host');
   const port = url.port === '' ? 5432 : Number(url.port);
+  // The driver takes 0 as "not given", and reads PGPORT.
+  if (port === 0) throw invalid('its port is 0');
 
   // The `host` parameter replaces the host of the URL in the driver. Here
   // it names a Unix socket and nothing else (ADR 0107), so there is one
@@ -318,17 +345,31 @@ export function parseConnectionString(
   const secrets = [text, url.password, password];
   const safe = (error: unknown): Error => withoutSecrets(error, secrets);
 
-  const applicationName = url.searchParams.get('application_name');
-  // Everything the driver is told. `ssl` is always given, so the driver
-  // does not read PGSSLMODE either.
+  const applicationName = url.searchParams.get('application_name') ?? '';
+  // Everything the driver is told, and it is told everything: a setting
+  // that is absent, empty or false it reads from a PG* variable of the
+  // environment (ADR 0107). So every one has a value that counts, and the
+  // environment cannot move the connection, switch TLS off, put a
+  // search_path on the session (ADR 0026) or supply a password.
   const target: ClientConfig = {
-    host: socket ?? host,
-    port,
-    user,
-    database,
+    host: socket ?? host, // not PGHOST
+    port, // not PGPORT; never 0
+    user, // not PGUSER; never empty
+    database, // not PGDATABASE; never empty
+    // Not PGSSLMODE: `false` is a value here, only "undefined" is not.
     ssl: tlsOptions(tls, host, ca),
-    ...(password === '' ? {} : { password }),
-    ...(applicationName === null ? {} : { application_name: applicationName }),
+    // Not PGSSLNEGOTIATION.
+    sslnegotiation: 'postgres',
+    // Not PGPASSWORD and not a password file: a string without a password
+    // has none. A function counts as given where an empty string does not.
+    password: password === '' ? () => '' : password,
+    // Not PGOPTIONS, which could set any parameter of the session. It
+    // cannot be empty, so it says what the next line says.
+    options: '-c client_encoding=UTF8',
+    // Not PGCLIENT_ENCODING.
+    client_encoding: 'UTF8',
+    // Not PGAPPNAME.
+    application_name: applicationName === '' ? APPLICATION_NAME : applicationName,
   };
 
   return {
@@ -343,6 +384,7 @@ export function parseConnectionString(
       try {
         pool = new Pool({
           ...target,
+          Client: StatedClient,
           max,
           types: POOL_TYPES,
           // Sent as parameters of the connection when it is opened (ADR
@@ -420,7 +462,8 @@ export function parseConnectionString(
     connect: async () => {
       let client: Client;
       try {
-        client = new Client(target);
+        // No limit on connecting, stated, so that PGCONNECT_TIMEOUT is not read.
+        client = new StatedClient({ ...target, connectionTimeoutMillis: 0 });
       } catch {
         // The driver's error may quote what it was given.
         throw invalid('the database driver cannot use it');
@@ -428,6 +471,10 @@ export function parseConnectionString(
       try {
         await client.connect();
       } catch (error) {
+        // A connection that failed after the server answered, over a
+        // certificate or a password, is still open. It is closed here; that
+        // this may fail too changes nothing about the error that is reported.
+        await client.end().catch(() => undefined);
         const cause = safe(error);
         throw new CmsError(
           ERROR_CODES.DB_CONNECTION_FAILED,
