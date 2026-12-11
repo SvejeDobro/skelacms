@@ -1,4 +1,4 @@
-import { Client } from 'pg';
+import { Client, Pool } from 'pg';
 
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
@@ -12,8 +12,18 @@ export interface DatabaseAddress {
   readonly user: string;
   /** Opens a connection. The caller ends it. */
   readonly connect: () => Promise<Client>;
+  /**
+   * Opens a pool of connections, for the server. Nothing connects until the
+   * first query. The caller ends it.
+   */
+  readonly openPool: (options?: PoolOptions) => Pool;
   /** A copy of an error from this connection that is safe to keep as a cause. */
   readonly withoutSecrets: (error: unknown) => Error;
+}
+
+export interface PoolOptions {
+  /** The most connections the pool opens. The default is 10. */
+  readonly max?: number;
 }
 
 /**
@@ -69,6 +79,21 @@ export function parseConnectionString(text: string, from: string): DatabaseAddre
     database,
     user,
     withoutSecrets: safe,
+    openPool: (options = {}) => {
+      let pool: Pool;
+      try {
+        pool = new Pool({ connectionString: text, max: options.max ?? 10 });
+      } catch {
+        // As below: the driver's error may quote the string.
+        throw invalid('the database driver cannot read it');
+      }
+      // A connection that breaks while it is idle reports here. Without a
+      // listener Node would end the process, and the error could be printed
+      // with the connection's settings. The query that next needs a
+      // connection fails in its own right.
+      pool.on('error', () => undefined);
+      return pool;
+    },
     connect: async () => {
       let client: Client;
       try {
