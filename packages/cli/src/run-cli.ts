@@ -4,6 +4,7 @@ import { CmsError } from '@skelacms/core';
 
 import type { CliIo } from './cli-io.ts';
 import { dbBootstrap } from './db-bootstrap.ts';
+import { dbMigrate } from './db-migrate.ts';
 import { schemaCheck } from './schema-check.ts';
 import { schemaLock } from './schema-lock.ts';
 import { UsageError } from './usage-error.ts';
@@ -15,10 +16,20 @@ skelacms db bootstrap   Prepares an empty database: three roles that cannot log 
                         schemas content, published and cms. Safe to run again.
                         Connects with DATABASE_OWNER_URL, as a user that owns the
                         database and may create roles. Needs no superuser.
+skelacms db migrate     Applies the pending migrations from the folder "migrations",
+                        each in a transaction of its own, and records them. First
+                        checks that the files of applied migrations are unchanged
+                        and that the tables are what the last one describes; a
+                        database changed by hand is refused. Safe to run again.
+                        Gives up when it cannot get a lock in time; see --lock-timeout.
+                        Connects with DATABASE_OWNER_URL, as "db bootstrap" does.
+
+Options for the schema commands and for "db migrate":
+  --dir <folder>      The folder with the collections. Default: collections.
+                      The folder "migrations" is looked for next to it.
+                      TEMPORARY: goes away when the project configuration exists.
 
 Options for the schema commands:
-  --dir <folder>      The folder with the collections. Default: collections.
-                      TEMPORARY: goes away when the project configuration exists.
   --locales <list>    The locales of the project, separated by commas: --locales hr,en
                       TEMPORARY: goes away when the project configuration exists.
   --retire <id>       Only with "schema lock". Confirms that a deleted field or
@@ -28,6 +39,15 @@ Options for the schema commands:
 Options for "db bootstrap":
   --role-prefix <p>   The prefix of the role names: <p>_owner, <p>_admin, <p>_delivery.
                       Default: the name of the database. Fixed after the first run.
+
+Options for "db migrate":
+  --print-sql         Applies nothing. Makes the same checks and prints the SQL of
+                      the pending migrations, with the role names of this database
+                      filled in: a migration file names roles by placeholder.
+  --lock-timeout <s>  How many seconds a migration waits for a lock, on a table or
+                      on another run, before it gives up and is rolled back.
+                      A whole number from 1 to 3600. Default: 10. A migration that
+                      waits for a table holds up every query that comes after it.
 
   -h, --help          Shows this text.
 
@@ -54,6 +74,8 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
           locales: { type: 'string' },
           retire: { type: 'string', multiple: true, default: [] },
           'role-prefix': { type: 'string' },
+          'print-sql': { type: 'boolean', default: false },
+          'lock-timeout': { type: 'string' },
           help: { type: 'boolean', short: 'h', default: false },
         },
       });
@@ -76,7 +98,38 @@ export async function runCli(args: readonly string[], io: CliIo): Promise<number
       ) {
         throw new UsageError('"db bootstrap" takes --role-prefix and no other option.');
       }
+      if (values['print-sql'] || values['lock-timeout'] !== undefined) {
+        throw new UsageError('--print-sql and --lock-timeout work only with "db migrate".');
+      }
       return await dbBootstrap({ rolePrefix: values['role-prefix'] }, io);
+    }
+    if (command === 'db migrate') {
+      if (
+        values.locales !== undefined ||
+        values.retire.length > 0 ||
+        values['role-prefix'] !== undefined
+      ) {
+        throw new UsageError(
+          '"db migrate" takes --dir, --print-sql and --lock-timeout and no other option.',
+        );
+      }
+      const timeout = values['lock-timeout'];
+      if (timeout !== undefined && (!/^[1-9][0-9]{0,3}$/.test(timeout) || Number(timeout) > 3600)) {
+        throw new UsageError(
+          '--lock-timeout is a whole number of seconds from 1 to 3600: --lock-timeout 30',
+        );
+      }
+      return await dbMigrate(
+        {
+          directory: values.dir,
+          printSql: values['print-sql'],
+          lockTimeoutSeconds: timeout === undefined ? undefined : Number(timeout),
+        },
+        io,
+      );
+    }
+    if (values['print-sql'] || values['lock-timeout'] !== undefined) {
+      throw new UsageError('--print-sql and --lock-timeout work only with "db migrate".');
     }
     if (command !== 'schema check' && command !== 'schema lock') {
       throw new UsageError(`There is no command "${command}".`);

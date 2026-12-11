@@ -215,6 +215,8 @@ const CHANGES_THE_ROLE =
   'it changes the role. A migration runs as the owner role; RESET ROLE would give back the user that deploys, who may create roles';
 const CHANGES_THE_SEARCH_PATH =
   'it changes search_path. A migration runs with an empty one and writes its schemas out';
+const CHANGES_THE_LOCK_TIMEOUT =
+  'it changes lock_timeout. The runner sets it for the whole migration, so that a migration that cannot get a lock gives up instead of holding up every query behind it. Use "skelacms db migrate --lock-timeout"';
 const OUTLIVES_THE_TRANSACTION =
   'it changes a setting beyond this transaction, and with it the migrations that follow. Use SET LOCAL';
 
@@ -253,6 +255,7 @@ function reasonToRefuse(words: readonly string[]): string | undefined {
   }
   // SET SCHEMA 'x' is another way to write SET search_path TO x.
   if (parameter === 'SEARCH_PATH' || parameter === 'SCHEMA') return CHANGES_THE_SEARCH_PATH;
+  if (parameter === 'LOCK_TIMEOUT') return CHANGES_THE_LOCK_TIMEOUT;
   if (scope !== 'LOCAL') return OUTLIVES_THE_TRANSACTION;
   return undefined;
 }
@@ -290,3 +293,19 @@ export function findRefusedStatements(fileName: string, sql: string): MigrationI
   }
   return issues;
 }
+
+/**
+ * The session a migration runs in, as SQL for the runner (ADR 0026, 0050).
+ * Here, and not in the runner, because this is the one file that may name
+ * the setting: it holds both halves of one rule, "a migration runs with an
+ * empty search path" and "a migration may not change it".
+ */
+export const MIGRATION_SESSION = {
+  /** Empties the search path until the end of the transaction. */
+  emptySearchPath: "select pg_catalog.set_config('search_path', '', true)",
+  /** Sets the lock timeout until the end of the transaction. One parameter: milliseconds, as text. */
+  setLockTimeout: "select pg_catalog.set_config('lock_timeout', $1, true)",
+  /** Reads what a migration may not change: the columns `path` and `lockTimeout`. */
+  read: `select pg_catalog.current_setting('search_path') as path,
+                pg_catalog.current_setting('lock_timeout') as "lockTimeout"`,
+} as const;

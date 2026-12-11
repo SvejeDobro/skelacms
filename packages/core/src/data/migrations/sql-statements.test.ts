@@ -154,7 +154,7 @@ describe('statements a migration may not contain', () => {
   });
 
   test.each([
-    "SET lock_timeout = '5s'",
+    "SET statement_timeout = '5s'",
     'SET SESSION statement_timeout = 0',
     "SET TIME ZONE 'UTC'",
     'SET myextension.setting = 1',
@@ -170,6 +170,17 @@ describe('statements a migration may not contain', () => {
 
   test.each([
     "SET LOCAL lock_timeout = '5s'",
+    'SET LOCAL lock_timeout TO 0',
+    'set local "lock_timeout" = 0',
+    'SET lock_timeout = 0',
+  ])('refused, because the runner sets the lock timeout: %s', (statement) => {
+    const issues = findRefusedStatements('0002_x.sql', statement);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.message).toContain('lock_timeout');
+    expect(issues[0]?.message).toContain('--lock-timeout');
+  });
+
+  test.each([
     'SET LOCAL statement_timeout = 0',
     "SET LOCAL TIME ZONE 'UTC'",
     'SET CONSTRAINTS ALL DEFERRED',
@@ -189,7 +200,7 @@ describe('statements a migration may not contain', () => {
 
   test('every refused statement of a file is reported, each with its line', () => {
     const sql =
-      'CREATE TABLE content.a (x int);\nCOMMIT;\n\n/* c */ RESET ROLE;\nSET LOCAL lock_timeout = 1;\nset search_path = x;';
+      'CREATE TABLE content.a (x int);\nCOMMIT;\n\n/* c */ RESET ROLE;\nSET LOCAL statement_timeout = 1;\nset search_path = x;';
     expect(refused(sql)).toEqual(['0002_x.sql:2', '0002_x.sql:4', '0002_x.sql:6']);
   });
 
