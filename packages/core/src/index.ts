@@ -51,7 +51,7 @@ export { ERROR_CODES } from './errors/error-codes.ts';
 export type { ErrorCode } from './errors/error-codes.ts';
 export { defineCollection } from './schema/collection-definition.ts';
 export { CONFIG_FILE_NAME, defineConfig } from './schema/project-config.ts';
-export type { ProjectConfig } from './schema/project-config.ts';
+export type { DeliveryConfig, ProjectConfig } from './schema/project-config.ts';
 export { generateId } from './schema/generate-id.ts';
 export { hashDefinition } from './schema/hash-definition.ts';
 export type {

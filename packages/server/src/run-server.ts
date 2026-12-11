@@ -137,7 +137,12 @@ export async function runServer(process: ServerProcess): Promise<number> {
   let app: FastifyInstance;
   try {
     const apis = process.apis?.(started) ?? {};
-    app = await buildServer({ environment, out: process.out, ...apis });
+    app = await buildServer({
+      environment,
+      out: process.out,
+      corsOrigins: started.config.delivery?.corsOrigins ?? [],
+      ...apis,
+    });
     for (const { step, result } of started.steps) {
       writeLine(app.log, 'info', { event: 'startup-step', step, result });
     }

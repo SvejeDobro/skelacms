@@ -25,6 +25,9 @@ interface Options {
   readonly level?: 'error' | 'warn' | 'info' | 'debug';
   readonly admin?: readonly ApiMount[];
   readonly delivery?: readonly ApiMount[];
+  readonly corsOrigins?: readonly string[];
+  /** The unsafe setting: a development server that was put on the network in words. */
+  readonly onNetwork?: boolean;
 }
 
 async function server(options: Options = {}): Promise<FastifyInstance> {
@@ -33,10 +36,12 @@ async function server(options: Options = {}): Promise<FastifyInstance> {
     environment: {
       isDevelopment: (options.environment ?? 'production') === 'development',
       logLevel: options.level ?? 'info',
+      adminWithoutLoginOnNetwork: options.onNetwork ?? false,
     },
     out,
     ...(options.admin === undefined ? {} : { admin: options.admin }),
     ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
+    ...(options.corsOrigins === undefined ? {} : { corsOrigins: options.corsOrigins }),
   });
   return app;
 }
@@ -109,8 +114,13 @@ describe('what exists (ADR 0101)', () => {
     expect(Object.keys(response.headers).sort()).toEqual([
       'connection',
       'content-length',
+      'content-security-policy',
       'content-type',
+      'cross-origin-resource-policy',
       'date',
+      'referrer-policy',
+      'x-content-type-options',
+      'x-frame-options',
     ]);
   });
 });
@@ -692,10 +702,61 @@ describe('what the server logs (ADR 0103)', () => {
         error: {
           name: 'Error',
           frameworkCode: 'FST_ERR_REP_ALREADY_SENT',
+          // From the table of the server, never from the error.
+          message: 'A reply was sent twice for one request.',
           frames: containing('build-server.test.ts'),
         },
       });
       expect(Object.keys(lines[1]?.['error'] as object).sort()).toEqual(['frames', 'name']);
+      expect(out.text()).not.toContain(MARKER);
+    });
+
+    test('a code of the framework that is not on the table is written as before: by its name, without a message', async () => {
+      const instance = await server();
+      instance.log.error(
+        Object.assign(new Error(`Something about /api/things?filter=${MARKER}`), {
+          code: 'FST_ERR_NOT_ON_THE_TABLE',
+        }),
+      );
+
+      expect(out.lines()[0]?.['error']).toEqual({
+        name: 'Error',
+        frameworkCode: 'FST_ERR_NOT_ON_THE_TABLE',
+        frames: containing('build-server.test.ts'),
+      });
+      expect(out.text()).not.toContain(MARKER);
+    });
+
+    test.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])(
+      'the code %j names nothing on the table',
+      async (code) => {
+        const instance = await server();
+        instance.log.error(Object.assign(new Error(MARKER), { code }));
+
+        expect(Object.keys(out.lines()[0]?.['error'] as object).sort()).toEqual(['frames', 'name']);
+      },
+    );
+
+    test('every message of the table is a sentence of ours, for a code the framework has', async () => {
+      const { errorCodes } = await import('fastify');
+      const instance = await server();
+      for (const code of [
+        'FST_ERR_REP_ALREADY_SENT',
+        'FST_ERR_REP_SENT_VALUE',
+        'FST_ERR_REP_INVALID_PAYLOAD_TYPE',
+        'FST_ERR_SEND_INSIDE_ONERR',
+        'FST_ERR_SEND_UNDEFINED_ERR',
+        'FST_ERR_FAILED_ERROR_SERIALIZATION',
+        'FST_ERR_HOOK_TIMEOUT',
+        'FST_ERR_PLUGIN_TIMEOUT',
+      ]) {
+        expect(Object.keys(errorCodes), code).toContain(code);
+        out.clear();
+        instance.log.error(Object.assign(new Error(MARKER), { code }));
+
+        const error = out.lines()[0]?.['error'] as { message?: string };
+        expect(error.message, code).toMatch(/^[A-Z][a-z ]+\.$/);
+      }
       expect(out.text()).not.toContain(MARKER);
     });
 

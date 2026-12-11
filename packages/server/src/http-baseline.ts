@@ -1,0 +1,98 @@
+// The HTTP baseline (plan repository, ADR 0101): what every response
+// carries, who may read across origins, and the limits of a request.
+// Closed by default: nothing here can be opened by a setting copied from a
+// tutorial, because "*", a reflected origin and credentials across origins
+// cannot be expressed.
+
+/** The prefix of the admin API: the working state, always (ADR 0099). */
+export const ADMIN_PREFIX = '/admin/api';
+/** The prefix of the delivery API: the published state, always (ADR 0099). */
+export const DELIVERY_PREFIX = '/api';
+
+export type Api = 'admin' | 'delivery';
+
+/** The limits of a request. Constants in the prototype. */
+export const LIMITS = {
+  /** A body of the admin API. */
+  adminBodyBytes: 4 * 1024 * 1024,
+  /** A body of the delivery API: a search. */
+  deliveryBodyBytes: 64 * 1024,
+  /** A parameter of a path, in characters. */
+  pathParameter: 100,
+  /** Receiving a whole request. */
+  receiveMs: 30_000,
+} as const;
+
+/** Which API a URL is under, by its path. A path that is under neither belongs to none. */
+export function apiOf(url: string): Api | undefined {
+  const end = url.indexOf('?');
+  const path = end === -1 ? url : url.slice(0, end);
+  if (path === ADMIN_PREFIX || path.startsWith(`${ADMIN_PREFIX}/`)) return 'admin';
+  if (path === DELIVERY_PREFIX || path.startsWith(`${DELIVERY_PREFIX}/`)) return 'delivery';
+  return undefined;
+}
+
+/**
+ * The headers of every response. A response is JSON: it is never a page,
+ * never framed, and loads nothing. `Strict-Transport-Security` is the
+ * reverse proxy's, where TLS ends.
+ */
+const EVERY_RESPONSE: Readonly<Record<string, string>> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+};
+
+const NO_STORE: Readonly<Record<string, string>> = { 'Cache-Control': 'no-store' };
+
+/**
+ * The headers of a response to a request under an API, or under none.
+ * Only the delivery API may be read by a page of another origin at all;
+ * the admin API, which holds drafts, is never kept by a cache.
+ */
+export function headersFor(api: Api | undefined): Readonly<Record<string, string>> {
+  return {
+    ...EVERY_RESPONSE,
+    'Cross-Origin-Resource-Policy': api === 'delivery' ? 'cross-origin' : 'same-origin',
+    ...(api === 'admin' ? NO_STORE : {}),
+    // A response of the delivery API differs by the origin that asked.
+    ...(api === 'delivery' ? { Vary: 'Origin' } : {}),
+  };
+}
+
+/** The headers of every problem: what `headersFor` gives, and no cache keeps an error. */
+export function problemHeadersFor(api: Api | undefined): Readonly<Record<string, string>> {
+  return { ...headersFor(api), ...NO_STORE };
+}
+
+/** What a preflight is told when its origin is listed. Credentials are never allowed across origins. */
+export const PREFLIGHT_HEADERS: Readonly<Record<string, string>> = {
+  'Access-Control-Allow-Methods': 'GET, POST',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
+/**
+ * Whether an origin may read the delivery API from a browser: only when it
+ * is on the list of the project, compared as a whole string. No pattern,
+ * no lower-casing, no "null": `https://shop.example.evil.test` is not
+ * `https://shop.example`.
+ */
+export function isAllowedOrigin(
+  origin: string | string[] | undefined,
+  allowed: ReadonlySet<string>,
+): origin is string {
+  return typeof origin === 'string' && allowed.has(origin);
+}
+
+const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/;
+
+/**
+ * Whether the `Host` header of a request names this machine (ADR 0095).
+ * A page on any site can send a request to 127.0.0.1, and a hostile name
+ * can be made to resolve to it (DNS rebinding); the browser then sends
+ * that name here. Read as text, like the host the server listens on.
+ */
+export function isLoopbackHostHeader(host: string | string[] | undefined): boolean {
+  return typeof host === 'string' && LOOPBACK_HOST.test(host.toLowerCase());
+}

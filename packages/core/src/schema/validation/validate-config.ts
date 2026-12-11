@@ -8,7 +8,42 @@ import { quoteList } from './quote-list.ts';
 /** The name the issues of the configuration are reported under, where a collection's name stands otherwise. */
 export const CONFIG_ISSUE_OWNER = `(${CONFIG_FILE_NAME})`;
 
-const KNOWN_KEYS: readonly string[] = ['locales', 'defaultLocale', 'collections'];
+const KNOWN_KEYS: readonly string[] = ['locales', 'defaultLocale', 'collections', 'delivery'];
+const DELIVERY_KEYS: readonly string[] = ['corsOrigins'];
+
+/** More origins than any project lists. The list is compared on every request of a browser. */
+const MAX_ORIGINS = 100;
+const HOST_NAME =
+  '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*';
+/**
+ * An origin as a browser sends it (ADR 0101): a scheme, a host in lower
+ * case and a port when it is not the default one. Nothing after it: no
+ * path, no slash, and no user.
+ */
+const ORIGIN = new RegExp(`^(https?)://(${HOST_NAME}|\\[[0-9a-f:]+\\])(?::([1-9]\\d{0,4}))?$`);
+const LOOPBACK_ORIGIN_HOSTS: readonly string[] = ['localhost', '127.0.0.1', '[::1]'];
+const DEFAULT_PORTS: Readonly<Record<string, string>> = { https: '443', http: '80' };
+
+/** What is wrong with an entry of `delivery.corsOrigins`, or `undefined`. The entry is never repeated. */
+function originProblem(origin: unknown): string | undefined {
+  if (typeof origin !== 'string')
+    return 'An origin is a string, for example "https://shop.example".';
+  if (origin.includes('*')) {
+    return 'An origin is written out whole. There is no "*" and no pattern: a page of any origin, or of any subdomain, could then read through the browser of a visitor.';
+  }
+  const match = ORIGIN.exec(origin);
+  if (match === null) {
+    return 'An origin is a scheme, a host in lower case and an optional port, and nothing after it: "https://shop.example" or "https://shop.example:8443", without a path and without a slash at the end.';
+  }
+  const [, scheme, host, port] = match;
+  if (scheme === 'http' && (host === undefined || !LOOPBACK_ORIGIN_HOSTS.includes(host))) {
+    return 'An origin is "https". "http" is accepted only on localhost, 127.0.0.1 and [::1], for development.';
+  }
+  if (port !== undefined && (Number(port) > 65_535 || port === DEFAULT_PORTS[scheme ?? ''])) {
+    return 'The port of an origin is from 1 to 65535, and the default port of the scheme is left out, as a browser leaves it out: such an entry would match no request.';
+  }
+  return undefined;
+}
 
 /**
  * A key with one of these words in its name, in any case, is refused
@@ -97,7 +132,54 @@ export function validateConfig(config: unknown): ConfigIssue[] {
     );
   }
 
-  const { locales, defaultLocale, collections } = config;
+  const { locales, defaultLocale, collections, delivery } = config;
+
+  if (delivery !== undefined) {
+    if (!isPlainObject(delivery)) {
+      report(
+        'delivery',
+        ERROR_CODES.CONFIG_INVALID_OPTION_VALUE,
+        '"delivery" is an object: delivery: { corsOrigins: ["https://shop.example"] }.',
+      );
+    } else {
+      for (const key of Object.keys(delivery)) {
+        if (DELIVERY_KEYS.includes(key) || SECRET_KEY.test(key)) continue;
+        report(
+          `delivery.${shownKey(key)}`,
+          ERROR_CODES.CONFIG_UNKNOWN_OPTION,
+          `"delivery" has no option "${shownKey(key)}". Its options: ${quoteList(DELIVERY_KEYS)}.`,
+        );
+      }
+      const origins: unknown = delivery['corsOrigins'];
+      if (origins !== undefined) {
+        if (!Array.isArray(origins) || origins.length > MAX_ORIGINS) {
+          report(
+            'delivery.corsOrigins',
+            ERROR_CODES.CONFIG_INVALID_OPTION_VALUE,
+            `"corsOrigins" is a list of at most ${MAX_ORIGINS} origins, for example corsOrigins: ["https://shop.example"]. An empty list, or none, means that no page of another origin reads the delivery API from a browser.`,
+          );
+        } else {
+          const seen = new Set<string>();
+          origins.forEach((origin: unknown, index) => {
+            const path = `delivery.corsOrigins[${index}]`;
+            const problem = originProblem(origin);
+            if (problem !== undefined) {
+              report(path, ERROR_CODES.CONFIG_INVALID_OPTION_VALUE, problem);
+            } else if (typeof origin === 'string') {
+              if (seen.has(origin)) {
+                report(
+                  path,
+                  ERROR_CODES.CONFIG_INVALID_OPTION_VALUE,
+                  'This origin is listed twice.',
+                );
+              }
+              seen.add(origin);
+            }
+          });
+        }
+      }
+    }
+  }
   let validLocales: string[] | undefined;
 
   if (locales === undefined) {

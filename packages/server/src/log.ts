@@ -12,6 +12,7 @@ import type { FastifyBaseLogger, FastifyServerOptions } from 'fastify';
 /** What happened. A closed vocabulary; a line has no free text of its own. */
 export type LogEvent =
   | 'request'
+  | 'aborted'
   | 'error'
   | 'startup-warning'
   | 'startup-step'
@@ -34,7 +35,13 @@ export type LoggedError =
       readonly cause?: LoggedError;
     }
   /** An error the framework logged by itself: its text may quote a URL, so only where it came from is kept. */
-  | { readonly name: string; readonly frameworkCode?: string; readonly frames: string };
+  | {
+      readonly name: string;
+      readonly frameworkCode?: string;
+      /** From the table below, never from the error. */
+      readonly message?: string;
+      readonly frames: string;
+    };
 
 /** Everything a line may hold. `time`, `level` and `requestId` are added by the logger. */
 export interface LogLine {
@@ -127,6 +134,23 @@ function framesOf(error: Error): string {
     .join('\n');
 }
 
+/**
+ * What a code of the framework means, in words of ours. The message of
+ * such an error is not logged, because it may quote the URL; a code on
+ * this table is, so that a warning says what happened and not only that
+ * something did. A code that is not here is logged by its name alone.
+ */
+const FRAMEWORK_MESSAGES: Readonly<Record<string, string>> = {
+  FST_ERR_REP_ALREADY_SENT: 'A reply was sent twice for one request.',
+  FST_ERR_REP_SENT_VALUE: 'A route marked its reply as sent and did not send it.',
+  FST_ERR_REP_INVALID_PAYLOAD_TYPE: 'A route answered with a value that cannot be sent.',
+  FST_ERR_SEND_INSIDE_ONERR: 'A reply was sent from inside a hook that runs after an error.',
+  FST_ERR_SEND_UNDEFINED_ERR: 'An undefined value was thrown or sent as an error.',
+  FST_ERR_FAILED_ERROR_SERIALIZATION: 'An error could not be written as a response.',
+  FST_ERR_HOOK_TIMEOUT: 'A hook did not finish in time.',
+  FST_ERR_PLUGIN_TIMEOUT: 'A plugin did not finish loading in time.',
+};
+
 /** The lines this module made. Anything else that reaches the logger came from the framework or a plugin. */
 const OURS = new WeakSet<object>();
 
@@ -166,11 +190,17 @@ function frameworkLine(args: readonly unknown[], level: number): LogLine | undef
         : undefined;
   if (error === undefined) return level < WARN ? undefined : rebuilt({ event: 'framework' });
   const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+  // An own key only: a code such as "constructor" names nothing on the table.
+  const message =
+    code !== undefined && Object.hasOwn(FRAMEWORK_MESSAGES, code)
+      ? FRAMEWORK_MESSAGES[code]
+      : undefined;
   return rebuilt({
     event: 'framework',
     error: {
       name: error.name,
       ...(code?.startsWith('FST_') === true ? { frameworkCode: code } : {}),
+      ...(message === undefined ? {} : { message }),
       frames: framesOf(error),
     },
   });
