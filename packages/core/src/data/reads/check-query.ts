@@ -1,14 +1,18 @@
 import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
+import { MAX_SORTABLE_TEXT_LENGTH } from '../../schema/field-rules.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { Perspective } from '../../schema/infer-document.ts';
-import { isIsoDate } from '../../schema/validation/identifiers.ts';
 import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
-import { UUID_AS_SENT } from '../uuid.ts';
+import { checkValue } from './check-value.ts';
+import { type CursorPosition, fingerprintOf, readCursor } from './cursor.ts';
 import { type ReadableField, readableFields, type ReadableType } from './readable-fields.ts';
+import { isSortable, MAX_SORT_KEYS, type SortKey } from './sort-key.ts';
 
 /**
  * What a query may ask for (plan repository, ADR 0074, 0075, 0076, 0078).
+ * The cursor of a list is read in `cursor.ts` and a single value in
+ * `check-value.ts`; this function is still the only way to a checked query.
  *
  * This is the one place that decides whether the filter, the sort and the
  * limit of a list are acceptable. It reads nothing and builds no statement:
@@ -30,9 +34,6 @@ import { type ReadableField, readableFields, type ReadableType } from './readabl
 export const MAX_FILTER_DEPTH = 5;
 export const MAX_CONDITIONS = 50;
 export const MAX_VALUES_IN_A_LIST = 100;
-/** In code points. */
-export const MAX_FILTER_TEXT_LENGTH = 1000;
-export const MAX_SORT_KEYS = 3;
 export const DEFAULT_LIMIT = 25;
 export const MAX_LIMIT = 100;
 
@@ -49,8 +50,6 @@ const OPERATORS: Readonly<Record<ReadableType, readonly Operator[]>> = {
   id: ['eq', 'in'],
   time: ['lt', 'lte', 'gt', 'gte'],
 };
-
-const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /**
  * The mark of what `checkQuery` returned. The symbol is not exported, so
@@ -90,11 +89,6 @@ type ConditionShape =
   /** Empty is no value or, for text, the empty string (ADR 0079). */
   | { readonly kind: 'empty'; readonly field: ReadableField; readonly isEmpty: boolean };
 
-export interface SortKey {
-  readonly field: ReadableField;
-  readonly direction: 'asc' | 'desc';
-}
-
 export interface CheckedQuery extends Checked {
   readonly perspective: Perspective;
   readonly locale: string;
@@ -104,6 +98,10 @@ export interface CheckedQuery extends Checked {
   /** A total order: `id` is always its last key (ADR 0076). */
   readonly sort: readonly SortKey[];
   readonly limit: number;
+  /** The row the page starts after: a value for each key of the sort, in its order (ADR 0078). */
+  readonly after: (CursorPosition & Checked) | undefined;
+  /** What a cursor of this list is bound to. */
+  readonly fingerprint: string;
 }
 
 export type QueryRule =
@@ -129,8 +127,12 @@ export type QueryRule =
   | 'tooManySortKeys'
   | 'duplicateSortKey'
   | 'idNotLast'
+  /** A text that can be longer than a sort key may be (ADR 0081). */
+  | 'notSortable'
   | 'direction'
   | 'limit'
+  /** Not a cursor, or the cursor of another list. One rule and one message for every way to fail. */
+  | 'cursor'
   | 'locale';
 
 export interface QueryProblem {
@@ -148,7 +150,7 @@ export interface QueryToCheck {
   readonly locale: string;
   /** The locales of the project. */
   readonly locales: readonly string[];
-  /** What the caller sent: `{ filter?, sort?, limit? }`. Nothing about it is trusted. */
+  /** What the caller sent: `{ filter?, sort?, limit?, after? }`. Nothing about it is trusted. */
   readonly input: unknown;
 }
 
@@ -156,7 +158,7 @@ export type QueryCheck =
   | { readonly ok: true; readonly query: CheckedQuery }
   | { readonly ok: false; readonly problems: readonly QueryProblem[] };
 
-const QUERY_KEYS: readonly string[] = ['filter', 'sort', 'limit'];
+const QUERY_KEYS: readonly string[] = ['filter', 'sort', 'limit', 'after'];
 
 /** Checks a query. Reports every problem, not only the first. */
 export function checkQuery(toCheck: QueryToCheck): QueryCheck {
@@ -171,12 +173,20 @@ export function checkQuery(toCheck: QueryToCheck): QueryCheck {
     report('locale', 'locale', 'The locale of the query is not a locale of the project.');
   }
   if (!isPlainObject(input)) {
-    report('', 'notAnObject', 'A query is an object with the keys "filter", "sort" and "limit".');
+    report(
+      '',
+      'notAnObject',
+      'A query is an object with the keys "filter", "sort", "limit" and "after".',
+    );
     return { ok: false, problems };
   }
   for (const key of Object.keys(input)) {
     if (!QUERY_KEYS.includes(key)) {
-      report(shownKey(key), 'unknownKey', 'A query has the keys "filter", "sort" and "limit".');
+      report(
+        shownKey(key),
+        'unknownKey',
+        'A query has the keys "filter", "sort", "limit" and "after".',
+      );
     }
   }
 
@@ -185,8 +195,33 @@ export function checkQuery(toCheck: QueryToCheck): QueryCheck {
     Object.hasOwn(input, 'filter') && input['filter'] !== undefined
       ? checker.group(input['filter'], 'filter', 1)
       : undefined;
+  const before = problems.length;
   const sort = checkSort(collection, fields, input['sort'], report);
+  const sortIsGood = problems.length === before;
   const limit = checkLimit(input['limit'], report);
+
+  // A cursor belongs to one list: this collection, perspective and locale,
+  // and this sort. Without a good sort there is nothing to hold it against.
+  const fingerprint = fingerprintOf({
+    collection,
+    perspective,
+    locale: toCheck.locale,
+    fallback: false,
+    sort,
+  });
+  let after: CursorPosition | undefined;
+  if (Object.hasOwn(input, 'after') && input['after'] !== undefined && sortIsGood) {
+    after = readCursor(input['after'], fingerprint, sort);
+    if (after === undefined) {
+      // The same words whatever was wrong with it: too long, not base64url,
+      // not JSON, another version, another list, a value of another type.
+      report(
+        'after',
+        'cursor',
+        'This is not a cursor of this list. A cursor continues the list that returned it, with the same sort.',
+      );
+    }
+  }
 
   if (problems.length > 0) return { ok: false, problems };
   return {
@@ -198,6 +233,8 @@ export function checkQuery(toCheck: QueryToCheck): QueryCheck {
       filter: filter === undefined || isNothing(filter) ? undefined : filter,
       sort,
       limit,
+      after: after === undefined ? undefined : checked(after),
+      fingerprint,
     }),
   };
 }
@@ -431,66 +468,12 @@ class FilterChecker {
       : checked({ kind: 'compare', field, operator, value });
   }
 
-  /** A value of the type of the field, as it will be bound. The order of the checks is that of a write (ADR 0061). */
+  /** A value of the type of the field, as it will be bound. */
   private value(field: ReadableField, input: unknown, path: string): string | undefined {
-    if (typeof input !== 'string') {
-      this.report(path, 'type', 'A value is a string, as the field is written.');
-      return undefined;
-    }
-    // A UTF-16 code unit is at most one code point, so a string twice the
-    // limit is too long without being counted.
-    if (
-      input.length > MAX_FILTER_TEXT_LENGTH * 2 ||
-      Array.from(input).length > MAX_FILTER_TEXT_LENGTH
-    ) {
-      this.report(
-        path,
-        'tooLong',
-        `A value of a filter has at most ${MAX_FILTER_TEXT_LENGTH} characters.`,
-      );
-      return undefined;
-    }
-    if (input.includes('\0') || !input.isWellFormed()) {
-      this.report(path, 'invalidText', 'The value contains a character that is not text.');
-      return undefined;
-    }
-    switch (field.type) {
-      case 'text':
-      case 'slug':
-        return input;
-      case 'enum':
-        if (field.options?.includes(input) !== true) {
-          this.report(path, 'option', 'The value is not one of the options of the field.');
-          return undefined;
-        }
-        return input;
-      case 'date':
-        if (!isIsoDate(input)) {
-          this.report(path, 'format', 'A date is written as YYYY-MM-DD.');
-          return undefined;
-        }
-        return input;
-      case 'id':
-        if (!UUID_AS_SENT.test(input)) {
-          this.report(path, 'format', 'An id is a uuid.');
-          return undefined;
-        }
-        return input.toLowerCase();
-      case 'time':
-        if (
-          !TIME.test(input) ||
-          Number.isNaN(Date.parse(input)) ||
-          new Date(input).toISOString() !== input
-        ) {
-          this.report(
-            path,
-            'format',
-            'A time is written in UTC with milliseconds, as 2026-01-31T12:00:00.000Z.',
-          );
-          return undefined;
-        }
-        return input;
-    }
+    const result = checkValue(field, input);
+    if (result.ok) return result.value;
+    this.report(path, result.rule, result.message);
+    return undefined;
   }
 }
 
@@ -511,6 +494,12 @@ function checkSort(
         throw new CmsError(
           ERROR_CODES.CONFIG_PRIVATE_DEFAULT_SORT,
           `The default sort of "${collection.name}" names a field this perspective does not have. This definition did not pass the config validator.`,
+        );
+      }
+      if (!isSortable(field)) {
+        throw new CmsError(
+          ERROR_CODES.CONFIG_DEFAULT_SORT_NOT_SORTABLE,
+          `The default sort of "${collection.name}" names a text a list cannot be sorted by. This definition did not pass the config validator.`,
         );
       }
       keys.push({ field, direction: rule.direction });
@@ -553,6 +542,14 @@ function checkSort(
         report(`${path}.field`, 'duplicateSortKey', 'A sort names a field once.');
       } else if (keys.some((key) => key.field.name === 'id')) {
         report(`${path}.field`, 'idNotLast', '"id" is unique, so it is the last key of a sort.');
+      } else if (!isSortable(field)) {
+        // Decided by the definition, never by the data: the value of a sort
+        // key must fit the cursor of the list (ADR 0081).
+        report(
+          `${path}.field`,
+          'notSortable',
+          `A list is sorted by a text only when the field limits it to at most ${MAX_SORTABLE_TEXT_LENGTH} characters.`,
+        );
       }
       if (direction !== 'asc' && direction !== 'desc') {
         report(`${path}.direction`, 'direction', 'A direction is "asc" or "desc".');

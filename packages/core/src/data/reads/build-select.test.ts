@@ -6,9 +6,10 @@ import type { Perspective } from '../../schema/infer-document.ts';
 import type { AdminHandle, DeliveryHandle, Tables } from '../database.ts';
 import { publishedContext, type RequestContext, workingContext } from '../request-context.ts';
 import { checkQuery } from './check-query.ts';
+import { writeCursor } from './cursor.ts';
 import { buildSelect, escapedForLike } from './read-documents.ts';
 import { schemaOf } from './readable-fields.ts';
-import { acceptableQuery, content } from './testing/reading-fixtures.ts';
+import { acceptableQuery, AN_ID, content } from './testing/reading-fixtures.ts';
 
 // The statement of a read, without a database: what it selects, where the
 // values go, and above all which schema every table of it is in (plan
@@ -89,7 +90,8 @@ describe('the statement of a read', () => {
       ].join(' '),
     );
     // Everything a caller sent is a parameter: the pattern, its escape character and the limit too.
-    expect(statement.parameters).toEqual(['hr', '%50\\%%', '\\', 'idea', '', 10]);
+    // The limit is one more than the page: the row that says there is a next page.
+    expect(statement.parameters).toEqual(['hr', '%50\\%%', '\\', 'idea', '', 11]);
   });
 
   test('the working perspective reads the private field and the version, from "content"', () => {
@@ -127,7 +129,7 @@ describe('the statement of a read', () => {
       perspective: 'published',
       locale: 'en',
       locales: ['hr', 'en'],
-      input: { sort: [{ field: 'content', direction: 'asc' }] },
+      input: { sort: [{ field: 'title', direction: 'asc' }] },
     });
     if (!checked.ok) throw new Error('refused');
     const statement = buildSelect(
@@ -135,7 +137,7 @@ describe('the statement of a read', () => {
       content,
       checked.query,
     ).compile();
-    expect(statement.sql).toContain('order by "m"."content" COLLATE "en-x-icu" asc');
+    expect(statement.sql).toContain('order by "l"."title" COLLATE "en-x-icu" asc');
     expect(statement.parameters[0]).toBe('en');
   });
 
@@ -200,6 +202,83 @@ describe('the schema of every table of a statement', () => {
       expect(withJoin).toBe(1000);
     },
   );
+});
+
+describe('the rows after a cursor', () => {
+  const sort = [
+    { field: 'title', direction: 'asc' },
+    { field: 'publishedOn', direction: 'desc' },
+  ];
+  function after(perspective: Perspective, values: (string | null)[], more: object = {}) {
+    const first = checkQuery({
+      collection: content,
+      perspective,
+      locale: 'hr',
+      locales: ['hr', 'en'],
+      input: { sort },
+    });
+    if (!first.ok) throw new Error('refused');
+    const cursor = writeCursor({ values, id: AN_ID }, first.query.fingerprint, first.query.sort);
+    return compiled(perspective, { sort, after: cursor, ...more });
+  }
+  const tail = (sql: string) => sql.slice(sql.indexOf(' where ') + 7, sql.indexOf(' order by '));
+
+  test('are compared with the expressions of the order, key by key, and "no value" comes last', () => {
+    const statement = after('published', ['Čaj', '2026-03-01']);
+    expect(tail(statement.sql)).toBe(
+      [
+        '(("l"."title" COLLATE "hr-x-icu" > $2 OR "l"."title" IS NULL)',
+        'or ("l"."title" COLLATE "hr-x-icu" = $3 and ("m"."published_on" < $4 OR "m"."published_on" IS NULL))',
+        'or ("l"."title" COLLATE "hr-x-icu" = $5 and "m"."published_on" = $6 and "m"."id" < $7))',
+      ].join(' '),
+    );
+    expect(statement.sql).toContain(
+      'order by "l"."title" COLLATE "hr-x-icu" asc nulls last, "m"."published_on" desc nulls last, "m"."id" desc nulls last',
+    );
+    // Every value of the cursor is a parameter.
+    expect(statement.parameters).toEqual([
+      'hr',
+      'Čaj',
+      'Čaj',
+      '2026-03-01',
+      'Čaj',
+      '2026-03-01',
+      AN_ID,
+      26,
+    ]);
+  });
+
+  test('after a row without a value in a key, only rows that have none in it either', () => {
+    expect(tail(after('published', ['Čaj', null]).sql)).toBe(
+      '(("l"."title" COLLATE "hr-x-icu" > $2 OR "l"."title" IS NULL) or ("l"."title" COLLATE "hr-x-icu" = $3 and "m"."published_on" IS NULL and "m"."id" < $4))',
+    );
+    expect(tail(after('published', [null, null]).sql)).toBe(
+      '("l"."title" IS NULL and "m"."published_on" IS NULL and "m"."id" < $2)',
+    );
+  });
+
+  test('are also held to the filter', () => {
+    const statement = after('published', ['Čaj', null], {
+      filter: { status: { eq: 'ready' } },
+      limit: 2,
+    });
+    expect(tail(statement.sql).startsWith('"m"."status" = $2 and (("l"."title"')).toBe(true);
+    expect(statement.parameters.at(-1)).toBe(3);
+  });
+
+  test('a value of a cursor that is SQL is a value, and the schema is still that of the perspective', () => {
+    const marker = "x' OR 1=1 --";
+    for (const perspective of ['working', 'published'] as const) {
+      const statement = after(perspective, [marker, null]);
+      expect(statement.sql).not.toContain('1=1');
+      const tables = schemables(statement.query).filter(
+        (identifier) => identifier.schema !== undefined,
+      );
+      expect(new Set(tables.map((table) => table.schema))).toEqual(
+        new Set([schemaOf(perspective)]),
+      );
+    }
+  });
 });
 
 describe('the collation of a statement', () => {
