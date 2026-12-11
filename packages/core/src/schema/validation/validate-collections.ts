@@ -251,15 +251,8 @@ export function validateCollections(
  */
 function isSortableDefinition(field: unknown): boolean {
   if (typeof field !== 'object' || field === null) return true;
-  const { type, maxLength, options } = field as Record<string, unknown>;
-  if (type === 'text') {
-    return typeof maxLength === 'number' && maxLength <= MAX_SORTABLE_TEXT_LENGTH;
-  }
-  if (type === 'enum' && Array.isArray(options)) {
-    return options.every((option: unknown) => {
-      const value = (option as { value?: unknown } | null)?.value;
-      return typeof value !== 'string' || Array.from(value).length <= MAX_SORTABLE_TEXT_LENGTH;
-    });
-  }
-  return true;
+  const { type, maxLength } = field as Record<string, unknown>;
+  // An enum always is: no value of it is longer (`MAX_ENUM_VALUE_LENGTH`).
+  if (type !== 'text') return true;
+  return typeof maxLength === 'number' && maxLength <= MAX_SORTABLE_TEXT_LENGTH;
 }

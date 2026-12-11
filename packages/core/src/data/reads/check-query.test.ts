@@ -492,7 +492,7 @@ describe('what a list can be sorted by', () => {
     ]);
   });
 
-  test('a slug always is, and an enum unless a value of it is longer', () => {
+  test('a slug and an enum always are', () => {
     expect(problems({ sort: [{ field: 'slug', direction: 'asc' }] })).toEqual([]);
     const options = (value: string) => [{ value, label: { en: 'x' } }];
     expect(
@@ -500,11 +500,6 @@ describe('what a list can be sorted by', () => {
         withSorted({ id: 'fld_aaaaaaab', type: 'enum', options: options('a'.repeat(200)) }),
       ),
     ).toEqual([]);
-    expect(
-      sortProblems(
-        withSorted({ id: 'fld_aaaaaaab', type: 'enum', options: options('a'.repeat(201)) }),
-      ),
-    ).toEqual(['sort[0].field: notSortable']);
   });
 
   test('a private field in published is still a field that does not exist, whatever its length', () => {
