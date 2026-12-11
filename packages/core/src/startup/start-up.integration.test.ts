@@ -157,7 +157,8 @@ describe('a server that may listen', () => {
     expect(server.environment.name).toBe('production');
     expect(server.migrated).toBeUndefined();
     expect(server.storageHash).toBe(applied.storageHash);
-    expect(server.config).toEqual(CONFIG);
+    // Nothing may read the delivery API across origins unless the project lists it.
+    expect(server.config).toEqual({ ...CONFIG, delivery: { corsOrigins: [] } });
     // The two databases are those of the two users: a document that the
     // admin connection writes is in the working state, and the delivery
     // connection reads the published state, where it is not.
@@ -179,6 +180,24 @@ describe('a server that may listen', () => {
     await start(production({ DATABASE_OWNER_URL: 'not a connection string at all' }));
 
     expect(filesRead).toBe(0);
+  });
+
+  test('the origins the configuration lists for the delivery API are returned as they are written', async () => {
+    await migrate();
+    const corsOrigins = ['https://shop.example', 'http://localhost:5173'];
+
+    const server = await start(production(), { config: { ...CONFIG, delivery: { corsOrigins } } });
+
+    expect(server.config.delivery).toEqual({ corsOrigins });
+  });
+
+  test('an origin that is none stops the server at its first step', async () => {
+    const codes = await refusedAt(
+      start(production(), { config: { ...CONFIG, delivery: { corsOrigins: ['*'] } } }),
+      'environment',
+    );
+
+    expect(codes).toEqual(['CONFIG_INVALID_OPTION_VALUE']);
   });
 
   test('closing it ends every connection of both pools', async () => {

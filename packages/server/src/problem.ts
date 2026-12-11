@@ -68,7 +68,7 @@ export const NOT_FOUND: Problem = { status: 404, code: ERROR_CODES.NOT_FOUND };
  * problems of a query do; nothing the client sent is repeated.
  */
 export function refusedRequest(
-  status: 400 | 413 | 415 | 428,
+  status: 400 | 408 | 413 | 415 | 428 | 431,
   path: string,
   rule: string,
   message: string,
@@ -144,4 +144,24 @@ export function problemBody(problem: Problem, requestId: string): string {
     ...(problem.details === undefined ? {} : { details: problem.details }),
     requestId,
   });
+}
+
+/**
+ * The problem for a request that is no HTTP, or that did not arrive: Node
+ * refuses it before the framework sees it (ADR 0101). By the code of
+ * Node's error, never by its message.
+ */
+export function problemOfClientError(code: string | undefined): Problem {
+  if (code === 'HPE_HEADER_OVERFLOW') {
+    return refusedRequest(
+      431,
+      'headers',
+      'size',
+      'The request line and the headers are too large.',
+    );
+  }
+  if (code === 'ERR_HTTP_REQUEST_TIMEOUT') {
+    return refusedRequest(408, 'request', 'timeout', 'The request did not arrive in time.');
+  }
+  return OTHER_REFUSAL;
 }

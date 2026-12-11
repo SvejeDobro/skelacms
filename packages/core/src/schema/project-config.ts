@@ -16,6 +16,19 @@ export interface ProjectConfig {
   readonly defaultLocale: string;
   /** The collections, each imported from its definition file. */
   readonly collections: readonly CollectionDefinition[];
+  /** Settings of the delivery API. */
+  readonly delivery?: DeliveryConfig;
+}
+
+/** What the project says about its delivery API (ADR 0101). */
+export interface DeliveryConfig {
+  /**
+   * The origins whose pages may read the delivery API from a browser:
+   * `https://shop.example`, or `http://localhost:5173` on a loopback
+   * address. None by default. An entry is a whole origin, compared as a
+   * string: there is no `*` and no pattern.
+   */
+  readonly corsOrigins?: readonly string[];
 }
 
 /**
@@ -32,6 +45,7 @@ export function defineConfig<const Locales extends readonly [string, ...string[]
   readonly locales: Locales;
   readonly defaultLocale: Locales[number];
   readonly collections: readonly CollectionDefinition[];
+  readonly delivery?: DeliveryConfig;
 }): ProjectConfig {
   return config;
 }

@@ -41,10 +41,11 @@ afterEach(async () => {
 /** What a startup that passed returns, without a database behind it. */
 function startedWith(
   variables: Readonly<Record<string, string | undefined>>,
-  more: { port?: number; onClose?: () => void } = {},
+  more: { port?: number; onClose?: () => void; corsOrigins?: string[] } = {},
 ): StartedServer {
   const started = {
     environment: { ...readEnvironment(variables), port: more.port ?? 0 },
+    config: { delivery: { corsOrigins: more.corsOrigins ?? [] } },
     steps: STARTUP_STEPS.map((step) => ({
       step,
       result: step === 'migrate' ? 'skipped' : 'passed',
@@ -207,6 +208,23 @@ describe('a server that starts (ADR 0092)', () => {
     const at = `http://${host}:${String(port)}`;
     expect(await (await fetch(`${at}/admin/api/ping`)).json()).toEqual({ data: 'admin' });
     expect(await (await fetch(`${at}/api/ping`)).json()).toEqual({ data: 'delivery' });
+  });
+});
+
+describe('what the configuration says reaches the server', () => {
+  test('an origin of delivery.corsOrigins may read the delivery API, and no other', async () => {
+    const { listening } = run({
+      start: () => Promise.resolve(startedWith({}, { corsOrigins: ['https://shop.example'] })),
+      apis: () => ({ delivery: [(scope) => void scope.get('/ping', () => ({ data: 1 }))] }),
+    });
+    const { host, port } = await listening;
+    const ping = `http://${host}:${String(port)}/api/ping`;
+
+    const listed = await fetch(ping, { headers: { origin: 'https://shop.example' } });
+    const other = await fetch(ping, { headers: { origin: 'https://other.example' } });
+
+    expect(listed.headers.get('access-control-allow-origin')).toBe('https://shop.example');
+    expect(other.headers.get('access-control-allow-origin')).toBeNull();
   });
 });
 

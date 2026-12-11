@@ -169,7 +169,7 @@ describe('no secret in the configuration (ADR 0093)', () => {
       }),
     ).toEqual([
       'delivery.auth[0].token: CONFIG_SECRET_IN_CONFIGURATION',
-      'delivery: CONFIG_UNKNOWN_OPTION',
+      'delivery.auth: CONFIG_UNKNOWN_OPTION',
     ]);
   });
 
@@ -204,5 +204,103 @@ describe('no secret in the configuration (ADR 0093)', () => {
     loop['again'] = loop;
 
     expect(issues({ ...valid, loop })).toEqual(['loop: CONFIG_UNKNOWN_OPTION']);
+  });
+});
+
+describe('delivery.corsOrigins (ADR 0101)', () => {
+  const withOrigins = (corsOrigins: unknown): unknown => ({ ...valid, delivery: { corsOrigins } });
+
+  test.each([
+    'https://shop.example',
+    'https://www.shop.example:8443',
+    'https://xn--aj-pla.example',
+    'https://10.0.0.5',
+    'https://[2001:db8::1]:8443',
+    'http://localhost',
+    'http://localhost:5173',
+    'http://127.0.0.1:3000',
+    'http://[::1]:5173',
+  ])('%s is an origin', (origin) => {
+    expect(validateConfig(withOrigins([origin]))).toEqual([]);
+  });
+
+  test('no list, an empty list and no "delivery" at all are valid: nothing is allowed', () => {
+    expect(validateConfig({ ...valid, delivery: {} })).toEqual([]);
+    expect(validateConfig(withOrigins([]))).toEqual([]);
+    expect(validateConfig(valid)).toEqual([]);
+  });
+
+  test.each([
+    '*',
+    'https://*',
+    'https://*.shop.example',
+    'https://shop.example/',
+    'https://shop.example/path',
+    'https://shop.example?x=1',
+    'https://Shop.Example',
+    'HTTPS://shop.example',
+    'shop.example',
+    '//shop.example',
+    'https://user@shop.example',
+    'https://shop.example:443',
+    'http://localhost:80',
+    'https://shop.example:0',
+    'https://shop.example:99999',
+    'http://shop.example',
+    'http://192.168.1.10:5173',
+    'http://localhost.evil.example',
+    'ftp://shop.example',
+    'null',
+    '',
+    ' https://shop.example',
+    'https://shop.example ',
+    'https://shop.example,https://other.example',
+    42,
+    null,
+    ['https://shop.example'],
+    /shop/,
+  ])('%j is not an origin', (origin) => {
+    expect(issues(withOrigins(['https://ok.example', origin]))).toEqual([
+      'delivery.corsOrigins[1]: CONFIG_INVALID_OPTION_VALUE',
+    ]);
+  });
+
+  test('the message never repeats the entry', () => {
+    const [issue] = validateConfig(withOrigins(['https://secret-marker.example/admin']));
+
+    expect(issue?.message).not.toContain('secret-marker');
+  });
+
+  test('an origin listed twice is an issue at the second', () => {
+    expect(
+      issues(withOrigins(['https://a.example', 'https://b.example', 'https://a.example'])),
+    ).toEqual(['delivery.corsOrigins[2]: CONFIG_INVALID_OPTION_VALUE']);
+  });
+
+  test.each([
+    'https://shop.example',
+    { 0: 'https://shop.example' },
+    true,
+    Array.from({ length: 101 }, (_, n) => `https://s${String(n)}.example`),
+  ])('a value that is no list of at most 100 is refused: %j', (origins) => {
+    expect(issues(withOrigins(origins))).toEqual([
+      'delivery.corsOrigins: CONFIG_INVALID_OPTION_VALUE',
+    ]);
+  });
+
+  test.each([[['https://shop.example']], ['x'], [null], [1]])(
+    '"delivery" that is no object is refused: %j',
+    (delivery) => {
+      expect(issues({ ...valid, delivery })).toEqual(['delivery: CONFIG_INVALID_OPTION_VALUE']);
+    },
+  );
+
+  test('an option of "delivery" that does not exist is an issue: nothing is ignored', () => {
+    expect(
+      issues({ ...valid, delivery: { corsOrigin: ['https://shop.example'], cors: '*' } }),
+    ).toEqual([
+      'delivery.corsOrigin: CONFIG_UNKNOWN_OPTION',
+      'delivery.cors: CONFIG_UNKNOWN_OPTION',
+    ]);
   });
 });

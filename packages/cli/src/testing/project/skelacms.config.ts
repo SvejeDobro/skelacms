@@ -10,4 +10,5 @@ export default defineConfig({
   defaultLocale: 'en',
   locales: ['hr', 'en', 'pt-BR'],
   collections: [notes, events],
+  delivery: { corsOrigins: ['https://shop.example', 'http://localhost:5173'] },
 });

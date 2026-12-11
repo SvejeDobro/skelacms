@@ -206,8 +206,9 @@ async function connected(
 }
 
 /** The parts of a configuration that passed `validateConfig`. */
-function partsOf(config: unknown): Omit<ProjectConfig, 'collections'> & {
+function partsOf(config: unknown): Omit<ProjectConfig, 'collections' | 'delivery'> & {
   readonly collections: readonly unknown[];
+  readonly delivery: { readonly corsOrigins: readonly string[] };
 } {
   if (isPlainObject(config)) {
     const { locales, defaultLocale, collections } = config;
@@ -217,7 +218,13 @@ function partsOf(config: unknown): Omit<ProjectConfig, 'collections'> & {
       typeof defaultLocale === 'string' &&
       Array.isArray(collections)
     ) {
-      return { locales, defaultLocale, collections };
+      // Checked by validateConfig: a list of origins, or nothing.
+      const delivery: unknown = config['delivery'];
+      const origins: unknown = isPlainObject(delivery) ? delivery['corsOrigins'] : undefined;
+      const corsOrigins = Array.isArray(origins)
+        ? origins.filter((origin): origin is string => typeof origin === 'string')
+        : [];
+      return { locales, defaultLocale, collections, delivery: { corsOrigins } };
     }
   }
   throw new TypeError(
@@ -435,7 +442,12 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
 
         return {
           environment,
-          config: { locales: parts.locales, defaultLocale: parts.defaultLocale, collections },
+          config: {
+            locales: parts.locales,
+            defaultLocale: parts.defaultLocale,
+            collections,
+            delivery: parts.delivery,
+          },
           admin: admin.database,
           delivery: delivery.database,
           storageHash,
