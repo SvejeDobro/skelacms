@@ -15,7 +15,7 @@ import { type ReadableField, schemaOf } from './readable-fields.ts';
 import type { SortKey } from './sort-key.ts';
 
 /**
- * Reading documents (plan repository, ADR 0005, 0073 to 0078).
+ * Reading documents (plan repository, ADR 0005, 0073 to 0079).
  *
  * Security-critical. What it keeps:
  * - a read runs on the connection of its perspective, which the context
@@ -68,6 +68,8 @@ export interface DocumentList<Document> {
 
 const MAIN = 'm';
 const LOCALE = 'l';
+/** The row of the default locale, joined when the read falls back to it (ADR 0079). */
+const DEFAULT_LOCALE = 'd';
 
 /**
  * The query builder of a context, bound to the schema of its perspective.
@@ -81,7 +83,7 @@ function boundTo(context: RequestContext) {
 /**
  * Lists documents of a collection in the perspective and the locale of the context.
  *
- * @param input `{ filter?, sort?, limit?, after? }`, as a caller sent it; `after` is the `nextCursor` of the page before
+ * @param input `{ filter?, sort?, limit?, after?, fallback? }`, as a caller sent it; `after` is the `nextCursor` of the page before, and `fallback: true` gives an empty localized field the value of the default locale
  * @throws CmsError `VALIDATION_FAILED` when the query is refused; nothing is read
  * @throws CmsError `DB_QUERY_FAILED` when the database fails
  */
@@ -98,6 +100,7 @@ export async function listDocuments<
     perspective: context.perspective,
     locale: context.locale,
     locales: context.locales,
+    defaultLocale: context.defaultLocale,
     input,
   });
   if (!checked.ok) throw queryRefused(collection, checked.problems);
@@ -116,6 +119,7 @@ export async function listDocuments<
 /**
  * Reads one document by its id.
  *
+ * @param options `fallback: true` gives an empty localized field the value of the default locale (ADR 0079)
  * @throws CmsError `NOT_FOUND` when there is none in this perspective, or the id could not be one
  */
 export async function readDocument<
@@ -125,6 +129,7 @@ export async function readDocument<
   context: Context,
   collection: Collection,
   id: unknown,
+  options: { readonly fallback?: boolean } = {},
 ): Promise<ReadDocument<Collection, Context['perspective']>> {
   // An id that could not be one names no document, and never reaches a query.
   if (typeof id !== 'string' || !UUID_AS_SENT.test(id)) throw notFound(collection);
@@ -132,6 +137,7 @@ export async function readDocument<
     filter: { id: { eq: id } },
     sort: [],
     limit: 1,
+    fallback: options.fallback === true,
   });
   const [document] = documents;
   if (document === undefined) throw notFound(collection);
@@ -145,6 +151,11 @@ export function buildSelect(
   query: CheckedQuery,
 ) {
   const fields = [...query.fields.values()];
+  // Like the locale, the default locale is the context's own (ADR 0077).
+  const { fallbackLocale } = query;
+  if (fallbackLocale !== undefined && fallbackLocale !== context.defaultLocale) {
+    throw new TypeError('A query falls back to the default locale of its context.');
+  }
   let select = boundTo(context).selectFrom(`${mainTableName(collection.name)} as ${MAIN}`);
   // The row of the locale, when the perspective has a localized field. A
   // document without one in this locale is still listed (ADR 0079).
@@ -154,26 +165,37 @@ export function buildSelect(
         .onRef(`${LOCALE}._document_id`, '=', `${MAIN}.id`)
         .on(`${LOCALE}._locale`, '=', query.locale),
     );
+    // And the row of the default locale, when the read asked for fallback.
+    if (fallbackLocale !== undefined) {
+      select = select.leftJoin(`${localeTableName(collection.name)} as ${DEFAULT_LOCALE}`, (join) =>
+        join
+          .onRef(`${DEFAULT_LOCALE}._document_id`, '=', `${MAIN}.id`)
+          .on(`${DEFAULT_LOCALE}._locale`, '=', fallbackLocale),
+      );
+    }
   }
 
-  const collation = textCollation(context, query);
+  const build: Build = {
+    collation: textCollation(context, query),
+    fallsBack: fallbackLocale !== undefined,
+  };
   let built = select.select([
-    ...fields.map((field) => selected(field).as(field.column)),
+    ...fields.map((field) => selected(field, build).as(field.column)),
     ...(query.perspective === 'working' ? [sql.ref(`${MAIN}._version`).as('_version')] : []),
   ]);
   const { filter } = query;
   if (filter !== undefined) {
-    built = built.where((expression) => translated(expression, filter, collation));
+    built = built.where((expression) => translated(expression, filter, build));
   }
   for (const key of query.sort) {
-    built = built.orderBy(ordered(key.field, collation), (order) =>
+    built = built.orderBy(ordered(key.field, build), (order) =>
       (key.direction === 'asc' ? order.asc() : order.desc()).nullsLast(),
     );
   }
   const { after } = query;
   if (after !== undefined) {
     const position = [...after.values, after.id];
-    built = built.where((expression) => beyond(expression, query.sort, position, collation));
+    built = built.where((expression) => beyond(expression, query.sort, position, build));
   }
   // One more than the page: the row that says there is a next page.
   return built.limit(query.limit + 1);
@@ -190,7 +212,7 @@ function beyond(
   expression: ExpressionBuilder<Tables, string>,
   sort: readonly SortKey[],
   position: readonly (string | null)[],
-  collation: Collation,
+  build: Build,
 ): Expression<SqlBool> {
   const alternatives: Expression<SqlBool>[] = [];
   for (const [index, key] of sort.entries()) {
@@ -199,7 +221,7 @@ function beyond(
       throw new TypeError('A position has a value for every key of the sort.');
     // Nothing comes after "no value" in this key: such rows differ in a later key.
     if (value === null) continue;
-    const ordering = ordered(key.field, collation);
+    const ordering = ordered(key.field, build);
     const further =
       key.direction === 'asc'
         ? sql<SqlBool>`${ordering} > ${value}`
@@ -210,10 +232,10 @@ function beyond(
         ...sort.slice(0, index).map((earlier, at) => {
           const same = position[at];
           return same === null || same === undefined
-            ? sql<SqlBool>`${columnOf(earlier.field)} IS NULL`
-            : sql<SqlBool>`${ordered(earlier.field, collation)} = ${same}`;
+            ? sql<SqlBool>`${columnOf(earlier.field, build)} IS NULL`
+            : sql<SqlBool>`${ordered(earlier.field, build)} = ${same}`;
         }),
-        canBeEmpty ? sql<SqlBool>`(${further} OR ${columnOf(key.field)} IS NULL)` : further,
+        canBeEmpty ? sql<SqlBool>`(${further} OR ${columnOf(key.field, build)} IS NULL)` : further,
       ]),
     );
   }
@@ -254,14 +276,37 @@ async function run(
   }
 }
 
-/** The column of a field, in the table it lives in. The name is the storage model's. */
-function columnOf(field: ReadableField) {
-  return sql.ref(`${field.localized ? LOCALE : MAIN}.${field.column}`);
+/** What the parts of one statement share. */
+interface Build {
+  readonly collation: Collation;
+  /** Whether an empty localized field takes the value of the default locale. */
+  readonly fallsBack: boolean;
+}
+
+/**
+ * The value of a field in a statement: its column, in the table it lives
+ * in. The name is the storage model's.
+ *
+ * With fallback, a localized field is the value of the requested locale
+ * or, when that is empty, of the default one (ADR 0079). Everything in a
+ * statement that touches a field goes through here, so what is returned,
+ * what a filter tests, what a sort orders by and what a cursor is compared
+ * with are one expression. For text, empty is no value or the empty
+ * string: the rule `required` uses.
+ */
+function columnOf(field: ReadableField, build: Build) {
+  if (!field.localized) return sql`${sql.ref(`${MAIN}.${field.column}`)}`;
+  const requested = sql.ref(`${LOCALE}.${field.column}`);
+  if (!build.fallsBack) return sql`${requested}`;
+  const fallback = sql.ref(`${DEFAULT_LOCALE}.${field.column}`);
+  return field.type === 'text' || field.type === 'slug'
+    ? sql`COALESCE(NULLIF(${requested}, ${''}), ${fallback})`
+    : sql`COALESCE(${requested}, ${fallback})`;
 }
 
 /** A column as it is selected: dates and times as text the database formatted. */
-function selected(field: ReadableField) {
-  const column = columnOf(field);
+function selected(field: ReadableField, build: Build) {
+  const column = columnOf(field, build);
   switch (field.type) {
     case 'date':
       return sql<string | null>`pg_catalog.to_char(${column}, 'YYYY-MM-DD')`;
@@ -293,11 +338,11 @@ function textCollation(context: RequestContext, query: CheckedQuery) {
 type Collation = ReturnType<typeof sql.id>;
 
 /** What a sort orders by: text in the order of the locale, a slug and an option by code point. */
-function ordered(field: ReadableField, collation: Collation) {
-  const column = columnOf(field);
+function ordered(field: ReadableField, build: Build) {
+  const column = columnOf(field, build);
   switch (field.type) {
     case 'text':
-      return sql`${column} COLLATE ${collation}`;
+      return sql`${column} COLLATE ${build.collation}`;
     case 'slug':
     case 'enum':
       return sql`${column} COLLATE "C"`;
@@ -316,21 +361,19 @@ export function escapedForLike(value: string): string {
 function translated(
   expression: ExpressionBuilder<Tables, string>,
   condition: Condition,
-  collation: Collation,
+  build: Build,
 ): Expression<SqlBool> {
   switch (condition.kind) {
     case 'and':
       return expression.and(
-        condition.conditions.map((part) => translated(expression, part, collation)),
+        condition.conditions.map((part) => translated(expression, part, build)),
       );
     case 'or':
-      return expression.or(
-        condition.conditions.map((part) => translated(expression, part, collation)),
-      );
+      return expression.or(condition.conditions.map((part) => translated(expression, part, build)));
     case 'not':
-      return expression.not(translated(expression, condition.condition, collation));
+      return expression.not(translated(expression, condition.condition, build));
     case 'compare': {
-      const column = columnOf(condition.field);
+      const column = columnOf(condition.field, build);
       switch (condition.operator) {
         case 'eq':
           return sql<SqlBool>`${column} = ${condition.value}`;
@@ -349,17 +392,17 @@ function translated(
     }
     // eslint-disable-next-line no-fallthrough -- every case above returns
     case 'in':
-      return sql<SqlBool>`${columnOf(condition.field)} IN (${sql.join(condition.values)})`;
+      return sql<SqlBool>`${columnOf(condition.field, build)} IN (${sql.join(condition.values)})`;
     case 'match': {
       const escaped = escapedForLike(condition.value);
       const pattern = condition.operator === 'contains' ? `%${escaped}%` : `${escaped}%`;
       // Which letters are the same letter is ICU's to say, not the locale
       // the database was created with (ADR 0075). The escape character is
       // a parameter: a literal backslash would depend on a session setting.
-      return sql<SqlBool>`(${columnOf(condition.field)} COLLATE ${collation}) ILIKE ${pattern} ESCAPE ${'\\'}`;
+      return sql<SqlBool>`(${columnOf(condition.field, build)} COLLATE ${build.collation}) ILIKE ${pattern} ESCAPE ${'\\'}`;
     }
     case 'empty': {
-      const column = columnOf(condition.field);
+      const column = columnOf(condition.field, build);
       // For text, empty is no value or the empty string (ADR 0079).
       const isText = condition.field.type === 'text' || condition.field.type === 'slug';
       if (condition.isEmpty) {

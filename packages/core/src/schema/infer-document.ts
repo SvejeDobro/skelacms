@@ -22,31 +22,37 @@ type FieldValue<Field extends FieldDefinition> = Field extends EnumField
  * | `required: 'always'` | set       | set      |
  * | `required: true`     | set       | may be empty, if the collection has drafts |
  * | not required         | may be empty | may be empty |
+ *
+ * **A localized field may be empty in both, whatever it requires.** The
+ * type describes a read in any locale: `'always'` holds in the default
+ * locale only (ADR 0059), a document may be published with a locale
+ * unfinished until publishing decides otherwise (pull request 8), and a
+ * read returns what its locale holds unless it asks for fallback (ADR
+ * 0079). The type does not know the locale or the option, so it says what
+ * is true in every case.
  */
 type Empty<
   Field extends FieldDefinition,
   Drafts extends boolean,
   P extends Perspective,
-> = Field extends { required: 'always' }
-  ? never
-  : Field extends { required: true }
-    ? P extends 'working'
-      ? Drafts extends false
-        ? never
-        : null
-      : never
-    : null;
+> = Field extends { localized: true }
+  ? // Required or not: outside the default locale a translation may be missing (ADR 0059, 0079).
+    null
+  : Field extends { required: 'always' }
+    ? never
+    : Field extends { required: true }
+      ? P extends 'working'
+        ? Drafts extends false
+          ? never
+          : null
+        : never
+      : null;
 
 /**
  * The type of a document of a collection, inferred from its definition.
  *
- * The type describes a read in one locale: a localized field is a single value.
- *
- * Open point: for a localized field with `required: true`, the `published`
- * type says the value is set. That holds only if publishing requires every
- * published locale, or if fallback always fills the gap. It depends on the
- * decision about missing translations and must be revisited when that is
- * made, at the latest with the read side of the data layer.
+ * The type describes a read in one locale: a localized field is a single
+ * value, and one that may be empty (see `Empty`).
  *
  * The delivery SDK uses the `published` type. The admin and server code use
  * the `working` type, in which a field that is only required on publish can

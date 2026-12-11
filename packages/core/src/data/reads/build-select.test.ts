@@ -28,16 +28,23 @@ const base = {
 } as const;
 const working = workingContext({ ...base, database: unconnected as AdminHandle });
 const published = publishedContext({ ...base, database: unconnected as DeliveryHandle });
-const contextOf = (perspective: Perspective): RequestContext =>
-  perspective === 'working' ? working : published;
+const contextOf = (perspective: Perspective, locale = 'hr'): RequestContext =>
+  locale === 'hr'
+    ? perspective === 'working'
+      ? working
+      : published
+    : perspective === 'working'
+      ? workingContext({ ...base, locale, database: unconnected as AdminHandle })
+      : publishedContext({ ...base, locale, database: unconnected as DeliveryHandle });
 
-function compiled(perspective: Perspective, input: unknown) {
-  const context = contextOf(perspective);
+function compiled(perspective: Perspective, input: unknown, locale = 'hr') {
+  const context = contextOf(perspective, locale);
   const checked = checkQuery({
     collection: content,
     perspective,
     locale: context.locale,
     locales: context.locales,
+    defaultLocale: context.defaultLocale,
     input,
   });
   if (!checked.ok) throw new Error(JSON.stringify(checked.problems));
@@ -129,6 +136,7 @@ describe('the statement of a read', () => {
       perspective: 'published',
       locale: 'en',
       locales: ['hr', 'en'],
+      defaultLocale: 'hr',
       input: { sort: [{ field: 'title', direction: 'asc' }] },
     });
     if (!checked.ok) throw new Error('refused');
@@ -168,15 +176,87 @@ describe('the statement of a read', () => {
   });
 });
 
+describe('a read with fallback', () => {
+  const statement = compiled(
+    'published',
+    {
+      fallback: true,
+      filter: { title: { contains: 'tea' }, slug: { null: true } },
+      sort: [{ field: 'title', direction: 'asc' }],
+    },
+    'en',
+  );
+
+  test('joins the row of the default locale, in the schema of the perspective', () => {
+    expect(statement.sql).toMatch(
+      /left join "published"\."content__locales" as "l" on "l"\."_document_id" = "m"\."id" and "l"\."_locale" = \$\d+ left join "published"\."content__locales" as "d" on "d"\."_document_id" = "m"\."id" and "d"\."_locale" = \$\d+/,
+    );
+    expect(statement.parameters).toContain('en');
+    expect(statement.parameters).toContain('hr');
+  });
+
+  test('uses one expression for a localized field: selected, filtered and sorted', () => {
+    const title = /COALESCE\(NULLIF\("l"\."title", \$\d+\), "d"\."title"\)/;
+    expect(statement.sql).toMatch(new RegExp(`${title.source} as "title"`));
+    expect(statement.sql).toMatch(new RegExp(`\\(${title.source} COLLATE "en-x-icu"\\) ILIKE`));
+    expect(statement.sql).toMatch(
+      new RegExp(`order by ${title.source} COLLATE "en-x-icu" asc nulls last`),
+    );
+    expect(statement.sql).toMatch(/COALESCE\(NULLIF\("l"\."slug", \$\d+\), "d"\."slug"\) IS NULL/);
+    // No localized column is read on its own.
+    expect(statement.sql.replaceAll(/NULLIF\("l"\."(title|slug)"/g, '')).not.toMatch(
+      /"l"\."(title|slug)"/,
+    );
+    // What is not localized is read as it is.
+    expect(statement.sql).toContain('"m"."content" as "content"');
+  });
+
+  test('in the default locale there is nothing to fall back to, and no second join', () => {
+    const inDefault = compiled('published', {
+      fallback: true,
+      sort: [{ field: 'title', direction: 'asc' }],
+    });
+    expect(inDefault.sql).not.toContain('COALESCE');
+    expect(inDefault.sql).not.toContain('as "d"');
+    const without = compiled('published', { sort: [{ field: 'title', direction: 'asc' }] }, 'en');
+    expect(without.sql).not.toContain('COALESCE');
+    expect(without.sql).not.toContain('as "d"');
+  });
+
+  test('a context with another default locale than the query fell back to is refused', () => {
+    const checked = checkQuery({
+      collection: content,
+      perspective: 'published',
+      locale: 'en',
+      locales: ['hr', 'en'],
+      defaultLocale: 'hr',
+      input: { fallback: true },
+    });
+    if (!checked.ok) throw new Error('refused');
+    const other = publishedContext({
+      ...base,
+      locale: 'en',
+      defaultLocale: 'en',
+      database: unconnected as DeliveryHandle,
+    });
+    expect(() => buildSelect(other, content, checked.query)).toThrow(TypeError);
+  });
+});
+
 describe('the schema of every table of a statement', () => {
-  test.each<Perspective>(['working', 'published'])(
-    'a read of %s touches the schema of its perspective and no other, whatever is asked',
-    (perspective) => {
+  test.each<[Perspective, string]>([
+    ['working', 'hr'],
+    ['published', 'hr'],
+    ['working', 'en'],
+    ['published', 'en'],
+  ])(
+    'a read of %s in %s touches the schema of its perspective and no other, whatever is asked',
+    (perspective, locale) => {
       const expected = schemaOf(perspective);
       let withJoin = 0;
       fc.assert(
         fc.property(acceptableQuery(perspective), (input) => {
-          const statement = compiled(perspective, input);
+          const statement = compiled(perspective, input, locale);
           const identifiers = schemables(statement.query);
           const tables = identifiers.filter((identifier) => identifier.schema !== undefined);
           // The two tables of the collection, in the schema of the perspective.
@@ -185,10 +265,14 @@ describe('the schema of every table of a statement', () => {
             expect(table.schema).toBe(expected);
             expect(['content', 'content__locales']).toContain(table.name);
           }
-          if (tables.length === 2) withJoin += 1;
-          // Everything else is read through the two aliases, never through a table by name.
+          if (tables.length >= 2) withJoin += 1;
+          // With fallback, the locale table a second time, in the same schema.
+          expect(tables.length).toBe(
+            locale !== 'hr' && (input as { fallback?: boolean }).fallback === true ? 3 : 2,
+          );
+          // Everything else is read through the three aliases, never through a table by name.
           for (const identifier of identifiers) {
-            if (identifier.schema === undefined) expect(['m', 'l']).toContain(identifier.name);
+            if (identifier.schema === undefined) expect(['m', 'l', 'd']).toContain(identifier.name);
           }
           // In the text: no reference qualified with another schema. The
           // field and the collection named "content" are there, as names.
@@ -215,6 +299,7 @@ describe('the rows after a cursor', () => {
       perspective,
       locale: 'hr',
       locales: ['hr', 'en'],
+      defaultLocale: 'hr',
       input: { sort },
     });
     if (!first.ok) throw new Error('refused');
@@ -288,6 +373,7 @@ describe('the collation of a statement', () => {
       perspective: 'published',
       locale: 'hr',
       locales: ['hr', 'en'],
+      defaultLocale: 'hr',
       input: { sort: [{ field: 'title', direction: 'asc' }] },
     });
     if (!checked.ok) throw new Error('refused');

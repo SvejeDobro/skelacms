@@ -26,7 +26,14 @@ function check(
   locale = 'hr',
   collection: CollectionDefinition = content,
 ) {
-  return checkQuery({ collection, perspective, locale, locales: ['hr', 'en'], input });
+  return checkQuery({
+    collection,
+    perspective,
+    locale,
+    locales: ['hr', 'en'],
+    defaultLocale: 'hr',
+    input,
+  });
 }
 
 function queryOf(
@@ -269,6 +276,15 @@ describe('the cursor of another list', () => {
       if (!checked.ok) expect(checked.problems.map((problem) => problem.rule)).toEqual(['cursor']);
     }
     expect(check({ sort: SORT, after: cursor }).ok).toBe(true);
+  });
+
+  test('a list with fallback and the same list without it', () => {
+    refusedAs(cursor, { sort: SORT, fallback: true });
+    const withFallback = queryOf({ sort: SORT, fallback: true });
+    const ofFallback = writeCursor(position, withFallback.fingerprint, withFallback.sort);
+    expect(check({ sort: SORT, fallback: true, after: ofFallback }).ok).toBe(true);
+    refusedAs(ofFallback, { sort: SORT });
+    refusedAs(ofFallback, { sort: SORT, fallback: false });
   });
 
   test('the filter is not part of what a cursor belongs to', () => {
