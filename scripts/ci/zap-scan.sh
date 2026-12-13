@@ -212,7 +212,9 @@ scan() {
 
 # seen <log file> <route>: the server answered 200 on the route at least once
 seen() {
-  if ! grep --fixed-strings "\"route\":\"$2\"" "$1" | grep --quiet --fixed-strings '"status":200'; then
+  # One program reads the whole log: a pipe into a grep that stops at the
+  # first match would end the first with a broken pipe, which pipefail reports.
+  if ! awk -v route="\"route\":\"$2\"" 'index($0, route) && index($0, "\"status\":200") { found = 1 } END { exit !found }' "$1"; then
     printf 'The scan never got an answer from %s: it did not reach the API, so its report means nothing.\n' "$2" >&2
     exit 1
   fi
