@@ -1,6 +1,6 @@
 -- skelacms migration 0001
 -- from: v1:sha256:46632c95630c0ba9d814949458fe12fd1da038e5ee6564fe45741b070d24c1c2
--- to:   v1:sha256:5774a7db1be38b391f7a7bd2ea935975be98b93ffc6420c9e9cfa9247febc872
+-- to:   v1:sha256:b7de5f7a9805f02f5a73ba83e4f91eab17b43977010ec7755d0b3ab744ae6db2
 
 CREATE TABLE "content"."articles" (
   "id" uuid DEFAULT pg_catalog.uuidv7() NOT NULL,
@@ -11,9 +11,12 @@ CREATE TABLE "content"."articles" (
   "_updated_at" timestamp(3) with time zone NOT NULL,
   "_updated_by" uuid,
   "_version" integer NOT NULL,
+  "internal_notes" text,
   "published_on" date,
   "status" text COLLATE pg_catalog."C",
   CONSTRAINT "col_7d5ycgx6_fld_5jgkfims_options_check" CHECK ("status" IN ('idea', 'ready', 'writing')),
+  CONSTRAINT "col_7d5ycgx6_fld_dfbki4zr_max_length_check" CHECK (pg_catalog.char_length("internal_notes") <= 200),
+  CONSTRAINT "col_7d5ycgx6_fld_dfbki4zr_not_empty_check" CHECK ("internal_notes" <> ''),
   CONSTRAINT "col_7d5ycgx6_pk" PRIMARY KEY ("id")
 );
 

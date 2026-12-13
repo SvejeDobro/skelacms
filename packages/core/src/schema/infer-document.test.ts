@@ -18,10 +18,11 @@ describe('InferDocument for a collection with drafts', () => {
       readonly body: string | null;
       readonly status: Status;
       readonly publishedOn: string | null;
+      readonly internalNotes: string | null;
     }>();
   });
 
-  test('the published type has every required field set, unless the field is localized', () => {
+  test('the published type has every required field set, unless the field is localized, and no private field', () => {
     expectTypeOf<InferDocument<typeof articles, 'published'>>().toEqualTypeOf<{
       readonly id: string;
       // A read returns what its locale holds: a translation may be missing (ADR 0079).

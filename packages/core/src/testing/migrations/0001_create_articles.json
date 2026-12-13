@@ -71,6 +71,14 @@
           "collation": null
         },
         {
+          "key": "fld_dfbki4zr",
+          "name": "internal_notes",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
           "key": "fld_y93kweyg",
           "name": "published_on",
           "type": "date",
@@ -99,6 +107,23 @@
               "ready",
               "writing"
             ]
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_dfbki4zr_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "internal_notes",
+            "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_dfbki4zr_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "internal_notes"
           }
         },
         {

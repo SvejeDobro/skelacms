@@ -120,6 +120,7 @@ describe('creating a document', () => {
       body: 'Tekst.',
       status: 'idea',
       publishedOn: '2026-12-11',
+      internalNotes: null,
     });
 
     expect(

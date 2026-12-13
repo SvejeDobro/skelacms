@@ -33,6 +33,8 @@ describe('the storage model of articles', () => {
       '_updated_at',
       '_updated_by',
       '_version',
+      // Private: in the working table only.
+      'internal_notes',
       'published_on',
       'status',
     ]);
@@ -193,7 +195,10 @@ describe('the twins differ in exactly the columns ADR 0053 names', () => {
     const working = columnNamesOf(tableOf(model, 'content', 'articles'));
     const published = columnNamesOf(tableOf(model, 'published', 'articles'));
     expect(published.filter((name) => !working.includes(name))).toEqual(['_published_by']);
-    expect(working.filter((name) => !published.includes(name))).toEqual(['internal_note']);
+    expect(working.filter((name) => !published.includes(name))).toEqual([
+      'internal_note',
+      'internal_notes',
+    ]);
   });
 
   test('the locale tables differ in the private field only', () => {
@@ -214,7 +219,7 @@ describe('the twins differ in exactly the columns ADR 0053 names', () => {
     for (const name of ['articles', 'articles__locales']) {
       const working = tableOf(model, 'content', name);
       const published = tableOf(model, 'published', name);
-      const isPrivate = (text: string): boolean => /fld_aaaaaaaa|fld_bbbbbbbb/.test(text);
+      const isPrivate = (text: string): boolean => /fld_aaaaaaaa|fld_bbbbbbbb|fld_dfbki4zr/.test(text);
       const isPublishedState = (column: { name: string }): boolean =>
         column.name.startsWith('_published_');
       expect(published.columns.filter((column) => !isPublishedState(column))).toEqual(
@@ -290,6 +295,12 @@ describe('what a field means for storage', () => {
           type: 'date',
           index: true,
           min: '2020-01-01',
+        },
+        internalNotes: {
+          id: ARTICLE_FIELDS.internalNotes.id,
+          type: 'text',
+          private: true,
+          maxLength: 200,
         },
       }),
     );

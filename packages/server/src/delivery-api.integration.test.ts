@@ -19,6 +19,8 @@ import { type Answer, type RunningServer, startTestServer } from './testing/runn
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** In the title of the draft and in the change that was not published: never in a response. */
 const MARKER = 'MARKER-4c1b';
+/** In the private field of two published documents: never in a response of the delivery API. */
+const SECRET = 'SECRET-7e2d';
 /** The origin the test project lists in `delivery.corsOrigins`. */
 const SHOP = 'https://shop.example';
 
@@ -81,6 +83,7 @@ beforeAll(async () => {
     slug: 'caj-od-sipka',
     status: 'ready',
     publishedOn: '2026-03-01',
+    internalNotes: `Ask the supplier first ${SECRET}`,
   });
   const translated = await updateDocument(
     contextIn('en'),
@@ -96,6 +99,7 @@ beforeAll(async () => {
     slug: 'burek',
     status: 'idea',
     publishedOn: '2026-01-01',
+    internalNotes: SECRET,
   });
   await publishDocument(hr, articles, { id: burek, version: 1 });
 
@@ -238,6 +242,117 @@ describe('one document', () => {
     expect(withoutId(draft)).toEqual(withoutId(nothing));
     expect(withoutId(draft)).toEqual(withoutId(noId));
     expect(ids['ajvar']).toMatch(UUID);
+  });
+});
+
+// OWASP API3: the main risk of a public API over content. The field is
+// stored, an editor reads it through the admin API, and the documents that
+// hold it are published.
+describe('a private field', () => {
+  test('is stored and shown to an editor', async () => {
+    const answer = await get(`/admin/api/articles/${ids['burek'] ?? ''}`);
+
+    expect(answer.status).toBe(200);
+    expect(answer.body.data).toMatchObject({ _status: 'published', internalNotes: SECRET });
+  });
+
+  test('is in no response of the delivery API: not its value, not its name', async () => {
+    const id = ids['caj-od-sipka'] ?? '';
+    const answers = [
+      await get('/api/articles?limit=100'),
+      await get('/api/articles?locale=en'),
+      await get('/api/articles?locale=en&fallback=true'),
+      await get('/api/articles?sort=-title'),
+      await search({}),
+      await search({ filter: { status: { in: ['idea', 'ready'] } }, locale: 'en', fallback: true }),
+      await get(`/api/articles/${id}`),
+      await get(`/api/articles/${id}?locale=en`),
+      await get(`/api/articles/${id}?locale=en&fallback=true`),
+      await get(`/api/articles/${ids['burek'] ?? ''}`),
+    ];
+
+    for (const answer of answers) {
+      expect(answer.status).toBe(200);
+      const text = JSON.stringify(answer.body);
+      expect(text).not.toContain(SECRET);
+      expect(text).not.toContain('internalNotes');
+      expect(text).not.toContain('internal_notes');
+    }
+  });
+
+  test('a filter by it is refused exactly as a filter by a name that no field has', async () => {
+    for (const condition of [
+      { eq: SECRET },
+      { contains: 'SECRET' },
+      { startsWith: 'S' },
+      { null: false },
+      { in: [SECRET] },
+    ]) {
+      const byPrivate = await search({ filter: { internalNotes: condition } });
+      const byInvented = await search({ filter: { nothingSuch: condition } });
+
+      expect(byPrivate.status).toBe(400);
+      expect(problems(byPrivate)).toEqual(['filter.internalNotes: unknownField']);
+      // Word for word, but for the name the client itself wrote.
+      expect(JSON.stringify(withoutId(byPrivate)).replaceAll('internalNotes', 'nothingSuch')).toBe(
+        JSON.stringify(withoutId(byInvented)),
+      );
+    }
+    // Inside "and", "or" and "not" too: a field is never reached through a combination.
+    for (const wrap of [
+      (inner: unknown) => ({ and: [inner] }),
+      (inner: unknown) => ({ or: [{ status: { eq: 'idea' } }, inner] }),
+      (inner: unknown) => ({ not: inner }),
+    ]) {
+      const byPrivate = await search({ filter: wrap({ internalNotes: { eq: SECRET } }) });
+      const byInvented = await search({ filter: wrap({ nothingSuch: { eq: SECRET } }) });
+
+      expect(byPrivate.status).toBe(400);
+      expect(JSON.stringify(withoutId(byPrivate)).replaceAll('internalNotes', 'nothingSuch')).toBe(
+        JSON.stringify(withoutId(byInvented)),
+      );
+    }
+  });
+
+  test('a sort by it is refused exactly as a sort by a name that no field has, in a URL and in a body', async () => {
+    for (const direction of ['', '-']) {
+      const byPrivate = await get(`/api/articles?sort=${direction}internalNotes`);
+      const byInvented = await get(`/api/articles?sort=${direction}nothingSuch`);
+
+      expect(byPrivate.status).toBe(400);
+      expect(JSON.stringify(withoutId(byPrivate)).replaceAll('internalNotes', 'nothingSuch')).toBe(
+        JSON.stringify(withoutId(byInvented)),
+      );
+    }
+    const sorted = (field: string): Promise<Answer> =>
+      search({
+        sort: [
+          { field: 'title', direction: 'asc' },
+          { field, direction: 'asc' },
+        ],
+      });
+    const byPrivate = await sorted('internalNotes');
+
+    expect(byPrivate.status).toBe(400);
+    expect(JSON.stringify(withoutId(byPrivate)).replaceAll('internalNotes', 'nothingSuch')).toBe(
+      JSON.stringify(withoutId(await sorted('nothingSuch'))),
+    );
+  });
+
+  test('the same filter and sort are taken by the admin API, where the field is read', async () => {
+    const answer = await get(
+      `/admin/api/articles?${filter({ internalNotes: { contains: 'SECRET' } })}&sort=internalNotes`,
+    );
+
+    expect(answer.status).toBe(200);
+    expect(documents(answer).map((document) => document['slug'])).toEqual([
+      'caj-od-sipka',
+      'burek',
+    ]);
+  });
+
+  test('its value is in no line of the log', () => {
+    expect(server.out.text()).not.toContain(SECRET);
   });
 });
 

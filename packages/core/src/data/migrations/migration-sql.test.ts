@@ -6,7 +6,7 @@ import { renderMigrationSql } from './migration-sql.ts';
 import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
 
-const { title, slug, body, status, publishedOn } = ARTICLE_FIELDS;
+const { title, slug, body, status, publishedOn, internalNotes } = ARTICLE_FIELDS;
 
 function sqlBetween(before: StorageModel, after: StorageModel, ...retired: string[]): string {
   const { issues, operations } = diffStorageModels(before, after, { retired: new Set(retired) });
@@ -59,9 +59,12 @@ const ARTICLES_SQL = `CREATE TABLE "content"."articles" (
   "_updated_at" timestamp(3) with time zone NOT NULL,
   "_updated_by" uuid,
   "_version" integer NOT NULL,
+  "internal_notes" text,
   "published_on" date,
   "status" text COLLATE pg_catalog."C",
   CONSTRAINT "col_7d5ycgx6_fld_5jgkfims_options_check" CHECK ("status" IN ('idea', 'ready', 'writing')),
+  CONSTRAINT "col_7d5ycgx6_fld_dfbki4zr_max_length_check" CHECK (pg_catalog.char_length("internal_notes") <= 200),
+  CONSTRAINT "col_7d5ycgx6_fld_dfbki4zr_not_empty_check" CHECK ("internal_notes" <> ''),
   CONSTRAINT "col_7d5ycgx6_pk" PRIMARY KEY ("id")
 );
 
@@ -220,7 +223,7 @@ describe('later migrations', () => {
   const before = modelOf(ARTICLES);
 
   test('a renamed field', () => {
-    const after = modelOf(articlesWith({ headline: title, slug, body, status, publishedOn }));
+    const after = modelOf(articlesWith({ headline: title, slug, body, status, publishedOn, internalNotes }));
     expect(sqlBetween(before, after)).toBe(
       'ALTER TABLE "content"."articles__locales" RENAME COLUMN "title" TO "headline";\n\n' +
         'ALTER TABLE "published"."articles__locales" RENAME COLUMN "title" TO "headline";\n',
@@ -236,7 +239,7 @@ describe('later migrations', () => {
   });
 
   test('a retired field: each drop is announced by a comment that names the id', () => {
-    const after = modelOf(articlesWith({ title, slug, status, publishedOn }));
+    const after = modelOf(articlesWith({ title, slug, status, publishedOn, internalNotes }));
     expect(sqlBetween(before, after, body.id)).toBe(
       '-- Destructive: drops the column body of content.articles__locales. Retired: fld_njp57ye3.\n' +
         'ALTER TABLE "content"."articles__locales" DROP COLUMN "body";\n\n' +

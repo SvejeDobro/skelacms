@@ -62,5 +62,14 @@ export const articles = defineCollection({
       required: true,
       index: true,
     },
+    // Private: for the editors only. It is in no table of "published", and
+    // the delivery API can neither show it nor filter or sort by it.
+    internalNotes: {
+      id: 'fld_dfbki4zr',
+      type: 'text',
+      label: { en: 'Internal notes', hr: 'Interne bilješke' },
+      private: true,
+      maxLength: 200,
+    },
   },
 });

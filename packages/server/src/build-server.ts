@@ -292,7 +292,8 @@ export async function buildServer(input: ServerInput): Promise<FastifyInstance> 
 
   // Says that the process serves, and nothing else: no version, no state
   // of the database (ADR 0101).
-  app.get('/health', () => ({ status: 'ok' }));
+  // HEAD too, the one route that has it: monitors and load balancers ask so.
+  app.get('/health', { exposeHeadRoute: true }, () => ({ status: 'ok' }));
 
   // Cross-origin requests are closed by default. The admin API sends no
   // CORS header and has no route for a preflight, so every preflight of it

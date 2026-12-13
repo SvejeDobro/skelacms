@@ -6,7 +6,7 @@ import { renderMigrationSql } from './migration-sql.ts';
 import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL } from './storage-model.ts';
 
-const { title, slug, body, status, publishedOn } = ARTICLE_FIELDS;
+const { title, slug, body, status, publishedOn, internalNotes } = ARTICLE_FIELDS;
 const NOTHING_RETIRED = { retired: new Set<string>() };
 const retired = (...ids: string[]) => ({ retired: new Set(ids) });
 
@@ -110,7 +110,7 @@ describe('creating', () => {
 
 describe('renaming', () => {
   test('a renamed field is a renamed column, and nothing else changes', () => {
-    const after = modelOf(articlesWith({ headline: title, slug, body, status, publishedOn }));
+    const after = modelOf(articlesWith({ headline: title, slug, body, status, publishedOn, internalNotes }));
     const { issues, operations } = diffStorageModels(before, after, NOTHING_RETIRED);
     expect(issues).toEqual([]);
     expect(summary(operations)).toEqual([
@@ -131,7 +131,7 @@ describe('renaming', () => {
 
   test('a renamed collection with a renamed field: the column is renamed in the table under its new name', () => {
     const after = modelOf(
-      articlesWith({ headline: title, slug, body, status, publishedOn }, { name: 'posts' }),
+      articlesWith({ headline: title, slug, body, status, publishedOn, internalNotes }, { name: 'posts' }),
     );
     expect(summary(diffStorageModels(before, after, NOTHING_RETIRED).operations).slice(4)).toEqual([
       'rename content.posts__locales.title to headline',
@@ -140,7 +140,7 @@ describe('renaming', () => {
   });
 
   test('two fields that swap their names are refused: no order of renames does it', () => {
-    const after = modelOf(articlesWith({ title: body, slug, body: title, status, publishedOn }));
+    const after = modelOf(articlesWith({ title: body, slug, body: title, status, publishedOn, internalNotes }));
     const { issues, operations } = diffStorageModels(before, after, NOTHING_RETIRED);
     expect(operations).toEqual([]);
     expect(issues.map((issue) => issue.code)).toContain(ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED);
@@ -160,7 +160,7 @@ describe('renaming', () => {
 });
 
 describe('dropping needs a retired id', () => {
-  const withoutBody = modelOf(articlesWith({ title, slug, status, publishedOn }));
+  const withoutBody = modelOf(articlesWith({ title, slug, status, publishedOn, internalNotes }));
 
   test('a field that is gone and not retired is an issue, and nothing is written', () => {
     const { issues, operations } = diffStorageModels(before, withoutBody, NOTHING_RETIRED);
@@ -204,7 +204,7 @@ describe('dropping needs a retired id', () => {
   });
 
   test('the constraints and the index of a dropped column go with it and are not dropped by name', () => {
-    const after = modelOf(articlesWith({ title, body, status, publishedOn }));
+    const after = modelOf(articlesWith({ title, body, status, publishedOn, internalNotes }));
     expect(summary(diffStorageModels(before, after, retired(slug.id)).operations)).toEqual([
       'drop content.articles__locales.slug',
       'drop published.articles__locales.slug',
@@ -243,7 +243,7 @@ describe('dropping needs a retired id', () => {
   });
 
   test('the locale tables go when every localized field is retired', () => {
-    const after = modelOf(articlesWith({ status, publishedOn }));
+    const after = modelOf(articlesWith({ status, publishedOn, internalNotes }));
     const { issues, operations } = diffStorageModels(
       before,
       after,
@@ -352,7 +352,7 @@ describe('changing a constraint or an index', () => {
 
   test('a rename together with a new maxLength: the new check names the new column', () => {
     const after = modelOf(
-      articlesWith({ headline: { ...title, maxLength: 120 }, slug, body, status, publishedOn }),
+      articlesWith({ headline: { ...title, maxLength: 120 }, slug, body, status, publishedOn, internalNotes }),
     );
     const operations = diffStorageModels(before, after, NOTHING_RETIRED).operations;
     expect(operations.find((operation) => operation.kind === 'addConstraint')).toMatchObject({
