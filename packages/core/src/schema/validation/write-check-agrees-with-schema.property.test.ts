@@ -154,24 +154,34 @@ function accepts(given: CollectionDefinition, sent: unknown): boolean {
   }).ok;
 }
 
-test('the check of the data layer and Ajv on the description agree', () => {
-  let accepted = 0;
-  let refused = 0;
-  fc.assert(
-    fc.property(collection, input, (given, sent) => {
-      const bySchema = ajv.compile(writeDescriptionSchema(given))(sent);
-      ajv.removeSchema();
-      const byCheck = accepts(given, sent);
-      if (byCheck) accepted += 1;
-      else refused += 1;
-      expect(byCheck).toBe(bySchema);
-    }),
-    { numRuns: 2000 },
-  );
-  // Both outcomes were seen: the property did not hold for lack of cases.
-  expect(accepted).toBeGreaterThan(100);
-  expect(refused).toBeGreaterThan(100);
-});
+// Each of the two property tests builds a definition, compiles its schema
+// with Ajv and checks an input, thousands of times: seconds of work, which
+// pass the default five when the whole suite runs beside them. The limit is
+// theirs alone; the number of runs is what the test is worth.
+const PROPERTY_TIMEOUT = 60_000;
+
+test(
+  'the check of the data layer and Ajv on the description agree',
+  { timeout: PROPERTY_TIMEOUT },
+  () => {
+    let accepted = 0;
+    let refused = 0;
+    fc.assert(
+      fc.property(collection, input, (given, sent) => {
+        const bySchema = ajv.compile(writeDescriptionSchema(given))(sent);
+        ajv.removeSchema();
+        const byCheck = accepts(given, sent);
+        if (byCheck) accepted += 1;
+        else refused += 1;
+        expect(byCheck).toBe(bySchema);
+      }),
+      { numRuns: 2000 },
+    );
+    // Both outcomes were seen: the property did not hold for lack of cases.
+    expect(accepted).toBeGreaterThan(100);
+    expect(refused).toBeGreaterThan(100);
+  },
+);
 
 test.each(HARMLESS_PATTERNS)(
   'the pattern %s means the same to the check and to Ajv, on every sample',
@@ -197,7 +207,7 @@ test.each(HARMLESS_PATTERNS)(
   },
 );
 
-test('what the check accepts has the shape that is run', () => {
+test('what the check accepts has the shape that is run', { timeout: PROPERTY_TIMEOUT }, () => {
   fc.assert(
     fc.property(collection, input, (given, sent) => {
       const hasShape = ajv.compile(writeShapeSchema(given))(sent);
