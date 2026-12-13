@@ -121,6 +121,7 @@ describe('updating a document', () => {
       body: null,
       status: 'writing',
       publishedOn: '2026-12-11',
+      internalNotes: null,
     });
     expect(updated._updatedAt >= created._updatedAt).toBe(true);
 

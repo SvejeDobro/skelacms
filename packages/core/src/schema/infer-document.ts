@@ -64,8 +64,14 @@ export type InferDocument<
   Collection extends CollectionDefinition<string, infer Drafts, infer Fields>
     ? Flatten<
         { readonly id: string } & {
-          readonly [Name in keyof Fields]:
-            FieldValue<Fields[Name]> | Empty<Fields[Name], Drafts, P>;
+          // A private field is in no published document (ADR 0033).
+          readonly [
+            Name in keyof Fields as P extends 'published'
+              ? Fields[Name] extends { private: true }
+                ? never
+                : Name
+              : Name
+          ]: FieldValue<Fields[Name]> | Empty<Fields[Name], Drafts, P>;
         }
       >
     : never;

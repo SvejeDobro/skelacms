@@ -38,6 +38,7 @@ describe('defineCollection', () => {
       'body',
       'status',
       'publishedOn',
+      'internalNotes',
     ]);
   });
 });

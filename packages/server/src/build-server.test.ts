@@ -103,14 +103,36 @@ describe('what exists (ADR 0101)', () => {
     });
   });
 
-  test.each(['HEAD', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH', 'TRACE'] as const)(
-    'only the method of a route exists: %s /health is an unknown path',
+  test('HEAD /health answers as GET does, without a body: monitors and load balancers ask so', async () => {
+    const instance = await server();
+    const get = await instance.inject({ method: 'GET', url: '/health' });
+    const head = await instance.inject({ method: 'HEAD', url: '/health' });
+
+    expect(head.statusCode).toBe(200);
+    expect(head.body).toBe('');
+    expect(head.headers['content-type']).toBe(get.headers['content-type']);
+    expect(head.headers['content-length']).toBe(get.headers['content-length']);
+  });
+
+  test('HEAD is of /health alone: on a route of an API it is an unknown path', async () => {
+    const instance = await server({
+      environment: 'development',
+      admin: [things],
+      delivery: [things],
+    });
+    for (const url of ['/api/things/1', '/admin/api/things/1']) {
+      expect((await instance.inject({ method: 'GET', url })).statusCode, url).toBe(200);
+      expect((await instance.inject({ method: 'HEAD', url })).statusCode, url).toBe(404);
+    }
+  });
+
+  test.each(['POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH', 'TRACE'] as const)(
+    'only the methods of a route exist: %s /health is an unknown path',
     async (method) => {
       const response = await (await server()).inject({ method, url: '/health' });
 
       expect(response.statusCode).toBe(404);
-      // A response to HEAD has no body to look at.
-      if (method !== 'HEAD') expect(response.json<{ code: string }>().code).toBe('NOT_FOUND');
+      expect(response.json<{ code: string }>().code).toBe('NOT_FOUND');
     },
   );
 

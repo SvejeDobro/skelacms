@@ -229,6 +229,8 @@ function articlesIn(schema: string): CatalogRelation[] {
       columns: [
         ...system(),
         ...(schema === 'published' ? PUBLISHED : PUBLISHED_STATE()),
+        // A private field has a column in content only (ADR 0033).
+        ...(schema === 'content' ? [column('internal_notes', 'text')] : []),
         column('published_on', 'date'),
         column('status', 'text', true, null, 'C'),
       ],
@@ -243,6 +245,26 @@ function articlesIn(schema: string): CatalogRelation[] {
           columns: ['status'],
           references: null,
         },
+        ...(schema === 'content'
+          ? [
+              {
+                name: 'col_7d5ycgx6_fld_dfbki4zr_max_length_check',
+                kind: 'c' as const,
+                definition: 'CHECK ((char_length(internal_notes) <= 200))',
+                isPlain: true,
+                columns: ['internal_notes'],
+                references: null,
+              },
+              {
+                name: 'col_7d5ycgx6_fld_dfbki4zr_not_empty_check',
+                kind: 'c' as const,
+                definition: "CHECK ((internal_notes <> ''::text))",
+                isPlain: true,
+                columns: ['internal_notes'],
+                references: null,
+              },
+            ]
+          : []),
       ],
       indexes: [
         index(schema, 'col_7d5ycgx6_created_at_idx', ['_created_at', 'id']),
