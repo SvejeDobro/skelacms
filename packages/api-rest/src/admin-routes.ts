@@ -4,7 +4,6 @@ import {
   CmsError,
   type CollectionDefinition,
   createDocument,
-  type DocumentList,
   ERROR_CODES,
   listDocuments,
   publishDocument,
@@ -16,7 +15,8 @@ import {
 } from '@skelacms/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
-import { readFromBody, readFromUrl, type Refuse, versionOf } from './read-parameters.ts';
+import { readFromUrl, type Refuse, versionOf } from './read-parameters.ts';
+import { listBody, searchRequest } from './read-routes.ts';
 
 // The admin API (plan repository, ADR 0099): the working state, always, on
 // the admin connection. A controller is a translation and nothing else:
@@ -65,13 +65,6 @@ function refuseBody(body: unknown, refuse: Refuse): void {
   }
 }
 
-function listBody(list: DocumentList<unknown>): { data: readonly unknown[]; nextCursor?: string } {
-  return {
-    data: list.documents,
-    ...(list.nextCursor === undefined ? {} : { nextCursor: list.nextCursor }),
-  };
-}
-
 /**
  * The routes of the admin API, one set per collection. The
  * server mounts them under its prefix, in development only (ADR 0095).
@@ -100,12 +93,7 @@ export function adminRoutes(options: AdminRoutesOptions): (scope: FastifyInstanc
       });
 
       scope.post(`${path}/search`, async (request) => {
-        // The query is in the body; the URL of a search takes no parameter.
-        readFromUrl(request.query, refuse, 'document');
-        if (Object.keys(request.query as object).length > 0) {
-          throw refuse(400, 'query', 'unknown', 'A search takes its parameters in the body.');
-        }
-        const read = readFromBody(request.body, refuse);
+        const read = searchRequest(request, refuse);
         return listBody(
           await listDocuments(contextOf(request, read.locale), collection, read.query),
         );

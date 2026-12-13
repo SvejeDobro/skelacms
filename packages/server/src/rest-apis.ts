@@ -1,4 +1,4 @@
-import { adminRoutes } from '@skelacms/api-rest';
+import { adminRoutes, deliveryRoutes } from '@skelacms/api-rest';
 import type { StartedServer } from '@skelacms/core';
 
 import type { ApiMount } from './build-server.ts';
@@ -10,7 +10,10 @@ import { refuse } from './problem.ts';
  * (ADR 0110): who a request acts as, and the error for a request that is
  * refused. Everything it throws is answered by the server.
  */
-export function restApis(started: StartedServer): { readonly admin: readonly ApiMount[] } {
+export function restApis(started: StartedServer): {
+  readonly admin: readonly ApiMount[];
+  readonly delivery: readonly ApiMount[];
+} {
   const { locales, defaultLocale, collections } = started.config;
   return {
     admin: [
@@ -25,6 +28,16 @@ export function restApis(started: StartedServer): { readonly admin: readonly Api
             throw new TypeError('A request to the admin API has an actor.');
           return request.actor;
         },
+        refuse,
+      }),
+    ],
+    // The published state on the delivery connection, and no other (ADR 0073).
+    delivery: [
+      deliveryRoutes({
+        locales,
+        defaultLocale,
+        collections,
+        database: started.delivery.handle,
         refuse,
       }),
     ],

@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
+import { BlockList, isIP } from 'node:net';
 
 import {
   type Actor,
   DEVELOPMENT_USER,
+  ERROR_CODES,
   type LogLevel,
   type ServerEnvironment,
 } from '@skelacms/core';
@@ -258,6 +260,35 @@ export async function buildServer(input: ServerInput): Promise<FastifyInstance> 
     input.out,
     input.environment.trustedProxies,
   );
+
+  // A forwarding header on a connection that is no named proxy is not read
+  // (ADR 0102). It is also a sign: a reverse proxy probably stands in front
+  // of this server and is not named, and then every visitor is counted as
+  // that proxy. Said once a process, without the value of the header, which
+  // a client wrote.
+  const named = new BlockList();
+  for (const entry of input.environment.trustedProxies) {
+    const slash = entry.lastIndexOf('/');
+    const address = entry.slice(0, slash);
+    named.addSubnet(address, Number(entry.slice(slash + 1)), isIP(address) === 4 ? 'ipv4' : 'ipv6');
+  }
+  let warnedOfProxy = false;
+  app.addHook('onRequest', (request, _reply, done) => {
+    if (!warnedOfProxy && request.headers['x-forwarded-for'] !== undefined) {
+      const from = request.raw.socket.remoteAddress ?? '';
+      const family = isIP(from);
+      if (family === 0 || !named.check(from, family === 4 ? 'ipv4' : 'ipv6')) {
+        warnedOfProxy = true;
+        writeLine(app.log, 'warn', {
+          event: 'warning',
+          code: ERROR_CODES.SERVER_PROXY_NOT_NAMED,
+          message:
+            'A request carried X-Forwarded-For and did not come from a proxy named in SKELACMS_TRUSTED_PROXIES, so the header was not read. If a reverse proxy stands in front of this server, name its address there: until then every visitor counts as the proxy and all of them share one rate limit. If none does, a client wrote the header and nothing is wrong. This is said once.',
+        });
+      }
+    }
+    done();
+  });
 
   // Says that the process serves, and nothing else: no version, no state
   // of the database (ADR 0101).

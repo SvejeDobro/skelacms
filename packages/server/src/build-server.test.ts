@@ -550,16 +550,22 @@ describe('what the server logs (ADR 0103)', () => {
       for (const request of requests) await instance.inject({ ...request, headers });
 
       expect(out.text()).not.toContain(MARKER);
-      for (const line of out.lines()) {
+      // The forwarding header on a connection that is no named proxy is
+      // warned of once, in fixed words (ADR 0102); every other line is a
+      // line of a request or of an error.
+      const warned = out.lines().filter((line) => line['event'] === 'warning');
+      expect(warned.map((line) => line['code'])).toEqual(
+        level === 'error' ? [] : ['SERVER_PROXY_NOT_NAMED'],
+      );
+      const lines = out.lines().filter((line) => line['event'] !== 'warning');
+      for (const line of lines) {
         expect(ALLOWED, JSON.stringify(line)).toEqual(expect.arrayContaining(Object.keys(line)));
       }
       // The same members at every level: a level adds lines, never members.
       if (level === 'error' || level === 'warn') {
-        expect(out.lines().map((line) => line['event'])).toEqual(['error']);
+        expect(lines.map((line) => line['event'])).toEqual(['error']);
       } else {
-        expect(out.lines().filter((line) => line['event'] === 'request')).toHaveLength(
-          requests.length,
-        );
+        expect(lines.filter((line) => line['event'] === 'request')).toHaveLength(requests.length);
       }
     },
   );

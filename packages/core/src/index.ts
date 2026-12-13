@@ -119,6 +119,8 @@ export type { ContextInput } from './data/request-context.ts';
 export { listDocuments, readDocument } from './data/reads/read-documents.ts';
 export type { DocumentList, ReadDocument } from './data/reads/read-documents.ts';
 export type { QueryProblem, QueryRule } from './data/reads/check-query.ts';
+// The longest cursor there is: what a URL of a list must be able to carry.
+export { MAX_CURSOR_LENGTH } from './data/reads/cursor.ts';
 export { createDocument } from './data/writes/create-document.ts';
 export type {
   DocumentStatus,
