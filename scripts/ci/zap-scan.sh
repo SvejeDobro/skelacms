@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+#
+# Scans the running server with OWASP ZAP (plan repository, ADR 0049, 0099;
+# CONTRIBUTING.md, "The scan of the running server"). For CI; it also runs
+# on a development machine that has Docker.
+#
+#   ./scripts/ci/zap-scan.sh <working directory> [--without-zap]
+#
+# What it does, on a database of its own that is thrown away:
+#   1. prepares the database as an operator would: bootstrap, two users
+#      that log in, migrations;
+#   2. starts the server in development and writes a few documents through
+#      the admin API, two of them published, each with a private field;
+#   3. scans the delivery API on the server in production mode: the real
+#      headers, no admin API;
+#   4. scans the admin API on the server in development mode;
+#   5. reads each report: an alert of medium risk or higher fails, unless
+#      .github/zap/exceptions.json accepts it.
+#
+# PostgreSQL is the image pinned in .github/postgres/Dockerfile, ZAP the one
+# in .github/zap/Dockerfile. With SCAN_POSTGRES_URL, the connection string
+# of a superuser of a PostgreSQL that already runs, no database container
+# is started. --without-zap does everything but the two scans, to try the
+# script where Docker is missing.
+#
+# The users and passwords here are for a database that lives for one run.
+
+set -euo pipefail
+
+if [[ "$#" -lt 1 || "$#" -gt 2 || ( "$#" -eq 2 && "$2" != '--without-zap' ) ]]; then
+  printf 'Usage: %s <working directory> [--without-zap]\n' "$0" >&2
+  exit 2
+fi
+WITH_ZAP='yes'
+if [[ "$#" -eq 2 ]]; then WITH_ZAP=''; fi
+readonly WITH_ZAP
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+readonly REPO_ROOT
+DIR="$(mkdir -p "$1" && cd "$1" && pwd -P)"
+readonly DIR
+readonly PROJECT="$REPO_ROOT/packages/core/src/testing"
+readonly CLI="$REPO_ROOT/packages/cli/src/bin.ts"
+readonly SERVER="$REPO_ROOT/packages/server/src/bin.ts"
+readonly EXCEPTIONS="$REPO_ROOT/.github/zap/exceptions.json"
+
+readonly NAME='skelascan'
+readonly PASSWORD='skelascan'
+readonly POSTGRES_CONTAINER='skelacms-scan-postgres'
+readonly POSTGRES_PORT='5434'
+readonly DELIVERY_PORT='3210'
+readonly ADMIN_PORT='3211'
+readonly WAIT_SECONDS='30'
+# In the private field of every document: it must be in no response of the
+# delivery API, so in no report of its scan.
+readonly SECRET='SCAN-SECRET-5b1e'
+
+image_of() {
+  awk '$1 == "FROM" { print $2; exit }' "$REPO_ROOT/.github/$1/Dockerfile"
+}
+
+SERVER_PID=''
+stop_server() {
+  if [[ -n "$SERVER_PID" ]]; then
+    kill -TERM "$SERVER_PID" 2>/dev/null || true
+    wait "$SERVER_PID" 2>/dev/null || true
+    SERVER_PID=''
+  fi
+}
+cleanup() {
+  stop_server
+  if [[ -z "${SCAN_POSTGRES_URL:-}" ]]; then
+    docker rm --force "$POSTGRES_CONTAINER" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
+# --- The database -----------------------------------------------------------
+
+if [[ -n "${SCAN_POSTGRES_URL:-}" ]]; then
+  SUPERUSER_URL="$SCAN_POSTGRES_URL"
+  HOST_AND_PORT="$(printf '%s' "$SUPERUSER_URL" | sed -E 's|^[a-z]+://[^@]*@([^/?]+).*$|\1|')"
+else
+  POSTGRES_IMAGE="$(image_of postgres)"
+  if [[ ! "$POSTGRES_IMAGE" =~ ^postgres:[0-9]+@sha256:[0-9a-f]{64}$ ]]; then
+    printf 'The image in .github/postgres/Dockerfile is not pinned to a digest: %s\n' "$POSTGRES_IMAGE" >&2
+    exit 1
+  fi
+  docker rm --force "$POSTGRES_CONTAINER" >/dev/null 2>&1 || true
+  docker run --detach --name "$POSTGRES_CONTAINER" \
+    --publish "127.0.0.1:$POSTGRES_PORT:5432" \
+    --env POSTGRES_USER=skelacms \
+    --env POSTGRES_PASSWORD=skelacms \
+    --env POSTGRES_DB=skelacms \
+    "$POSTGRES_IMAGE" >/dev/null
+  ready=''
+  for _ in $(seq "$WAIT_SECONDS"); do
+    if docker exec "$POSTGRES_CONTAINER" pg_isready --quiet --host 127.0.0.1 --username skelacms --dbname skelacms; then
+      ready='yes'
+      break
+    fi
+    sleep 1
+  done
+  if [[ -z "$ready" ]]; then
+    printf 'PostgreSQL was not ready after %s seconds. Its log:\n' "$WAIT_SECONDS" >&2
+    docker logs "$POSTGRES_CONTAINER" >&2 || true
+    exit 1
+  fi
+  SUPERUSER_URL="postgres://skelacms:skelacms@127.0.0.1:$POSTGRES_PORT/skelacms"
+  HOST_AND_PORT="127.0.0.1:$POSTGRES_PORT"
+fi
+readonly SUPERUSER_URL HOST_AND_PORT
+
+url_of() {
+  printf 'postgres://%s:%s@%s/%s' "$1" "$PASSWORD" "$HOST_AND_PORT" "$NAME"
+}
+as_superuser() {
+  psql "$SUPERUSER_URL" --quiet --no-psqlrc --set ON_ERROR_STOP=1 \
+    --command 'set client_min_messages = warning' --command "$1" >/dev/null
+}
+as_deploy_user() {
+  psql "$(url_of "${NAME}_deploy")" --quiet --no-psqlrc --set ON_ERROR_STOP=1 --command "$1" >/dev/null
+}
+
+# What an earlier run on the same PostgreSQL left behind.
+as_superuser "drop database if exists $NAME with (force)"
+for role in server api admin delivery owner deploy; do
+  as_superuser "drop role if exists ${NAME}_$role"
+done
+
+# The user that deploys: owns the database, may create roles, is no superuser.
+as_superuser "create role ${NAME}_deploy login createrole password '$PASSWORD'"
+as_superuser "create database $NAME owner ${NAME}_deploy"
+
+DATABASE_OWNER_URL="$(url_of "${NAME}_deploy")" node "$CLI" db bootstrap
+# The two users of the server, made by the operator and not by a tool of ours.
+as_deploy_user "create role ${NAME}_server login password '$PASSWORD'"
+as_deploy_user "grant ${NAME}_admin to ${NAME}_server with inherit true"
+as_deploy_user "create role ${NAME}_api login password '$PASSWORD'"
+as_deploy_user "grant ${NAME}_delivery to ${NAME}_api with inherit true"
+DATABASE_OWNER_URL="$(url_of "${NAME}_deploy")" node "$CLI" db migrate --config "$PROJECT/skelacms.config.ts"
+
+# --- The server ---------------------------------------------------------------
+
+# start_server <development|production> <port> <log file>
+start_server() {
+  local environment="$1" port="$2" log="$3"
+  (
+    cd "$PROJECT"
+    # Not the limit under test here: a scan sends far more than 600 requests
+    # a minute from one address, and would be told 429 for nearly all of them.
+    exec env -i PATH="$PATH" HOME="$HOME" \
+      SKELACMS_ENV="$environment" \
+      SKELACMS_PORT="$port" \
+      SKELACMS_MIGRATE_ON_START=false \
+      SKELACMS_DELIVERY_RATE_LIMIT=9999999 \
+      DATABASE_ADMIN_URL="$(url_of "${NAME}_server")" \
+      DATABASE_DELIVERY_URL="$(url_of "${NAME}_api")" \
+      node "$SERVER"
+  ) >"$log" 2>&1 &
+  SERVER_PID="$!"
+  for _ in $(seq "$WAIT_SECONDS"); do
+    if curl --silent --fail --output /dev/null "http://127.0.0.1:$port/health"; then
+      return 0
+    fi
+    if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
+    sleep 1
+  done
+  printf 'The server did not start in %s mode. Its log:\n' "$environment" >&2
+  cat "$log" >&2
+  exit 1
+}
+
+# --- A few documents, through the admin API -----------------------------------
+
+start_server development "$ADMIN_PORT" "$DIR/server-seed.log"
+readonly ADMIN="http://127.0.0.1:$ADMIN_PORT/admin/api"
+
+# create <slug> <title> <status>: prints the id of the new document
+create() {
+  curl --silent --fail-with-body --request POST "$ADMIN/articles" \
+    --header 'Content-Type: application/json' \
+    --data "{\"title\":\"$2\",\"slug\":\"$1\",\"status\":\"$3\",\"publishedOn\":\"2026-12-01\",\"internalNotes\":\"$SECRET\"}" |
+    node --eval 'let text = ""; process.stdin.on("data", (part) => (text += part)).on("end", () => console.log(JSON.parse(text).data.id));'
+}
+publish() {
+  curl --silent --fail-with-body --output /dev/null --request POST "$ADMIN/articles/$1/publish" \
+    --header 'If-Match: "1"'
+}
+FIRST="$(create first-article 'First article' ready)"
+SECOND="$(create second-article 'Second article' idea)"
+create a-draft 'A draft' writing >/dev/null
+publish "$FIRST"
+publish "$SECOND"
+stop_server
+printf 'Wrote three documents and published two.\n'
+
+# --- The two scans ------------------------------------------------------------
+
+# scan <delivery|admin>
+scan() {
+  local api="$1"
+  if [[ -z "$WITH_ZAP" ]]; then
+    printf 'Skipped the scan of the %s API (--without-zap).\n' "$api"
+    return 0
+  fi
+  docker run --rm --network host \
+    --volume "$DIR:/zap/wrk:rw" \
+    "$ZAP_IMAGE" \
+    zap-api-scan.py -t "openapi-$api.json" -f openapi -J "report-$api.json" -r "report-$api.html" -I
+}
+
+# seen <log file> <route>: the server answered 200 on the route at least once
+seen() {
+  if ! grep --fixed-strings "\"route\":\"$2\"" "$1" | grep --quiet --fixed-strings '"status":200'; then
+    printf 'The scan never got an answer from %s: it did not reach the API, so its report means nothing.\n' "$2" >&2
+    exit 1
+  fi
+}
+
+if [[ -n "$WITH_ZAP" ]]; then
+  ZAP_IMAGE="$(image_of zap)"
+  readonly ZAP_IMAGE
+  if [[ ! "$ZAP_IMAGE" =~ ^ghcr\.io/zaproxy/zaproxy:stable@sha256:[0-9a-f]{64}$ ]]; then
+    printf 'The image in .github/zap/Dockerfile is not pinned to a digest: %s\n' "$ZAP_IMAGE" >&2
+    exit 1
+  fi
+  # The container of ZAP writes its reports as a user of its own.
+  chmod 0777 "$DIR"
+fi
+
+# The delivery API, on the server as it runs in production.
+node "$REPO_ROOT/scripts/write-openapi.ts" delivery "http://127.0.0.1:$DELIVERY_PORT/api" "$DIR/openapi-delivery.json"
+start_server production "$DELIVERY_PORT" "$DIR/server-delivery.log"
+if [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$DELIVERY_PORT/admin/api/articles")" != '404' ]]; then
+  printf 'The server in production mode answers on the admin API.\n' >&2
+  exit 1
+fi
+curl --silent --fail --output /dev/null "http://127.0.0.1:$DELIVERY_PORT/api/articles"
+scan delivery
+stop_server
+seen "$DIR/server-delivery.log" '/api/articles'
+if [[ -n "$WITH_ZAP" ]]; then
+  seen "$DIR/server-delivery.log" '/api/articles/search'
+  if grep --quiet --fixed-strings "$SECRET" "$DIR/report-delivery.json" "$DIR/report-delivery.html"; then
+    printf 'The report of the delivery API holds the value of a private field.\n' >&2
+    exit 1
+  fi
+fi
+if grep --quiet --fixed-strings "$SECRET" "$DIR/server-delivery.log"; then
+  printf 'The log of the server holds the value of a private field.\n' >&2
+  exit 1
+fi
+
+# The admin API, on the server in development: there is no login yet.
+node "$REPO_ROOT/scripts/write-openapi.ts" admin "http://127.0.0.1:$ADMIN_PORT/admin/api" "$DIR/openapi-admin.json"
+start_server development "$ADMIN_PORT" "$DIR/server-admin.log"
+curl --silent --fail --output /dev/null "$ADMIN/articles"
+scan admin
+stop_server
+seen "$DIR/server-admin.log" '/admin/api/articles'
+
+# --- The verdict --------------------------------------------------------------
+
+if [[ -z "$WITH_ZAP" ]]; then
+  printf 'Everything but the scans ran.\n'
+  exit 0
+fi
+failed=''
+for api in delivery admin; do
+  node "$REPO_ROOT/scripts/check-zap-report.ts" "$api" "$DIR/report-$api.json" "$EXCEPTIONS" || failed='yes'
+done
+if [[ -n "$failed" ]]; then exit 1; fi

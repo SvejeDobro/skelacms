@@ -1,0 +1,177 @@
+import type { AdminHandle, CollectionDefinition, DeliveryHandle } from '@skelacms/core';
+import { writeDescriptionSchema } from '@skelacms/core/write-description-schema';
+import { fastify, type FastifyInstance } from 'fastify';
+import { describe, expect, test } from 'vitest';
+
+import { adminRoutes } from './admin-routes.ts';
+import { deliveryRoutes } from './delivery-routes.ts';
+import { openApiDocument } from './openapi.ts';
+
+// The OpenAPI document for the scan (plan repository, ADR 0099). The
+// document is not committed: it is built when it is needed, and these
+// tests hold it to the routes, so it cannot fall behind them.
+
+const articles = {
+  name: 'articles',
+  drafts: true,
+  fields: {
+    headline: { id: 'fld_aaaaaaaa', type: 'text', maxLength: 200 },
+    slug: { id: 'fld_aaaaaaab', type: 'slug', from: 'headline' },
+    status: {
+      id: 'fld_aaaaaaac',
+      type: 'enum',
+      options: [{ value: 'idea' }, { value: 'ready' }],
+    },
+    internalNotes: {
+      id: 'fld_aaaaaaad',
+      type: 'text',
+      private: true,
+      pattern: '^[a-z]+$',
+      maxLength: 50,
+    },
+  },
+} as unknown as CollectionDefinition;
+const settings = {
+  name: 'settings',
+  drafts: false,
+  fields: { siteName: { id: 'fld_aaaaaaae', type: 'text' } },
+} as unknown as CollectionDefinition;
+const collections = [articles, settings];
+const locales = ['hr', 'en'];
+
+type Operations = Record<
+  string,
+  { parameters?: { name: string; in: string }[]; requestBody?: unknown }
+>;
+const pathsOf = (api: 'delivery' | 'admin'): Record<string, Operations> =>
+  openApiDocument({ api, server: 'http://127.0.0.1:3000/x', locales, collections })[
+    'paths'
+  ] as Record<string, Operations>;
+const operationsOf = (api: 'delivery' | 'admin'): string[] =>
+  Object.entries(pathsOf(api))
+    .flatMap(([path, operations]) =>
+      Object.keys(operations).map((method) => `${method.toUpperCase()} ${path}`),
+    )
+    .sort();
+
+/** The routes a set of routes registers, written as OpenAPI writes a path. */
+function routesOf(mount: (scope: FastifyInstance) => void): string[] {
+  const app = fastify({ exposeHeadRoutes: false });
+  const routes: string[] = [];
+  app.addHook('onRoute', (route) => {
+    routes.push(`${String(route.method)} ${route.url.replaceAll(/:(\w+)/g, '{$1}')}`);
+  });
+  mount(app);
+  return routes.sort();
+}
+const refuse = (_status: number, _path: string, _rule: string, message: string): Error =>
+  new Error(message);
+const common = { locales, defaultLocale: 'hr', collections, refuse };
+
+describe('the OpenAPI document has the routes of the API, and no other', () => {
+  test('of the delivery API', () => {
+    const routes = routesOf(
+      deliveryRoutes({ ...common, database: undefined as unknown as DeliveryHandle }),
+    );
+
+    expect(operationsOf('delivery')).toEqual(routes);
+    expect(routes).toEqual(['GET /articles', 'GET /articles/{id}', 'POST /articles/search']);
+  });
+
+  test('of the admin API', () => {
+    const routes = routesOf(
+      adminRoutes({
+        ...common,
+        database: undefined as unknown as AdminHandle,
+        actorOf: () => ({ kind: 'system' }),
+      }),
+    );
+
+    expect(operationsOf('admin')).toEqual(routes);
+    expect(routes).toHaveLength(14);
+  });
+});
+
+describe('the document of the delivery API', () => {
+  const text = JSON.stringify(
+    openApiDocument({ api: 'delivery', server: 'http://127.0.0.1:3000/api', locales, collections }),
+  );
+
+  test('names no field, so no private one, and no body of a write', () => {
+    for (const name of ['internalNotes', 'headline', 'slug', 'siteName', 'fld_', '^[a-z]+$']) {
+      expect(text).not.toContain(name);
+    }
+    expect(text).not.toContain('If-Match');
+  });
+
+  test('names no collection without a published state', () => {
+    expect(text).not.toContain('settings');
+  });
+
+  test('has no method that writes', () => {
+    expect(text).not.toMatch(/"(patch|put|delete)"/);
+    expect(Object.keys(pathsOf('delivery')['/articles'] ?? {})).toEqual(['get']);
+  });
+});
+
+describe('what an operation takes', () => {
+  const parameters = (api: 'delivery' | 'admin', path: string, method: string): string[] =>
+    (pathsOf(api)[path]?.[method]?.parameters ?? []).map(
+      ({ name, in: where }) => `${where} ${name}`,
+    );
+
+  test('a list takes the six parameters of a read, one document two, a write one', () => {
+    expect(parameters('delivery', '/articles', 'get')).toEqual([
+      'query locale',
+      'query fallback',
+      'query filter',
+      'query sort',
+      'query limit',
+      'query after',
+    ]);
+    expect(parameters('delivery', '/articles/{id}', 'get')).toEqual([
+      'path id',
+      'query locale',
+      'query fallback',
+    ]);
+    expect(parameters('admin', '/articles', 'post')).toEqual(['query locale']);
+  });
+
+  test('a save and a publish take the version in If-Match, an unpublish does not', () => {
+    expect(parameters('admin', '/articles/{id}', 'patch')).toContain('header If-Match');
+    expect(parameters('admin', '/articles/{id}/publish', 'post')).toContain('header If-Match');
+    expect(parameters('admin', '/articles/{id}/unpublish', 'post')).not.toContain(
+      'header If-Match',
+    );
+  });
+
+  test('the body of a write is the description schema of the core, as it is', () => {
+    const body = pathsOf('admin')['/articles']?.['post']?.requestBody;
+
+    expect(body).toEqual({
+      required: true,
+      content: { 'application/json': { schema: writeDescriptionSchema(articles) } },
+    });
+  });
+
+  test('the locale of a request is one of the project', () => {
+    const document = JSON.stringify(
+      openApiDocument({ api: 'admin', server: 'http://x', locales: ['de'], collections }),
+    );
+
+    expect(document).toContain('"enum":["de"]');
+    expect(document).not.toContain('"hr"');
+  });
+});
+
+test('the document is OpenAPI 3.1 and names the server it was asked for', () => {
+  const document = openApiDocument({
+    api: 'delivery',
+    server: 'http://127.0.0.1:4010/api',
+    locales,
+    collections,
+  });
+
+  expect(document['openapi']).toBe('3.1.0');
+  expect(document['servers']).toEqual([{ url: 'http://127.0.0.1:4010/api' }]);
+});

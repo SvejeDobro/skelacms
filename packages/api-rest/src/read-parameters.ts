@@ -18,9 +18,9 @@ export const MAX_FILTER_LENGTH = 4096;
 /** A sort in a URL, in characters: far more than five field names take. */
 export const MAX_SORT_LENGTH = 1000;
 
-const LIST_PARAMETERS = ['locale', 'fallback', 'filter', 'sort', 'limit', 'after'] as const;
-const DOCUMENT_PARAMETERS = ['locale', 'fallback'] as const;
-const WRITE_PARAMETERS = ['locale'] as const;
+export const LIST_PARAMETERS = ['locale', 'fallback', 'filter', 'sort', 'limit', 'after'] as const;
+export const DOCUMENT_PARAMETERS = ['locale', 'fallback'] as const;
+export const WRITE_PARAMETERS = ['locale'] as const;
 
 /** Which parameters a request takes: those of a list, of one document, or of a write. */
 export type ParametersOf = 'list' | 'document' | 'write';

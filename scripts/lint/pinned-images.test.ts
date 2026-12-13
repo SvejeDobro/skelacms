@@ -45,3 +45,38 @@ describe('the PostgreSQL image of CI', () => {
     expect(dependabot).toContain('directory: /.github/postgres');
   });
 });
+
+describe('the ZAP image of the scan', () => {
+  const dockerfile = read('.github/zap/Dockerfile');
+  const from = /^FROM (\S+)$/m.exec(dockerfile)?.[1] ?? '';
+
+  test('is pinned to a digest in the Dockerfile that Dependabot reads', () => {
+    expect(from).toMatch(/^ghcr\.io\/zaproxy\/zaproxy:stable@sha256:[0-9a-f]{64}$/);
+    expect(dockerfile.match(/^FROM /gm)).toHaveLength(1);
+  });
+
+  test('is named nowhere else: the script and the workflow read it from the Dockerfile', () => {
+    const script = read('scripts/ci/zap-scan.sh');
+
+    expect(script).toContain('image_of zap');
+    expect(script).toContain('image_of postgres');
+    for (const text of [script, read('.github/workflows/zap.yml')]) {
+      expect(text).not.toMatch(/sha256:[0-9a-f]{64}/);
+      expect(text).not.toMatch(/zaproxy:(?!stable@sha256)\w/);
+      expect(text).not.toMatch(/postgres:\d/);
+      expect(text).not.toMatch(/^\s+image:/m);
+    }
+  });
+
+  test('Dependabot watches the Dockerfile', () => {
+    expect(read('.github/dependabot.yml')).toContain('directory: /.github/zap');
+  });
+});
+
+describe('the exceptions of the scan', () => {
+  test('are a file that the checker reads, and it is empty or every entry is whole', async () => {
+    const { exceptionsOf } = await import('../zap/evaluate-report.ts');
+
+    expect(exceptionsOf(JSON.parse(read('.github/zap/exceptions.json')))).toBeInstanceOf(Array);
+  });
+});

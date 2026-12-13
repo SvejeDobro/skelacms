@@ -1,4 +1,4 @@
-# Dependabot updates the GitHub Actions and the PostgreSQL image of CI.
+# Dependabot updates the GitHub Actions and the two container images of CI.
 #
 # npm dependencies are not its job: an upgrade there is a pull request of
 # its own, made by hand (CONTRIBUTING.md, "Dependencies and the supply chain").
@@ -21,6 +21,14 @@ updates:
   # hand, in the same pull request.
   - package-ecosystem: docker
     directory: /.github/postgres
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  # The image of OWASP ZAP that scans the running server, pinned to a digest
+  # in .github/zap/Dockerfile and named nowhere else.
+  - package-ecosystem: docker
+    directory: /.github/zap
     schedule:
       interval: weekly
     cooldown:

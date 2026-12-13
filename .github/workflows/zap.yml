@@ -1,0 +1,52 @@
+name: ZAP API scan
+
+# Scans the running server with OWASP ZAP (CONTRIBUTING.md, "The scan of
+# the running server"): the delivery API on the server in production mode,
+# the admin API on the server in development mode, on a database that is
+# thrown away. An alert of medium risk or higher fails the job.
+
+on:
+  pull_request:
+    paths:
+      - 'packages/**'
+      - 'scripts/ci/zap-scan.sh'
+      - 'scripts/zap/**'
+      - 'scripts/check-zap-report.ts'
+      - 'scripts/write-openapi.ts'
+      - '.github/zap/**'
+      - '.github/postgres/**'
+      - '.github/workflows/zap.yml'
+      - 'pnpm-lock.yaml'
+  schedule:
+    # Tuesdays, early: a new rule of ZAP is found within a week, also when no pull request runs.
+    - cron: '23 4 * * 2'
+  workflow_dispatch:
+
+concurrency:
+  group: zap-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  scan:
+    name: Scan the running server (OWASP ZAP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # PostgreSQL and ZAP are containers pinned to a digest, in
+      # .github/postgres/Dockerfile and .github/zap/Dockerfile. The script
+      # prints every alert and decides.
+      - name: Scan the delivery API and the admin API
+        run: ./scripts/ci/zap-scan.sh "$RUNNER_TEMP/zap"
