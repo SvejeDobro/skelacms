@@ -234,6 +234,8 @@ export const ERROR_CODES = {
   UNIQUE_VIOLATION: 'UNIQUE_VIOLATION',
   /** A save was based on a version that is no longer the current one. The details hold the current version. */
   VERSION_CONFLICT: 'VERSION_CONFLICT',
+  /** A client sent more requests than the limit of an API allows in its window (ADR 0102). The response says when to come back, and nothing else about the limit (ADR 0114). The core never throws it; the server answers with it. */
+  RATE_LIMITED: 'RATE_LIMITED',
   /** There is no such document. The details name the collection, and nothing tells a document that does not exist from one that may not be seen. */
   NOT_FOUND: 'NOT_FOUND',
 } as const;

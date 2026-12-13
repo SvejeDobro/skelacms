@@ -22,14 +22,17 @@ export type { InstallationRoles } from './data/role-names.ts';
 export {
   ADMIN_ON_NETWORK_VARIABLE,
   ALLOWED_HOSTS_VARIABLE,
+  DEFAULT_DELIVERY_RATE_LIMIT,
   DEFAULT_HOST,
   DEFAULT_PORT,
+  DELIVERY_RATE_LIMIT_VARIABLE,
   ENV_VARIABLE,
   HOST_VARIABLE,
   LOG_LEVEL_VARIABLE,
   MIGRATE_ON_START_VARIABLE,
   PORT_VARIABLE,
   readEnvironment,
+  TRUSTED_PROXIES_VARIABLE,
 } from './startup/read-environment.ts';
 export type {
   EnvironmentName,

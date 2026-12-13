@@ -13,6 +13,7 @@ import type { FastifyBaseLogger, FastifyServerOptions } from 'fastify';
 export type LogEvent =
   | 'request'
   | 'aborted'
+  | 'rate-limited'
   | 'error'
   | 'startup-warning'
   | 'startup-step'
@@ -57,6 +58,11 @@ export interface LogLine {
   readonly contentType?: string;
   readonly contentLength?: string;
   readonly userAgent?: string;
+  /**
+   * What a client was counted by, on a refusal by the rate limit and on no
+   * other line (ADR 0103): an address is personal data.
+   */
+  readonly address?: string;
   readonly error?: LoggedError;
   readonly step?: string;
   readonly result?: string;
@@ -79,6 +85,7 @@ const MEMBERS = [
   'contentType',
   'contentLength',
   'userAgent',
+  'address',
   'error',
   'step',
   'result',

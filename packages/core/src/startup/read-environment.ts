@@ -1,5 +1,6 @@
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
+import { SHORTEST_PREFIX, trustedProxiesOf } from './trusted-proxies.ts';
 
 /** What the server runs as (plan repository, ADR 0094). */
 export type EnvironmentName = 'development' | 'test' | 'production';
@@ -18,6 +19,10 @@ export const PORT_VARIABLE = 'SKELACMS_PORT';
 export const ADMIN_ON_NETWORK_VARIABLE = 'SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK';
 /** The hosts the admin API answers to when a development server is on the network (ADR 0111). */
 export const ALLOWED_HOSTS_VARIABLE = 'SKELACMS_ALLOWED_HOSTS';
+/** How many requests a minute one client address may send to the delivery API (ADR 0102). */
+export const DELIVERY_RATE_LIMIT_VARIABLE = 'SKELACMS_DELIVERY_RATE_LIMIT';
+/** The proxies whose forwarding header says where a request came from (ADR 0102, 0113). */
+export const TRUSTED_PROXIES_VARIABLE = 'SKELACMS_TRUSTED_PROXIES';
 /** How much the server logs (ADR 0103). */
 export const LOG_LEVEL_VARIABLE = 'SKELACMS_LOG_LEVEL';
 
@@ -29,6 +34,9 @@ const LOG_LEVELS: readonly LogLevel[] = ['error', 'warn', 'info', 'debug'];
 /** Where the server listens when the environment says nothing: this machine only. */
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 3000;
+export const DEFAULT_DELIVERY_RATE_LIMIT = 600;
+/** A positive whole number in digits, of at most seven: there is no value that means "no limit". */
+const RATE_LIMIT = /^[1-9]\d{0,6}$/;
 
 /**
  * The hosts that only this machine reaches (ADR 0095). The list is closed
@@ -87,6 +95,14 @@ export interface ServerEnvironment {
    * setting is on, which requires the list.
    */
   readonly allowedHosts: readonly string[];
+  /** Requests a minute for one client address on the delivery API. Always a limit: it cannot be switched off (ADR 0102). */
+  readonly deliveryRateLimit: number;
+  /**
+   * The proxies, as `address/length`, whose forwarding header is read
+   * (ADR 0102, 0113). Empty by default: then the address of a client is
+   * the address of the connection, whatever a header says.
+   */
+  readonly trustedProxies: readonly string[];
   readonly logLevel: LogLevel;
 }
 
@@ -192,6 +208,29 @@ export function readEnvironment(
     });
   }
 
+  const givenLimit = variables[DELIVERY_RATE_LIMIT_VARIABLE];
+  const deliveryRateLimit =
+    givenLimit === undefined
+      ? DEFAULT_DELIVERY_RATE_LIMIT
+      : RATE_LIMIT.test(givenLimit)
+        ? Number(givenLimit)
+        : undefined;
+  if (deliveryRateLimit === undefined) {
+    problems.push({
+      variable: DELIVERY_RATE_LIMIT_VARIABLE,
+      message: `${DELIVERY_RATE_LIMIT_VARIABLE} is how many requests a minute one client address may send to the delivery API: a whole number from 1 to 9999999, in digits. The limit cannot be switched off. Without the variable it is ${String(DEFAULT_DELIVERY_RATE_LIMIT)}.`,
+    });
+  }
+
+  const givenProxies = variables[TRUSTED_PROXIES_VARIABLE];
+  const trustedProxies = givenProxies === undefined ? [] : trustedProxiesOf(givenProxies);
+  if (trustedProxies === undefined) {
+    problems.push({
+      variable: TRUSTED_PROXIES_VARIABLE,
+      message: `${TRUSTED_PROXIES_VARIABLE} names the reverse proxies in front of this server: addresses and ranges separated by commas, such as 10.0.0.0/8,fd00::/8. A range is at least /${String(SHORTEST_PREFIX.ipv4)} for IPv4, /${String(SHORTEST_PREFIX.ipv6UniqueLocal)} inside fc00::/7 and /${String(SHORTEST_PREFIX.ipv6)} for any other IPv6, and "trust every proxy" cannot be written: whoever connects from a named range decides which address the rate limit counts. Without the variable no forwarding header is read.`,
+    });
+  }
+
   const givenLevel = variables[LOG_LEVEL_VARIABLE];
   const logLevel =
     givenLevel === undefined ? 'info' : LOG_LEVELS.find((candidate) => candidate === givenLevel);
@@ -202,7 +241,13 @@ export function readEnvironment(
     });
   }
 
-  if (name === undefined || logLevel === undefined || problems.length > 0) {
+  if (
+    name === undefined ||
+    logLevel === undefined ||
+    deliveryRateLimit === undefined ||
+    trustedProxies === undefined ||
+    problems.length > 0
+  ) {
     throw new CmsError(
       ERROR_CODES.SERVER_INVALID_ENVIRONMENT,
       `The server does not start: ${problems.map((problem) => problem.message).join(' ')}`,
@@ -217,6 +262,8 @@ export function readEnvironment(
     port,
     adminWithoutLoginOnNetwork: isDevelopment && isOnNetwork,
     allowedHosts,
+    deliveryRateLimit,
+    trustedProxies,
     logLevel,
   };
 }

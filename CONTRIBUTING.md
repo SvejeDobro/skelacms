@@ -369,6 +369,12 @@ Everything a plugin adds carries the plugin's namespace.
   - Until it has a login (ADR 0095, 0111) the admin API answers only to a `Host` header that names this machine or one of the hosts in `SKELACMS_ALLOWED_HOSTS`. The check is never off: with `SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK` the server does not start without that list, and without the unsafe setting the list is refused.
   - The limits are the constants of `LIMITS`: a body of the admin API 4 MB, of the delivery API 64 kB, a path parameter 100 characters, 30 seconds to receive a request. A route does not raise them.
   - What is no HTTP (Node's `clientError`) is answered as a problem too, and logged as a request without a route.
+- **The delivery API is rate limited per client address, and the limit cannot be switched off** (ADR 0102, 0113, 0114; `packages/server/src/rate-limit.ts`):
+  - Every route under `/api`, and every path there that is no route, counts. A route is not exempted and gets no limit of its own.
+  - A client is counted by `clientKeyOf`: an IPv4 address as itself, an IPv6 address by its /64. Nothing else makes a key.
+  - **The address of a client is the address of the connection.** A forwarding header is read only for a connection from a proxy named in `SKELACMS_TRUSTED_PROXIES`, whose ranges have a shortest prefix (`packages/core/src/startup/trusted-proxies.ts`). `trustProxy` is never `true`, and no code reads `X-Forwarded-For`, `X-Forwarded-Host`, `Forwarded` or a header like them by itself.
+  - A refusal is `429` with `RATE_LIMITED` and `Retry-After`, and no response carries any other header about the limit. The address is logged on the line of a refusal and on no other line (ADR 0103).
+  - `@fastify/rate-limit` gives the window, the counting and the bounded store. The window is fixed, not sliding: around its end a client can send up to twice the limit in a short time.
 - **A REST controller is a translation and nothing else** (`packages/api-rest`, ADR 0099, 0110): parameters to a query, a document to a body. It holds no rule about documents and decides nothing about what a client sees:
   - What it may not decide it gets from the server when its routes are mounted (`restApis` in `packages/server/src/rest-apis.ts`): who a request acts as, and `refuse`, the error for a request the HTTP layer refuses. Everything else it throws on, and the server answers it.
   - A parameter that is not known, or is given twice, is refused; nothing is ignored or merged. A refusal of the HTTP layer never repeats a name or a value the client wrote.

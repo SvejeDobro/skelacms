@@ -57,6 +57,8 @@ async function server(options: Options = {}): Promise<FastifyInstance> {
       isDevelopment: options.development ?? false,
       logLevel: 'info',
       allowedHosts: options.allowedHosts ?? [],
+      deliveryRateLimit: 600,
+      trustedProxies: [],
     },
     out,
     admin: [things],
