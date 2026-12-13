@@ -11,70 +11,80 @@
           "name": "id",
           "type": "uuid",
           "isNullable": false,
-          "default": "uuidv7"
+          "default": "uuidv7",
+          "collation": null
         },
         {
           "key": "_created_at",
           "name": "_created_at",
           "type": "timestamptz(3)",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_created_by",
           "name": "_created_by",
           "type": "uuid",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_published_at",
           "name": "_published_at",
           "type": "timestamptz(3)",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_published_version",
           "name": "_published_version",
           "type": "integer",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_updated_at",
           "name": "_updated_at",
           "type": "timestamptz(3)",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_updated_by",
           "name": "_updated_by",
           "type": "uuid",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_version",
           "name": "_version",
           "type": "integer",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "fld_y93kweyg",
           "name": "published_on",
           "type": "date",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "fld_5jgkfims",
           "name": "status",
           "type": "text",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": "C"
         }
       ],
       "constraints": [
@@ -99,7 +109,62 @@
           ]
         }
       ],
-      "indexes": [],
+      "indexes": [
+        {
+          "name": "col_7d5ycgx6_created_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_created_at",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_5jgkfims_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "status",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_5jgkfims_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "status",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_y93kweyg_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "published_on",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_y93kweyg_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "published_on",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_7d5ycgx6_updated_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_updated_at",
+            "id"
+          ],
+          "order": "ascending"
+        }
+      ],
       "grants": [
         {
           "role": "admin",
@@ -122,42 +187,48 @@
           "name": "id",
           "type": "uuid",
           "isNullable": false,
-          "default": "uuidv7"
+          "default": "uuidv7",
+          "collation": null
         },
         {
           "key": "_document_id",
           "name": "_document_id",
           "type": "uuid",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_locale",
           "name": "_locale",
           "type": "text",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "fld_njp57ye3",
           "name": "body",
           "type": "text",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "fld_tifuuzpi",
           "name": "slug",
           "type": "text",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": "C"
         },
         {
           "key": "fld_r5fm3mt5",
           "name": "title",
           "type": "text",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         }
       ],
       "constraints": [
@@ -238,7 +309,8 @@
           "columns": [
             "_locale",
             "slug"
-          ]
+          ],
+          "order": "ascending"
         }
       ],
       "grants": [
@@ -263,77 +335,88 @@
           "name": "id",
           "type": "uuid",
           "isNullable": false,
-          "default": "uuidv7"
+          "default": "uuidv7",
+          "collation": null
         },
         {
           "key": "_created_at",
           "name": "_created_at",
           "type": "timestamptz(3)",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_created_by",
           "name": "_created_by",
           "type": "uuid",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_published_at",
           "name": "_published_at",
           "type": "timestamptz(3)",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_published_by",
           "name": "_published_by",
           "type": "uuid",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_published_version",
           "name": "_published_version",
           "type": "integer",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_updated_at",
           "name": "_updated_at",
           "type": "timestamptz(3)",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_updated_by",
           "name": "_updated_by",
           "type": "uuid",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_version",
           "name": "_version",
           "type": "integer",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "fld_y93kweyg",
           "name": "published_on",
           "type": "date",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "fld_5jgkfims",
           "name": "status",
           "type": "text",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": "C"
         }
       ],
       "constraints": [
@@ -358,7 +441,71 @@
           ]
         }
       ],
-      "indexes": [],
+      "indexes": [
+        {
+          "name": "col_7d5ycgx6_created_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_created_at",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_5jgkfims_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "status",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_5jgkfims_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "status",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_y93kweyg_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "published_on",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_y93kweyg_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "published_on",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_7d5ycgx6_published_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_published_at",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_updated_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_updated_at",
+            "id"
+          ],
+          "order": "ascending"
+        }
+      ],
       "grants": [
         {
           "role": "admin",
@@ -387,42 +534,48 @@
           "name": "id",
           "type": "uuid",
           "isNullable": false,
-          "default": "uuidv7"
+          "default": "uuidv7",
+          "collation": null
         },
         {
           "key": "_document_id",
           "name": "_document_id",
           "type": "uuid",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "_locale",
           "name": "_locale",
           "type": "text",
           "isNullable": false,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "fld_njp57ye3",
           "name": "body",
           "type": "text",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         },
         {
           "key": "fld_tifuuzpi",
           "name": "slug",
           "type": "text",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": "C"
         },
         {
           "key": "fld_r5fm3mt5",
           "name": "title",
           "type": "text",
           "isNullable": true,
-          "default": null
+          "default": null,
+          "collation": null
         }
       ],
       "constraints": [
@@ -503,7 +656,8 @@
           "columns": [
             "_locale",
             "slug"
-          ]
+          ],
+          "order": "ascending"
         }
       ],
       "grants": [

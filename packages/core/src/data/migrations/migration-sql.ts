@@ -2,6 +2,7 @@ import { escapeIdentifier, escapeLiteral } from 'pg';
 
 import type { StorageOperation } from './diff-storage.ts';
 import type {
+  ColumnCollation,
   ColumnDefault,
   ColumnType,
   GrantedRole,
@@ -44,6 +45,11 @@ const DEFAULTS: Readonly<Record<ColumnDefault, string>> = {
   uuidv7: 'pg_catalog.uuidv7()',
 };
 
+/** Written with its schema: the runner has an empty search_path. */
+const COLLATIONS: Readonly<Record<ColumnCollation, string>> = {
+  C: 'pg_catalog."C"',
+};
+
 const PRIVILEGES: Readonly<Record<TablePrivilege, string>> = {
   select: 'SELECT',
   insert: 'INSERT',
@@ -67,6 +73,7 @@ const list = (names: readonly string[]): string => names.map(identifier).join(',
 
 function columnSql(column: StorageColumn): string {
   const parts = [identifier(column.name), TYPES[column.type]];
+  if (column.collation !== null) parts.push(`COLLATE ${COLLATIONS[column.collation]}`);
   if (column.default !== null) parts.push(`DEFAULT ${DEFAULTS[column.default]}`);
   if (!column.isNullable) parts.push('NOT NULL');
   return parts.join(' ');
@@ -105,7 +112,12 @@ function constraintSql(schema: StorageSchema, constraint: StorageConstraint): st
 }
 
 function indexSql(schema: StorageSchema, table: string, index: StorageIndex): string {
-  return `CREATE ${index.isUnique ? 'UNIQUE ' : ''}INDEX ${identifier(index.name)} ON ${qualified(schema, table)} (${list(index.columns)});`;
+  // The collation of an index is that of its columns: nothing is named here.
+  const keys =
+    index.order === 'ascending'
+      ? list(index.columns)
+      : index.columns.map((column) => `${identifier(column)} DESC NULLS LAST`).join(', ');
+  return `CREATE ${index.isUnique ? 'UNIQUE ' : ''}INDEX ${identifier(index.name)} ON ${qualified(schema, table)} (${keys});`;
 }
 
 function createTableSql(table: StorageTable): string[] {

@@ -303,6 +303,15 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
       message: `The admin API has no login and the server listens on ${environment.host}, which is accepted only because ${ADMIN_ON_NETWORK_VARIABLE} is set. Whoever reaches that host can read and change every document. A browser reaches the admin API only by the hosts that ${ALLOWED_HOSTS_VARIABLE} names.`,
     });
   }
+  // Outside development the setting opens nothing: there is no admin API.
+  // Said aloud, so that nobody takes it for a setting that is in force.
+  if (!environment.isDevelopment && variables[ADMIN_ON_NETWORK_VARIABLE] === 'true') {
+    warn({
+      step: 'environment',
+      code: ERROR_CODES.SERVER_SETTING_WITHOUT_EFFECT,
+      message: `${ADMIN_ON_NETWORK_VARIABLE} is set and has no effect in ${environment.name}: the admin API without a login exists in development only. Remove the setting.`,
+    });
+  }
   const settings = readDatabaseSettings(variables);
   must('environment', validateConfig(input.config).map(ofIssue));
   const parts = partsOf(input.config);

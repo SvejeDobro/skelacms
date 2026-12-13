@@ -13,6 +13,7 @@ const fieldSpec = fc.record({
   isLocalized: fc.boolean(),
   isPrivate: fc.boolean(),
   unique: fc.constantFrom('no' as const, 'yes' as const, 'locale' as const),
+  isIndexed: fc.boolean(),
   maxLength: fc.option(fc.integer({ min: 1, max: 3 }), { nil: null }),
   options: fc.uniqueArray(fc.constantFrom(...OPTION_VALUES), { minLength: 1, maxLength: 4 }),
 });

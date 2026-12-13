@@ -98,12 +98,12 @@ describe('a database that is what the model says', () => {
       ['published', 'articles__locales', 'r', true],
     ]);
     expect(locales?.columns).toEqual([
-      { name: 'id', type: 'uuid', isNullable: false, default: 'uuidv7()', isComputed: false },
-      { name: '_document_id', type: 'uuid', isNullable: false, default: null, isComputed: false },
-      { name: '_locale', type: 'text', isNullable: false, default: null, isComputed: false },
-      { name: 'body', type: 'text', isNullable: true, default: null, isComputed: false },
-      { name: 'slug', type: 'text', isNullable: true, default: null, isComputed: false },
-      { name: 'title', type: 'text', isNullable: true, default: null, isComputed: false },
+      { name: 'id', type: 'uuid', isNullable: false, default: 'uuidv7()', isComputed: false, collation: null },
+      { name: '_document_id', type: 'uuid', isNullable: false, default: null, isComputed: false, collation: null },
+      { name: '_locale', type: 'text', isNullable: false, default: null, isComputed: false, collation: null },
+      { name: 'body', type: 'text', isNullable: true, default: null, isComputed: false, collation: null },
+      { name: 'slug', type: 'text', isNullable: true, default: null, isComputed: false, collation: 'C' },
+      { name: 'title', type: 'text', isNullable: true, default: null, isComputed: false, collation: null },
     ]);
     expect(
       locales?.constraints.map((constraint) => [constraint.kind, constraint.definition]),
@@ -134,6 +134,7 @@ describe('a database that is what the model says', () => {
         name: 'col_7d5ycgx6_fld_tifuuzpi_key',
         isUnique: true,
         isPlain: true,
+        order: 'ascending',
         columns: ['_locale', 'slug'],
         definition:
           'CREATE UNIQUE INDEX col_7d5ycgx6_fld_tifuuzpi_key ON content.articles__locales USING btree (_locale, slug)',
@@ -259,7 +260,12 @@ describe('a database changed by hand: one difference for one change', () => {
     [
       'a column dropped',
       'alter table ' + A + ' drop published_on',
-      ['the column content.articles.published_on is missing'],
+      [
+        'the column content.articles.published_on is missing',
+        // PostgreSQL drops the indexes of a column with it.
+        'the index col_7d5ycgx6_fld_y93kweyg_asc_idx on content.articles is missing (an index on (published_on, id))',
+        'the index col_7d5ycgx6_fld_y93kweyg_desc_idx on content.articles is missing (an index on (published_on, id), each descending with empty values last)',
+      ],
     ],
     [
       'a type changed',
@@ -561,7 +567,7 @@ describe('a database changed by hand: one difference for one change', () => {
     ['descending', 'create unique index ' + SLUG_KEY + ' on ' + L + ' (_locale, slug desc)'],
     [
       'with another collation',
-      'create unique index ' + SLUG_KEY + ' on ' + L + ' (_locale, slug collate "C")',
+      'create unique index ' + SLUG_KEY + ' on ' + L + ' (_locale, slug collate "en-x-icu")',
     ],
     [
       'with another operator class',
@@ -611,7 +617,120 @@ describe('a database changed by hand: one difference for one change', () => {
     expect(await afterChange('alter table ' + A + ' rename published_on to published')).toEqual([
       'the column content.articles.published_on is missing',
       'the column content.articles.published (date) is in the database and not in the snapshot',
+      // Its indexes follow the column, and are not what the snapshot says either.
+      'the index col_7d5ycgx6_fld_y93kweyg_asc_idx on content.articles is CREATE INDEX col_7d5ycgx6_fld_y93kweyg_asc_idx ON content.articles USING btree (published, id), and the snapshot says an index on (published_on, id), plain',
+      'the index col_7d5ycgx6_fld_y93kweyg_desc_idx on content.articles is CREATE INDEX col_7d5ycgx6_fld_y93kweyg_desc_idx ON content.articles USING btree (published DESC NULLS LAST, id DESC NULLS LAST), and the snapshot says an index on (published_on, id), each descending with empty values last, plain',
     ]);
+  });
+});
+
+describe('indexes and collations changed by hand (ADR 0100)', () => {
+  const STATUS_ASC = 'col_7d5ycgx6_fld_5jgkfims_asc_idx';
+  const STATUS_DESC = 'col_7d5ycgx6_fld_5jgkfims_desc_idx';
+  const CREATED = 'col_7d5ycgx6_created_at_idx';
+  const recreate = (name: string, keys: string): string =>
+    'drop index content.' + name + '; create index ' + name + ' on content.articles (' + keys + ')';
+
+  test('what PostgreSQL gives back for the indexes of the main table', async () => {
+    const relations = await rolledBack(async () => {
+      await create(ARTICLES_MODEL);
+      return readCatalog(deploy, roles);
+    });
+    const published = relations.find(
+      (relation) => relation.schema === 'published' && relation.name === 'articles',
+    );
+
+    expect(
+      published?.indexes.map((index) => [index.name, index.order, index.isPlain, index.columns]),
+    ).toEqual([
+      [CREATED, 'ascending', true, ['_created_at', 'id']],
+      [STATUS_ASC, 'ascending', true, ['status', 'id']],
+      [STATUS_DESC, 'descendingNullsLast', true, ['status', 'id']],
+      ['col_7d5ycgx6_fld_y93kweyg_asc_idx', 'ascending', true, ['published_on', 'id']],
+      ['col_7d5ycgx6_fld_y93kweyg_desc_idx', 'descendingNullsLast', true, ['published_on', 'id']],
+      ['col_7d5ycgx6_published_at_idx', 'ascending', true, ['_published_at', 'id']],
+      ['col_7d5ycgx6_updated_at_idx', 'ascending', true, ['_updated_at', 'id']],
+    ]);
+    expect(published?.columns.find((column) => column.name === 'status')?.collation).toBe('C');
+    expect(published?.columns.find((column) => column.name === 'published_on')?.collation).toBe(
+      null,
+    );
+  });
+
+  test.each([
+    ['the descending index made ascending', recreate(STATUS_DESC, 'status, id')],
+    ['the ascending index made descending', recreate(STATUS_ASC, 'status desc nulls last, id desc nulls last')],
+    ['descending with empty values first', recreate(STATUS_DESC, 'status desc, id desc')],
+    ['one key descending and one not', recreate(STATUS_DESC, 'status desc nulls last, id')],
+    ['ascending with empty values first', recreate(STATUS_ASC, 'status nulls first, id')],
+    ['without the id', recreate(STATUS_ASC, 'status')],
+    ['with the id first', recreate(STATUS_ASC, 'id, status')],
+    ['with another collation', recreate(STATUS_ASC, 'status collate "en-x-icu", id')],
+    ['unique', 'drop index content.' + STATUS_ASC + '; create unique index ' + STATUS_ASC + ' on content.articles (status, id)'],
+    ['partial', 'drop index content.' + STATUS_ASC + '; create index ' + STATUS_ASC + ' on content.articles (status, id) where status is not null'],
+    ['a system index made descending', recreate(CREATED, '_created_at desc, id desc')],
+  ])('an index kept by name and changed: %s', async (_what, sql) => {
+    const differences = await afterChange(sql);
+
+    expect(differences).toHaveLength(1);
+    expect(differences[0]).toContain(' on content.articles is CREATE ');
+    expect(differences[0]).toContain('and the snapshot says an');
+  });
+
+  test.each([STATUS_ASC, STATUS_DESC, CREATED, 'col_7d5ycgx6_updated_at_idx'])(
+    'the index %s dropped',
+    async (name) => {
+      const differences = await afterChange('drop index content.' + name);
+
+      expect(differences).toHaveLength(1);
+      expect(differences[0]).toContain('the index ' + name + ' on content.articles is missing');
+    },
+  );
+
+  test('an index dropped in published is found there', async () => {
+    expect(await afterChange('drop index published.col_7d5ycgx6_published_at_idx')).toEqual([
+      'the index col_7d5ycgx6_published_at_idx on published.articles is missing (an index on (_published_at, id))',
+    ]);
+  });
+
+  test('one index more is a difference', async () => {
+    const differences = await afterChange('create index mine on content.articles (_version)');
+
+    expect(differences).toHaveLength(1);
+    expect(differences[0]).toContain('the index mine');
+  });
+
+  test('a column that lost its collation: the column is named, and so is every index on it', async () => {
+    const differences = await afterChange(
+      'alter table content.articles alter status type text collate "default"',
+    );
+
+    expect(differences[0]).toBe(
+      'the column content.articles.status has the collation of the database, and the snapshot says C',
+    );
+  });
+
+  test('a column given another collation', async () => {
+    const differences = await afterChange(
+      'alter table content.articles__locales alter title type text collate "en-x-icu"',
+    );
+
+    expect(differences).toEqual([
+      'the column content.articles__locales.title has the collation en-x-icu, and the snapshot says that of the database',
+    ]);
+  });
+
+  test('a collation of the same name in another schema is another collation', async () => {
+    const differences = await rolledBack(async () => {
+      await create(ARTICLES_MODEL);
+      await deploy.query('create collation content."C" (provider = icu, locale = \'en\')');
+      await deploy.query('alter table content.articles alter status type text collate content."C"');
+      return compareCatalog(ARTICLES_MODEL, await readCatalog(deploy, roles));
+    });
+
+    expect(differences[0]).toBe(
+      'the column content.articles.status has the collation content.C, and the snapshot says C',
+    );
   });
 });
 

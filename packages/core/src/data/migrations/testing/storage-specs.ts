@@ -15,6 +15,8 @@ export interface FieldSpec {
   readonly isLocalized: boolean;
   readonly isPrivate: boolean;
   readonly unique: 'no' | 'yes' | 'locale';
+  /** `index: true`, where the migration engine builds one: not on a localized field and not on text (ADR 0100). */
+  readonly isIndexed: boolean;
   readonly maxLength: number | null;
   readonly options: readonly string[];
 }
@@ -65,6 +67,7 @@ function definitionOf(spec: CollectionSpec, noise: Noise): CollectionDefinition 
       required: noise.required,
       ...(field.isLocalized ? { localized: true } : {}),
       ...(field.isPrivate ? { private: true } : {}),
+      ...(field.isIndexed && !field.isLocalized && field.type !== 'text' ? { index: true } : {}),
       ...(field.unique === 'no'
         ? {}
         : {

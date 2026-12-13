@@ -24,6 +24,12 @@ export interface CatalogColumn {
   readonly default: string | null;
   /** An identity or a generated column, neither of which a storage model has. */
   readonly isComputed: boolean;
+  /**
+   * The collation the column is declared with, or null for that of the
+   * database and for a type that has none. A collation of `pg_catalog` by
+   * its name (`C`), any other with its schema (`public.mine`).
+   */
+  readonly collation: string | null;
 }
 
 export interface CatalogConstraint {
@@ -53,12 +59,18 @@ export interface CatalogIndex {
   readonly name: string;
   readonly isUnique: boolean;
   /**
-   * A B-tree over plain columns in the default order, with the default
-   * operator classes and collation, valid, without a predicate, an
-   * expression or included columns, and with NULLs distinct: what
-   * `CREATE INDEX name ON table (columns)` gives.
+   * A B-tree over plain columns, with the default operator classes and the
+   * collation of each column, valid, without a predicate, an expression or
+   * included columns, and with NULLs distinct: what `CREATE INDEX name ON
+   * table (columns)` gives, in whatever order.
    */
   readonly isPlain: boolean;
+  /**
+   * `ascending`: every column as PostgreSQL orders it when nothing is said.
+   * `descendingNullsLast`: every column `DESC NULLS LAST`. `other`: anything
+   * else, which no storage model has.
+   */
+  readonly order: 'ascending' | 'descendingNullsLast' | 'other';
   readonly columns: readonly string[];
   /** As `pg_get_indexdef` writes it. */
   readonly definition: string;
@@ -119,7 +131,7 @@ interface Owned {
  * transaction it is given, so the runner sees what its own migration did
  * before that is committed.
  *
- * Not read: functions, types, comments, and the collation of a column.
+ * Not read: functions, types and comments.
  *
  * @param roles the role names of the installation, from `cms.installation`.
  *   They are passed as values, never put into SQL.
@@ -157,11 +169,16 @@ export async function readCatalog(
     `select n.nspname::text as schema, c.relname::text as "table", a.attname::text as name,
             format_type(a.atttypid, a.atttypmod) as type, not a.attnotnull as "isNullable",
             pg_get_expr(d.adbin, d.adrelid) as "default",
-            (a.attidentity <> '' or a.attgenerated <> '') as "isComputed"
+            (a.attidentity <> '' or a.attgenerated <> '') as "isComputed",
+            case when co.oid is null or co.collname = 'default' then null
+                 when cn.nspname = 'pg_catalog' then co.collname::text
+                 else cn.nspname::text || '.' || co.collname::text end as "collation"
      from pg_attribute a
        join pg_class c on c.oid = a.attrelid
        join pg_namespace n on n.oid = c.relnamespace
        left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+       left join pg_collation co on co.oid = a.attcollation
+       left join pg_namespace cn on cn.oid = co.collnamespace
      where n.nspname = any($1) and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
      order by 1, 2, a.attnum`,
     [schemas],
@@ -209,12 +226,21 @@ export async function readCatalog(
             (i.indisvalid and i.indisready and i.indislive
              and i.indpred is null and i.indexprs is null
              and am.amname = 'btree' and not i.indnullsnotdistinct and i.indnkeyatts = i.indnatts
-             and not exists (select 1 from unnest(i.indoption::int2[]) as o(flags) where o.flags <> 0)
              and not exists (select 1 from unnest(i.indclass::oid[]) as o(id)
                                join pg_opclass op on op.oid = o.id where not op.opcdefault)
-             and not exists (select 1 from unnest(i.indcollation::oid[]) as o(id)
-                               join pg_collation co on co.oid = o.id
-                             where co.collname <> 'default')) as "isPlain",
+             -- The collation of each key is that of its column: an index
+             -- that names another one compares in another way.
+             and not exists (select 1
+                             from unnest(i.indkey::int2[], i.indcollation::oid[]) as u(attnum, key_collation)
+                               join pg_attribute a on a.attrelid = i.indrelid and a.attnum = u.attnum
+                             where u.key_collation <> a.attcollation)) as "isPlain",
+            -- Per key: 1 is DESC, 2 is NULLS FIRST. 0 is ascending with empty
+            -- values last, 1 is descending with empty values last.
+            case when not exists (select 1 from unnest(i.indoption::int2[]) as o(flags) where o.flags <> 0)
+                   then 'ascending'
+                 when not exists (select 1 from unnest(i.indoption::int2[]) as o(flags) where o.flags <> 1)
+                   then 'descendingNullsLast'
+                 else 'other' end as "order",
             array(select a.attname::text
                   from unnest(i.indkey::int2[]) with ordinality as u(attnum, position)
                     join pg_attribute a on a.attrelid = i.indrelid and a.attnum = u.attnum
@@ -287,6 +313,7 @@ export async function readCatalog(
       isNullable: column.isNullable,
       default: column.default,
       isComputed: column.isComputed,
+      collation: column.collation,
     })),
     constraints: of(constraints.rows, relation.schema, relation.name).map((constraint) => ({
       name: constraint.name,
@@ -310,6 +337,7 @@ export async function readCatalog(
       name: index.name,
       isUnique: index.isUnique,
       isPlain: index.isPlain,
+      order: index.order,
       columns: index.columns,
       definition: index.definition,
     })),

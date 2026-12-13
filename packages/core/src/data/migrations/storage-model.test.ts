@@ -91,6 +91,7 @@ describe('the storage model of articles', () => {
         type: 'uuid',
         isNullable: false,
         default: 'uuidv7',
+        collation: null,
       });
     }
   });
@@ -121,7 +122,12 @@ describe('the storage model of articles', () => {
       check: { rule: 'slugFormat', column: 'slug' },
     });
     expect(locales.indexes).toEqual([
-      { name: 'col_7d5ycgx6_fld_tifuuzpi_key', isUnique: true, columns: ['_locale', 'slug'] },
+      {
+        name: 'col_7d5ycgx6_fld_tifuuzpi_key',
+        isUnique: true,
+        columns: ['_locale', 'slug'],
+        order: 'ascending',
+      },
     ]);
   });
 
@@ -217,7 +223,10 @@ describe('the twins differ in exactly the columns ADR 0053 names', () => {
       expect(published.constraints).toEqual(
         working.constraints.filter((constraint) => !isPrivate(constraint.name)),
       );
-      expect(published.indexes).toEqual(working.indexes.filter((index) => !isPrivate(index.name)));
+      // "published" has one index more: the time of publishing (ADR 0100).
+      expect(published.indexes.filter((index) => !index.name.includes('_published_at_'))).toEqual(
+        working.indexes.filter((index) => !isPrivate(index.name)),
+      );
     }
   });
 });
@@ -254,8 +263,13 @@ describe('what a field means for storage', () => {
     const model = modelOf(
       articlesWith({ code: { id: 'fld_aaaaaaaa', type: 'text', unique: true } }),
     );
-    expect(tableOf(model, 'content', 'articles').indexes).toEqual([
-      { name: 'col_7d5ycgx6_fld_aaaaaaaa_key', isUnique: true, columns: ['code'] },
+    expect(tableOf(model, 'content', 'articles').indexes.filter((index) => index.isUnique)).toEqual([
+      {
+        name: 'col_7d5ycgx6_fld_aaaaaaaa_key',
+        isUnique: true,
+        columns: ['code'],
+        order: 'ascending',
+      },
     ]);
   });
 
@@ -268,9 +282,15 @@ describe('what a field means for storage', () => {
         status: {
           id: ARTICLE_FIELDS.status.id,
           type: 'enum',
+          index: true,
           options: [{ value: 'idea' }, { value: 'writing' }, { value: 'ready' }],
         },
-        publishedOn: { id: ARTICLE_FIELDS.publishedOn.id, type: 'date', min: '2020-01-01' },
+        publishedOn: {
+          id: ARTICLE_FIELDS.publishedOn.id,
+          type: 'date',
+          index: true,
+          min: '2020-01-01',
+        },
       }),
     );
     expect(plain).toEqual(modelOf(ARTICLES));
@@ -290,14 +310,37 @@ describe('what the migration engine cannot express yet is refused by name', () =
     ]);
   });
 
-  test('an index on a field', () => {
-    const { model, issues } = buildStorageModel([
-      articlesWith({ code: { id: 'fld_aaaaaaaa', type: 'text', index: true } }),
-    ]);
+  test.each([
+    ['text', { code: { id: 'fld_aaaaaaaa', type: 'text', index: true } }, 'type "text"'],
+    [
+      'a localized enum',
+      {
+        mood: {
+          id: 'fld_aaaaaaaa',
+          type: 'enum',
+          localized: true,
+          index: true,
+          options: [{ value: 'a' }],
+        },
+      },
+      'localized',
+    ],
+    [
+      'a localized slug',
+      { path: { id: 'fld_aaaaaaaa', type: 'slug', from: 'path', localized: true, index: true } },
+      'localized',
+    ],
+    ['a localized date', { day: { id: 'fld_aaaaaaaa', type: 'date', localized: true, index: true } }, 'localized'],
+    ['localized text', { code: { id: 'fld_aaaaaaaa', type: 'text', localized: true, index: true } }, 'localized'],
+  ] as const)('an index on %s (ADR 0100)', (_what, fields, reason) => {
+    const { model, issues } = buildStorageModel([articlesWith(fields)]);
+    const [name] = Object.keys(fields);
+
     expect(model).toBeUndefined();
     expect(issues.map((issue) => [issue.path, issue.code])).toEqual([
-      ['fields.code.index', ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED],
+      [`fields.${name ?? ''}.index`, ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED],
     ]);
+    expect(issues[0]?.message).toContain(reason);
   });
 
   test.each([
@@ -367,5 +410,129 @@ describe('a name longer than 63 bytes is refused, never cut', () => {
       articlesWith({ [name]: { id: 'fld_aaaaaaaa', type: 'text' } }),
     ]);
     expect(issues.map((issue) => issue.code)).toEqual([ERROR_CODES.DB_MIGRATION_NAME_TOO_LONG]);
+  });
+});
+
+describe('indexes (ADR 0100)', () => {
+  const model = modelOf(ARTICLES);
+  const indexesOf = (from: typeof model, schema: string, name = 'articles') =>
+    tableOf(from, schema, name).indexes.filter((index) => !index.isUnique);
+
+  test('every collection has an index on each system time with the id, in both schemas', () => {
+    const bare = modelOf(articlesWith({ note: { id: 'fld_aaaaaaaa', type: 'text' } }));
+
+    expect(indexesOf(bare, 'content')).toEqual([
+      {
+        name: 'col_7d5ycgx6_created_at_idx',
+        isUnique: false,
+        columns: ['_created_at', 'id'],
+        order: 'ascending',
+      },
+      {
+        name: 'col_7d5ycgx6_updated_at_idx',
+        isUnique: false,
+        columns: ['_updated_at', 'id'],
+        order: 'ascending',
+      },
+    ]);
+    expect(indexesOf(bare, 'published').map((index) => [index.name, index.columns])).toEqual([
+      ['col_7d5ycgx6_created_at_idx', ['_created_at', 'id']],
+      // Only where the column always holds a value.
+      ['col_7d5ycgx6_published_at_idx', ['_published_at', 'id']],
+      ['col_7d5ycgx6_updated_at_idx', ['_updated_at', 'id']],
+    ]);
+  });
+
+  test('a locale table has none of them', () => {
+    expect(indexesOf(model, 'content', 'articles__locales')).toEqual([]);
+    expect(indexesOf(model, 'published', 'articles__locales')).toEqual([]);
+  });
+
+  test('"index: true" is two indexes, one per direction, each ending with the id', () => {
+    for (const schema of ['content', 'published']) {
+      expect(
+        indexesOf(model, schema).filter((index) => index.name.includes('fld_5jgkfims')),
+      ).toEqual([
+        {
+          name: 'col_7d5ycgx6_fld_5jgkfims_asc_idx',
+          isUnique: false,
+          columns: ['status', 'id'],
+          order: 'ascending',
+        },
+        {
+          name: 'col_7d5ycgx6_fld_5jgkfims_desc_idx',
+          isUnique: false,
+          columns: ['status', 'id'],
+          order: 'descendingNullsLast',
+        },
+      ]);
+    }
+  });
+
+  test.each([
+    ['an enum', { mood: { id: 'fld_aaaaaaaa', type: 'enum', index: true, options: [{ value: 'a' }] } }, 'mood'],
+    ['a date', { day: { id: 'fld_aaaaaaaa', type: 'date', index: true } }, 'day'],
+    ['a slug', { path: { id: 'fld_aaaaaaaa', type: 'slug', from: 'path', index: true } }, 'path'],
+  ] as const)('is built for %s that is not localized', (_what, fields, column) => {
+    const built = modelOf(articlesWith(fields));
+
+    expect(
+      indexesOf(built, 'content')
+        .filter((index) => index.name.includes('fld_aaaaaaaa'))
+        .map((index) => [index.columns, index.order]),
+    ).toEqual([
+      [[column, 'id'], 'ascending'],
+      [[column, 'id'], 'descendingNullsLast'],
+    ]);
+  });
+
+  test('without "index" a field has no index, and "index: false" is the same', () => {
+    const without = modelOf(articlesWith({ day: { id: 'fld_aaaaaaaa', type: 'date' } }));
+    const off = modelOf(articlesWith({ day: { id: 'fld_aaaaaaaa', type: 'date', index: false } }));
+
+    expect(JSON.stringify(without)).not.toContain('fld_aaaaaaaa_asc_idx');
+    expect(off).toEqual(without);
+  });
+
+  test('an indexed private field has its indexes in "content" only', () => {
+    const built = modelOf(
+      articlesWith({ day: { id: 'fld_aaaaaaaa', type: 'date', index: true, private: true } }),
+    );
+
+    expect(indexesOf(built, 'content').filter((index) => index.name.includes('fld_aaaaaaaa'))).toHaveLength(2);
+    expect(JSON.stringify(tableOf(built, 'published', 'articles'))).not.toContain('fld_aaaaaaaa');
+  });
+
+  test('a unique field that is indexed has its unique index and the two others', () => {
+    const built = modelOf(
+      articlesWith({ day: { id: 'fld_aaaaaaaa', type: 'date', index: true, unique: true } }),
+    );
+
+    expect(
+      tableOf(built, 'content', 'articles')
+        .indexes.filter((index) => index.name.includes('fld_aaaaaaaa'))
+        .map((index) => [index.name, index.isUnique]),
+    ).toEqual([
+      ['col_7d5ycgx6_fld_aaaaaaaa_asc_idx', false],
+      ['col_7d5ycgx6_fld_aaaaaaaa_desc_idx', false],
+      ['col_7d5ycgx6_fld_aaaaaaaa_key', true],
+    ]);
+  });
+});
+
+describe('collations (ADR 0100)', () => {
+  const model = modelOf(ARTICLES);
+  const collations = (schema: string, name: string): [string, string | null][] =>
+    tableOf(model, schema, name).columns.map((column) => [column.name, column.collation]);
+
+  test('the column of an enum and of a slug is declared "C", in both schemas; no other column names one', () => {
+    for (const schema of ['content', 'published']) {
+      expect(collations(schema, 'articles').filter(([, collation]) => collation !== null)).toEqual([
+        ['status', 'C'],
+      ]);
+      expect(
+        collations(schema, 'articles__locales').filter(([, collation]) => collation !== null),
+      ).toEqual([['slug', 'C']]);
+    }
   });
 });

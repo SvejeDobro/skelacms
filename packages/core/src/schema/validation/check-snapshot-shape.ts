@@ -26,6 +26,7 @@ const Column = Type.Object(
     ]),
     isNullable: Type.Boolean(),
     default: Type.Union([Type.Literal('uuidv7'), Type.Null()]),
+    collation: Type.Union([Type.Literal('C'), Type.Null()]),
   },
   strict,
 );
@@ -69,7 +70,15 @@ const Table = Type.Object(
     columns: Type.Array(Column),
     constraints: Type.Array(Constraint),
     indexes: Type.Array(
-      Type.Object({ name: Type.String(), isUnique: Type.Boolean(), columns: names }, strict),
+      Type.Object(
+        {
+          name: Type.String(),
+          isUnique: Type.Boolean(),
+          columns: names,
+          order: Type.Union([Type.Literal('ascending'), Type.Literal('descendingNullsLast')]),
+        },
+        strict,
+      ),
     ),
     grants: Type.Array(
       Type.Object(

@@ -19,8 +19,8 @@ import {
 // DIFFERENCE. A CHECK whose definition is not exactly one of the three forms
 // we generate is reported, never taken for the same.
 //
-// Compared: tables, columns, types, nullability, defaults, constraints,
-// indexes, and the grants to the admin role, the delivery role and PUBLIC.
+// Compared: tables, columns, types, collations, nullability, defaults,
+// constraints, indexes with their order, and the grants to the admin role, the delivery role and PUBLIC.
 //
 // Of three things a model has none, so there must be none: a table that
 // belongs to another role than the owner role, a trigger, and row security
@@ -28,8 +28,7 @@ import {
 // "exactly these".
 //
 // Not compared: grants to other roles, which checkServerConnections asks
-// the database about; functions and types; comments; the collation of a
-// column.
+// the database about; functions and types; comments.
 
 /** How format_type writes each type of a model. */
 const TYPES: Readonly<Record<ColumnType, string>> = {
@@ -282,6 +281,7 @@ function sameIndex(expected: StorageIndex, found: CatalogIndex): boolean {
   return (
     found.isPlain &&
     found.isUnique === expected.isUnique &&
+    found.order === expected.order &&
     sameList(found.columns, expected.columns)
   );
 }
@@ -429,6 +429,17 @@ function compareTable(table: StorageTable, relation: CatalogRelation): string[] 
         name + ' has the type ' + found.type + ', and the snapshot says ' + TYPES[expected.type],
       );
     }
+    if (found.collation !== expected.collation) {
+      differences.push(
+        name +
+          ' has ' +
+          (found.collation === null
+            ? 'the collation of the database'
+            : 'the collation ' + found.collation) +
+          ', and the snapshot says ' +
+          (expected.collation ?? 'that of the database'),
+      );
+    }
     if (found.isNullable !== expected.isNullable) {
       differences.push(
         name +
@@ -494,7 +505,11 @@ function compareTable(table: StorageTable, relation: CatalogRelation): string[] 
 
   const indexes = matchByName(table.indexes, relation.indexes);
   const describeIndex = (index: StorageIndex): string =>
-    (index.isUnique ? 'a unique index' : 'an index') + ' on (' + list(index.columns) + ')';
+    (index.isUnique ? 'a unique index' : 'an index') +
+    ' on (' +
+    list(index.columns) +
+    ')' +
+    (index.order === 'ascending' ? '' : ', each descending with empty values last');
   for (const index of indexes.missing) {
     differences.push(
       'the index ' + index.name + ' on ' + where + ' is missing (' + describeIndex(index) + ')',
