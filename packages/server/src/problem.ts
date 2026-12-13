@@ -15,7 +15,7 @@ export interface Problem {
   readonly code: string;
   /** The details of the error, which hold no values (ADR 0061, 0070). Never present for INTERNAL. */
   readonly details?: Readonly<Record<string, unknown>>;
-  /** Seconds. Every 503 has it: a client knows that sending again makes sense, and when. */
+  /** Seconds. Every 503 and every 429 has it: a client knows that sending again makes sense, and when. */
   readonly retryAfter?: number;
 }
 
@@ -54,6 +54,8 @@ const OUTCOMES: Readonly<Record<string, Outcome>> = {
     title: 'The request took too long and was stopped.',
     retryAfter: 10,
   },
+  // When to come back is in Retry-After, counted for each refusal (ADR 0102, 0114).
+  [ERROR_CODES.RATE_LIMITED]: { status: 429, title: 'Too many requests. Send it again later.' },
   [ERROR_CODES.INTERNAL]: { status: 500, title: 'Something failed on the server.' },
 };
 
@@ -127,6 +129,19 @@ class RequestRefused extends Error {
   }
 }
 
+/**
+ * The error for a request over the rate limit (ADR 0102): `429` with
+ * `RATE_LIMITED`, no details, and the seconds until the window of that
+ * client ends.
+ */
+export function rateLimited(retryAfterSeconds: number): Error {
+  return new RequestRefused({
+    status: 429,
+    code: ERROR_CODES.RATE_LIMITED,
+    retryAfter: Math.max(1, Math.ceil(retryAfterSeconds)),
+  });
+}
+
 /** The error that `problemOf` answers as a refusal of the request, with `VALIDATION_FAILED`. */
 export function refuse(...parts: Parameters<typeof refusedRequest>): Error {
   return new RequestRefused(refusedRequest(...parts));
@@ -136,7 +151,15 @@ export function problemOf(error: unknown): Problem {
   if (error instanceof RequestRefused) return error.problem;
   if (error instanceof CmsError) {
     const outcome = OUTCOMES[error.code];
-    if (outcome === undefined || error.code === ERROR_CODES.INTERNAL) return INTERNAL;
+    // RATE_LIMITED is the server's own answer, made by `rateLimited` with
+    // its Retry-After. As the code of an error from anywhere else it is no outcome.
+    if (
+      outcome === undefined ||
+      error.code === ERROR_CODES.INTERNAL ||
+      error.code === ERROR_CODES.RATE_LIMITED
+    ) {
+      return INTERNAL;
+    }
     return {
       status: outcome.status,
       code: error.code,

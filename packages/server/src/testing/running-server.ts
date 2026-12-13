@@ -55,8 +55,12 @@ async function freePort(): Promise<number> {
 
 /**
  * @param name the name of the test installation, unique among the integration test files
+ * @param variables more variables of the environment, as an operator would set them
  */
-export async function startTestServer(name: string): Promise<RunningServer> {
+export async function startTestServer(
+  name: string,
+  variables: Readonly<Record<string, string>> = {},
+): Promise<RunningServer> {
   const out = captureLog();
   const installation = await createTestInstallation(name);
   const { roles } = await bootstrapDatabase({ connectionString: installation.deployUrl });
@@ -77,6 +81,7 @@ export async function startTestServer(name: string): Promise<RunningServer> {
         DATABASE_ADMIN_URL: adminUrl,
         DATABASE_DELIVERY_URL: deliveryUrl,
         DATABASE_OWNER_URL: installation.deployUrl,
+        ...variables,
       },
       out,
       onStop: (handler) => {

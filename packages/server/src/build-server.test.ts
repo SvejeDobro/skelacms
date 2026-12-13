@@ -28,6 +28,10 @@ interface Options {
   readonly corsOrigins?: readonly string[];
   /** The hosts a development server on the network was told it answers to (ADR 0111). */
   readonly allowedHosts?: readonly string[];
+  /** Requests a minute for one client on the delivery API (ADR 0102). */
+  readonly rateLimit?: number;
+  /** The proxies whose forwarding header is read, as the environment hands them on (ADR 0113). */
+  readonly trustedProxies?: readonly string[];
 }
 
 async function server(options: Options = {}): Promise<FastifyInstance> {
@@ -37,6 +41,8 @@ async function server(options: Options = {}): Promise<FastifyInstance> {
       isDevelopment: (options.environment ?? 'production') === 'development',
       logLevel: options.level ?? 'info',
       allowedHosts: options.allowedHosts ?? [],
+      deliveryRateLimit: options.rateLimit ?? 600,
+      trustedProxies: options.trustedProxies ?? [],
     },
     out,
     ...(options.admin === undefined ? {} : { admin: options.admin }),

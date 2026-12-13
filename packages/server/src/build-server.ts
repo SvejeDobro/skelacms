@@ -7,6 +7,7 @@ import {
   type LogLevel,
   type ServerEnvironment,
 } from '@skelacms/core';
+import { fastifyRateLimit } from '@fastify/rate-limit';
 import {
   fastify,
   type FastifyInstance,
@@ -34,8 +35,10 @@ import {
   problemBody,
   problemOf,
   problemOfClientError,
+  rateLimited,
   refuse,
 } from './problem.ts';
+import { clientKeyOf, RATE_LIMIT_KEYS, RATE_LIMIT_WINDOW_MS } from './rate-limit.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -55,7 +58,10 @@ declare module 'fastify' {
 export type ApiMount = (scope: FastifyInstance) => void | Promise<void>;
 
 export interface ServerInput {
-  readonly environment: Pick<ServerEnvironment, 'isDevelopment' | 'logLevel' | 'allowedHosts'>;
+  readonly environment: Pick<
+    ServerEnvironment,
+    'isDevelopment' | 'logLevel' | 'allowedHosts' | 'deliveryRateLimit' | 'trustedProxies'
+  >;
   readonly out: LogDestination;
   /** The routes of the admin API. Mounted in development only. */
   readonly admin?: readonly ApiMount[];
@@ -126,7 +132,11 @@ function answerError(error: unknown, request: FastifyRequest, reply: FastifyRepl
  * errors and the line of a request. `runServer` uses it alone when the
  * startup is refused, to have a logger to say so with.
  */
-export function createInstance(level: LogLevel, out: LogDestination): FastifyInstance {
+export function createInstance(
+  level: LogLevel,
+  out: LogDestination,
+  trustedProxies: readonly string[] = [],
+): FastifyInstance {
   const app = fastify({
     // The largest body any route takes; the delivery API lowers it for its own.
     bodyLimit: LIMITS.adminBodyBytes,
@@ -141,8 +151,12 @@ export function createInstance(level: LogLevel, out: LogDestination): FastifyIns
     // The id of a request is the server's. A value a client sent is never used as it.
     genReqId: () => randomUUID(),
     requestIdHeader: false,
-    // No header of a request says where it came from until a proxy is named (ADR 0102).
-    trustProxy: false,
+    // No header of a request says where it came from until a proxy is named
+    // (ADR 0102). With named proxies the forwarding header is read only for
+    // a connection from one of them, from the right, up to the first
+    // address that is none. Never `true`: the list is ranges, each checked
+    // when the environment was read (ADR 0113).
+    trustProxy: trustedProxies.length === 0 ? false : [...trustedProxies],
     // Only the methods of the routes exist (ADR 0101).
     exposeHeadRoutes: false,
     // While it closes the server finishes what it has, in its own words.
@@ -239,7 +253,11 @@ export function createInstance(level: LogLevel, out: LogDestination): FastifyIns
  * path.
  */
 export async function buildServer(input: ServerInput): Promise<FastifyInstance> {
-  const app = createInstance(input.environment.logLevel, input.out);
+  const app = createInstance(
+    input.environment.logLevel,
+    input.out,
+    input.environment.trustedProxies,
+  );
 
   // Says that the process serves, and nothing else: no version, no state
   // of the database (ADR 0101).
@@ -300,6 +318,40 @@ export async function buildServer(input: ServerInput): Promise<FastifyInstance> 
       scope.addHook('onRoute', (route) => {
         route.bodyLimit = LIMITS.deliveryBodyBytes;
       });
+      // Every route of the delivery API is limited per client address, and
+      // so is every path under its prefix that is no route (ADR 0102). The
+      // limit cannot be switched off. It runs as the first thing of a
+      // request, before a query is read and before a connection of the pool
+      // is taken.
+      await scope.register(fastifyRateLimit, {
+        global: true,
+        hook: 'onRequest',
+        max: input.environment.deliveryRateLimit,
+        timeWindow: RATE_LIMIT_WINDOW_MS,
+        cache: RATE_LIMIT_KEYS,
+        keyGenerator: (request) => clientKeyOf(request.ip),
+        // A response says nothing about the limit; a refusal says only
+        // when to come back, which the problem carries (ADR 0114).
+        addHeadersOnExceeding: {
+          'x-ratelimit-limit': false,
+          'x-ratelimit-remaining': false,
+          'x-ratelimit-reset': false,
+        },
+        addHeaders: {
+          'x-ratelimit-limit': false,
+          'x-ratelimit-remaining': false,
+          'x-ratelimit-reset': false,
+          'retry-after': false,
+        },
+        // The address is logged on a refusal and on no other line (ADR 0103).
+        onExceeded: (request, key) => {
+          writeLine(request.log, 'warn', { event: 'rate-limited', address: key });
+        },
+        errorResponseBuilder: (_request, context) => rateLimited(context.ttl / 1000),
+      });
+      scope.setNotFoundHandler({ preHandler: scope.rateLimit() }, (request, reply) =>
+        sendProblem(request, reply, NOT_FOUND),
+      );
       for (const mount of input.delivery ?? []) await mount(scope);
     },
     { prefix: DELIVERY_PREFIX },

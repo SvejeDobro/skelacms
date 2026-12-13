@@ -30,6 +30,8 @@ describe('SKELACMS_ENV (ADR 0094)', () => {
       port: 3000,
       adminWithoutLoginOnNetwork: false,
       allowedHosts: [],
+      deliveryRateLimit: 600,
+      trustedProxies: [],
       logLevel: 'info',
     });
   });
@@ -341,4 +343,59 @@ describe('SKELACMS_ALLOWED_HOSTS (ADR 0111)', () => {
     expect(environment.allowedHosts).toEqual([]);
     expect(environment.adminWithoutLoginOnNetwork).toBe(false);
   });
+});
+
+describe('SKELACMS_DELIVERY_RATE_LIMIT (ADR 0102)', () => {
+  test('is a number of requests a minute, 600 without the variable', () => {
+    expect(readEnvironment({}).deliveryRateLimit).toBe(600);
+    expect(readEnvironment({ SKELACMS_DELIVERY_RATE_LIMIT: '1' }).deliveryRateLimit).toBe(1);
+    expect(readEnvironment({ SKELACMS_DELIVERY_RATE_LIMIT: '9999999' }).deliveryRateLimit).toBe(
+      9_999_999,
+    );
+  });
+
+  test.each([
+    '0',
+    '-1',
+    'off',
+    'false',
+    'none',
+    'Infinity',
+    '',
+    ' 600',
+    '600.0',
+    '6e2',
+    '0600',
+    '10000000',
+  ])('cannot be switched off or written loosely: "%s" stops the server', (value) => {
+    const error = refusal({ SKELACMS_DELIVERY_RATE_LIMIT: value });
+
+    expect(variablesOf(error)).toEqual(['SKELACMS_DELIVERY_RATE_LIMIT']);
+    expect(error.code).toBe('SERVER_INVALID_ENVIRONMENT');
+  });
+});
+
+describe('SKELACMS_TRUSTED_PROXIES (ADR 0102, 0113)', () => {
+  test('without the variable no proxy is trusted, in every environment', () => {
+    for (const name of ['development', 'test', 'production']) {
+      expect(readEnvironment({ SKELACMS_ENV: name }).trustedProxies).toEqual([]);
+    }
+  });
+
+  test('names addresses and ranges', () => {
+    expect(
+      readEnvironment({ SKELACMS_TRUSTED_PROXIES: '10.0.0.0/8, fd00::/8,2400:cb00::/32' })
+        .trustedProxies,
+    ).toEqual(['10.0.0.0/8', 'fd00::/8', '2400:cb00::/32']);
+  });
+
+  test.each(['true', '*', '0.0.0.0/0', '0.0.0.0/1,128.0.0.0/1', '2000::/8', '::/1', '', 'proxy'])(
+    '"%s" stops the server, and the message does not repeat the value',
+    (value) => {
+      const error = refusal({ SKELACMS_TRUSTED_PROXIES: `${value},203.0.113.77` });
+
+      expect(variablesOf(error)).toEqual(['SKELACMS_TRUSTED_PROXIES']);
+      expect(inspect(error, { depth: 8 })).not.toContain('203.0.113.77');
+    },
+  );
 });
