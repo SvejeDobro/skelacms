@@ -24,18 +24,27 @@ export const SHORTEST_PREFIX = {
 
 const UNIQUE_LOCAL = new BlockList();
 UNIQUE_LOCAL.addSubnet('fc00::', 7, 'ipv6');
-/** An IPv4 address written as an IPv6 one, `::ffff:a.b.c.d`. */
-const MAPPED = new BlockList();
-MAPPED.addSubnet('::ffff:0:0', 96, 'ipv6');
-const MAPPED_BITS = 96;
-const MAPPED_START = '::ffff:0.0.0.0';
+/**
+ * The IPv6 ranges whose last 32 bits are an IPv4 address (ADR 0113): the
+ * mapped addresses a socket of both families reports an IPv4 client by,
+ * the old IPv4-compatible form, and the well-known prefix of NAT64. An
+ * IPv6 range that lies in one of them, or holds one, is a range of IPv4
+ * addresses and is judged as one: `::/64` holds every IPv4 address there is.
+ */
+const IPV4_IN_IPV6: readonly string[] = ['::ffff:0.0.0.0', '::', '64:ff9b::'];
+const EMBEDDED_BITS = 96;
+const EMBEDDED = IPV4_IN_IPV6.map((start) => {
+  const block = new BlockList();
+  block.addSubnet(start, EMBEDDED_BITS, 'ipv6');
+  return block;
+});
 
-/** Whether an IPv6 range lies in the mapped addresses or holds them all. */
-function holdsMappedAddresses(address: string, length: number): boolean {
-  if (length >= MAPPED_BITS) return MAPPED.check(address, 'ipv6');
+/** Whether an IPv6 range lies in the IPv4 addresses written as IPv6, or holds a range of them. */
+function isRangeOfIpv4(address: string, length: number): boolean {
+  if (length >= EMBEDDED_BITS) return EMBEDDED.some((block) => block.check(address, 'ipv6'));
   const range = new BlockList();
   range.addSubnet(address, length, 'ipv6');
-  return range.check(MAPPED_START, 'ipv6');
+  return IPV4_IN_IPV6.some((start) => range.check(start, 'ipv6'));
 }
 
 const PREFIX_LENGTH = /^(?:0|[1-9]\d{0,2})$/;
@@ -58,11 +67,9 @@ function entryOf(text: string): string | undefined {
   let shortest: number;
   if (family === 4) {
     shortest = SHORTEST_PREFIX.ipv4;
-  } else if (holdsMappedAddresses(address, length)) {
-    // Judged as the IPv4 range it is. A wider IPv6 range around those
-    // addresses, such as ::/64, holds every IPv4 address there is: a
-    // socket that listens on both families reports an IPv4 client so.
-    shortest = MAPPED_BITS + SHORTEST_PREFIX.ipv4;
+  } else if (isRangeOfIpv4(address, length)) {
+    // Judged as the IPv4 range it is.
+    shortest = EMBEDDED_BITS + SHORTEST_PREFIX.ipv4;
   } else if (UNIQUE_LOCAL.check(address, 'ipv6')) {
     shortest = SHORTEST_PREFIX.ipv6UniqueLocal;
   } else {

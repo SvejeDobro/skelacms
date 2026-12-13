@@ -16,6 +16,10 @@ describe('what is accepted', () => {
     ['172.16.0.0/12, 10.1.2.3 ,fd12:3456::/48', ['172.16.0.0/12', '10.1.2.3/32', 'fd12:3456::/48']],
     ['10.0.0.1,10.0.0.1/32', ['10.0.0.1/32']],
     ['::ffff:10.0.0.0/104', ['::ffff:10.0.0.0/104']],
+    // The other two forms of an IPv4 address in IPv6, by the IPv4 rule: /8 of it is /104.
+    ['::10.0.0.0/104', ['::10.0.0.0/104']],
+    ['64:ff9b::10.0.0.0/104', ['64:ff9b::10.0.0.0/104']],
+    ['64:ff9b::c000:201', ['64:ff9b::c000:201/128']],
   ])('%s', (value, entries) => {
     expect(trustedProxiesOf(value)).toEqual(entries);
   });
@@ -47,6 +51,13 @@ describe('"trust every proxy" cannot be written', () => {
     '::/32',
     '::/80',
     '0:0:0:0:0:ffff::/95',
+    // The old IPv4-compatible form and NAT64: all of IPv4 again, and too wide a part of it.
+    '::/96',
+    '::/103',
+    '64:ff9b::/96',
+    '64:ff9b::/103',
+    '64:ff9b::/64',
+    '64::/16',
     'true',
     '*',
     'all',
