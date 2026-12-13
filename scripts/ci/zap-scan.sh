@@ -210,6 +210,15 @@ scan() {
     zap-api-scan.py -t "openapi-$api.json" -f openapi -J "report-$api.json" -r "report-$api.html" -I
 }
 
+# answers <log file>: what the server answered, by route and status. The log
+# of the server holds no query string and no body, so neither does this.
+answers() {
+  printf 'What the server answered:\n'
+  grep --only-matching --extended-regexp '"method":"[A-Z]+","route":"[^"]*","status":[0-9]+' "$1" |
+    sed -E 's/"method":"([A-Z]+)","route":"([^"]*)","status":([0-9]+)/\3 \1 \2/' |
+    sort | uniq --count | sed 's/^/  /' || true
+}
+
 # seen <log file> <route>: the server answered 200 on the route at least once
 seen() {
   # One program reads the whole log: a pipe into a grep that stops at the
@@ -238,9 +247,9 @@ if [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127
   printf 'The server in production mode answers on the admin API.\n' >&2
   exit 1
 fi
-curl --silent --fail --output /dev/null "http://127.0.0.1:$DELIVERY_PORT/api/articles"
 scan delivery
 stop_server
+answers "$DIR/server-delivery.log"
 seen "$DIR/server-delivery.log" '/api/articles'
 if [[ -n "$WITH_ZAP" ]]; then
   seen "$DIR/server-delivery.log" '/api/articles/search'
@@ -257,9 +266,9 @@ fi
 # The admin API, on the server in development: there is no login yet.
 node "$REPO_ROOT/scripts/write-openapi.ts" admin "http://127.0.0.1:$ADMIN_PORT/admin/api" "$DIR/openapi-admin.json"
 start_server development "$ADMIN_PORT" "$DIR/server-admin.log"
-curl --silent --fail --output /dev/null "$ADMIN/articles"
 scan admin
 stop_server
+answers "$DIR/server-admin.log"
 seen "$DIR/server-admin.log" '/admin/api/articles'
 
 # --- The verdict --------------------------------------------------------------

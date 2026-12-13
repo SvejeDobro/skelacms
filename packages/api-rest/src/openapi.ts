@@ -40,13 +40,32 @@ function parameter(name: ParameterName, locales: readonly string[]): Json {
   const schemas: Readonly<Record<ParameterName, Json>> = {
     locale: { type: 'string', enum: [...locales] },
     fallback: { type: 'string', enum: ['true'] },
-    filter: { type: 'string', maxLength: MAX_FILTER_LENGTH, examples: ['{}'] },
+    filter: { type: 'string', maxLength: MAX_FILTER_LENGTH },
     sort: { type: 'string', maxLength: MAX_SORT_LENGTH },
     limit: { type: 'integer', minimum: 1, maximum: 100 },
     after: { type: 'string' },
   };
-  return { name, in: 'query', required: false, schema: schemas[name] };
+  const example = EXAMPLES[name];
+  return {
+    name,
+    in: 'query',
+    required: false,
+    schema: schemas[name],
+    ...(example === undefined ? {} : { example: name === 'locale' ? locales[0] : example }),
+  };
 }
+
+// A value of each parameter that the API accepts for any collection, so
+// that a scanner starts from a request that is answered and not refused.
+// They name no field of a collection: a sort by a system time holds for
+// every one. A cursor has no such value; it comes from a response.
+const EXAMPLES: Readonly<Partial<Record<ParameterName, string | number>>> = {
+  locale: '',
+  fallback: 'true',
+  filter: '{}',
+  sort: '-_updatedAt',
+  limit: 10,
+};
 
 const ID: Json = {
   name: 'id',
@@ -62,14 +81,24 @@ const IF_MATCH: Json = {
   schema: { type: 'string', examples: ['"1"'] },
 };
 
-const jsonBody = (schema: Json): Json => ({
+const jsonBody = (schema: Json, example?: Json): Json => ({
   required: true,
-  content: { 'application/json': { schema } },
+  content: { 'application/json': { schema, ...(example === undefined ? {} : { example }) } },
 });
 
 /** The body of a search: the parameters of a list, with the filter and the sort as values. */
 function searchBody(locales: readonly string[]): Json {
-  return jsonBody({
+  const example = {
+    locale: locales[0],
+    filter: {},
+    sort: [{ field: '_updatedAt', direction: 'desc' }],
+    limit: 10,
+  };
+  return jsonBody(searchSchema(locales), example);
+}
+
+function searchSchema(locales: readonly string[]): Json {
+  return {
     type: 'object',
     additionalProperties: false,
     properties: {
@@ -91,7 +120,7 @@ function searchBody(locales: readonly string[]): Json {
       limit: { type: 'integer', minimum: 1, maximum: 100 },
       after: { type: 'string' },
     },
-  });
+  };
 }
 
 const responses = (success: '200' | '201'): Json => ({
