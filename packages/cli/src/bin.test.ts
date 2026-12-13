@@ -28,14 +28,27 @@ function runWithClosed(stream: 'stdout' | 'stderr', args: readonly string[]): Pr
   });
 }
 
-test('when nobody reads its output any more, the tool still ends in order and prints no stack', async () => {
-  const ended = await runWithClosed('stdout', ['--help']);
+// Each test starts Node as a process of its own, which strips the types of
+// the CLI and of the core before it runs: a second or two alone, and more
+// than the default five when the whole suite runs beside it.
+const PROCESS_TIMEOUT = 30_000;
 
-  expect(ended).toEqual({ code: 0, err: '' });
-});
+test(
+  'when nobody reads its output any more, the tool still ends in order and prints no stack',
+  { timeout: PROCESS_TIMEOUT },
+  async () => {
+    const ended = await runWithClosed('stdout', ['--help']);
 
-test('the same holds for its error output, and the exit code is still the one of the command', async () => {
-  const ended = await runWithClosed('stderr', ['no', 'such', 'command']);
+    expect(ended).toEqual({ code: 0, err: '' });
+  },
+);
 
-  expect(ended.code).toBe(2);
-});
+test(
+  'the same holds for its error output, and the exit code is still the one of the command',
+  { timeout: PROCESS_TIMEOUT },
+  async () => {
+    const ended = await runWithClosed('stderr', ['no', 'such', 'command']);
+
+    expect(ended.code).toBe(2);
+  },
+);

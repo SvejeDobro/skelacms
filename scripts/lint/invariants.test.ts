@@ -18,9 +18,16 @@ const API_PACKAGE = 'packages/api-rest/src/index.ts';
 
 let eslint: ESLint;
 
-beforeAll(() => {
+// The first text ESLint lints pays for loading the configuration, the
+// plugins and the type information: seconds, and more than the five of a
+// test when the whole suite runs beside it. It is paid here, under a limit
+// of its own, so no test of a rule carries it and each keeps the default.
+const FIRST_LINT_TIMEOUT = 60_000;
+
+beforeAll(async () => {
   eslint = new ESLint();
-});
+  await eslint.lintText('export const warmUp = 1;\n', { filePath: PRODUCT });
+}, FIRST_LINT_TIMEOUT);
 
 /** The messages of the rules under test that the text gets when it stands in the given file. */
 async function problems(text: string, filePath: string): Promise<string[]> {
