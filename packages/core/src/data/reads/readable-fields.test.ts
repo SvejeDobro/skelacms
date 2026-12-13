@@ -53,12 +53,21 @@ describe('the fields a query may name', () => {
     expect(fields.has('secretCode')).toBe(false);
     expect([...fields.keys()].sort()).toEqual([
       '_createdAt',
+      // Only here: in working the column can be empty, and no query names it (ADR 0100).
+      '_publishedAt',
       '_updatedAt',
       'content',
       'id',
       'status',
       'title',
     ]);
+    expect(readableFields(notes, 'working').has('_publishedAt')).toBe(false);
+    expect(fields.get('_publishedAt')).toEqual({
+      name: '_publishedAt',
+      column: '_published_at',
+      type: 'time',
+      localized: false,
+    });
   });
 
   test('a field carries its column, its type, where it lives and the options of an enum', () => {

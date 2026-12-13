@@ -838,7 +838,65 @@ describe('the status of a document', () => {
     expect(before._publishedAt).toBe(returned._publishedAt);
   });
 
-  test.each(['_status', '_publishedAt', '_publishedVersion'])(
+  test('in working no query can filter or sort by _publishedAt, where it can be empty (ADR 0100)', async () => {
+    for (const input of [
+      { filter: { _publishedAt: { gt: '2020-01-01T00:00:00.000Z' } } },
+      { sort: [{ field: '_publishedAt', direction: 'asc' }] },
+    ]) {
+      const error = await refusal(listDocuments(working(), pages, input));
+      expect(error.code).toBe('VALIDATION_FAILED');
+      expect(JSON.stringify(error.details)).toContain('unknownField');
+    }
+  });
+
+  test('in published a list is filtered and sorted by _publishedAt, and paged by it', async () => {
+    const first = await page();
+    const second = await page();
+    const third = await page();
+    const times: string[] = [];
+    for (const draft of [first, second, third]) {
+      times.push(
+        (await publishDocument(working(), pages, { id: draft.id, version: 1 }))._publishedAt ?? '',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    const mine = { id: { in: [first.id, second.id, third.id] } };
+    const newest = { sort: [{ field: '_publishedAt', direction: 'desc' }] } as const;
+
+    const all = await listDocuments(published(), pages, { ...newest, filter: mine });
+    expect(all.documents.map((document) => document.id)).toEqual([third.id, second.id, first.id]);
+    expect(all.documents.map((document) => document._publishedAt)).toEqual([...times].reverse());
+
+    const since = await listDocuments(published(), pages, {
+      ...newest,
+      filter: { and: [mine, { _publishedAt: { gte: times[1] } }] },
+    });
+    expect(since.documents.map((document) => document.id)).toEqual([third.id, second.id]);
+
+    const pageOne = await listDocuments(published(), pages, { ...newest, filter: mine, limit: 2 });
+    const pageTwo = await listDocuments(published(), pages, {
+      ...newest,
+      filter: mine,
+      limit: 2,
+      after: pageOne.nextCursor,
+    });
+    expect(pageOne.documents.map((document) => document.id)).toEqual([third.id, second.id]);
+    expect(pageTwo.documents.map((document) => document.id)).toEqual([first.id]);
+    expect(pageTwo.nextCursor).toBeUndefined();
+
+    for (const operator of ['eq', 'ne', 'in', 'null', 'contains']) {
+      const error = await refusal(
+        listDocuments(published(), pages, { filter: { _publishedAt: { [operator]: times[0] } } }),
+      );
+      expect(error.code).toBe('VALIDATION_FAILED');
+    }
+    const notATime = await refusal(
+      listDocuments(published(), pages, { filter: { _publishedAt: { gt: "now'; --" } } }),
+    );
+    expect(notATime.code).toBe('VALIDATION_FAILED');
+  });
+
+  test.each(['_status', '_publishedVersion'])(
     'no query can filter or sort by %s, in either perspective',
     async (name) => {
       for (const context of [working(), published()]) {

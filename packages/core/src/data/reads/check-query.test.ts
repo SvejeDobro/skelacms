@@ -341,7 +341,36 @@ describe('a private field', () => {
     ]);
   });
 
-  test.each(['_status', '_publishedAt', '_publishedVersion', '_published_at', '_version'])(
+  test('_publishedAt is a field of a query in published only, with the operators of a time (ADR 0100)', () => {
+    const query = {
+      filter: { _publishedAt: { gte: '2026-01-01T00:00:00.000Z' } },
+      sort: [{ field: '_publishedAt', direction: 'desc' }],
+    };
+
+    expect(check(query, 'published').ok).toBe(true);
+    const inWorking = JSON.stringify(check(query, 'working'));
+    expect(inWorking).toContain('unknownField');
+    expect(inWorking).toBe(
+      JSON.stringify(
+        check(
+          {
+            filter: { inventedName: { gte: '2026-01-01T00:00:00.000Z' } },
+            sort: [{ field: 'inventedName', direction: 'desc' }],
+          },
+          'working',
+        ),
+      ).replaceAll('inventedName', '_publishedAt'),
+    );
+    for (const operator of ['eq', 'ne', 'in', 'null', 'contains', 'startsWith']) {
+      expect(
+        check({ filter: { _publishedAt: { [operator]: '2026-01-01T00:00:00.000Z' } } }, 'published')
+          .ok,
+      ).toBe(false);
+    }
+    expect(check({ filter: { _publishedAt: { gt: '2026-01-01' } } }, 'published').ok).toBe(false);
+  });
+
+  test.each(['_status', '_publishedVersion', '_published_at', '_version'])(
     'no query can name %s, in either perspective: the answer is that of a field that does not exist',
     (name) => {
       for (const perspective of ['published', 'working'] as const) {
