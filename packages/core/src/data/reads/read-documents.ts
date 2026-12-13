@@ -196,10 +196,15 @@ export function buildSelect(
   if (filter !== undefined) {
     built = built.where((expression) => translated(expression, filter, build));
   }
+  // Empty values last on every key or on none (ADR 0112): an index serves
+  // an order only when it is written key by key as the index is, and the
+  // planner does not use the fact that an id holds no nulls.
+  const withEmptyLast = query.sort.some((key) => canBeEmpty(key.field));
   for (const key of query.sort) {
-    built = built.orderBy(ordered(key.field, build), (order) =>
-      (key.direction === 'asc' ? order.asc() : order.desc()).nullsLast(),
-    );
+    built = built.orderBy(ordered(key.field, build), (order) => {
+      const directed = key.direction === 'asc' ? order.asc() : order.desc();
+      return withEmptyLast ? directed.nullsLast() : directed;
+    });
   }
   const { after } = query;
   if (after !== undefined) {
@@ -223,6 +228,31 @@ function beyond(
   position: readonly (string | null)[],
   build: Build,
 ): Expression<SqlBool> {
+  // When no key can be empty and all run the same way, the position is one
+  // row comparison, which an index on those keys answers by seeking to it
+  // (ADR 0100, 0112). The alternatives below say the same, and make the
+  // index read every entry before the position.
+  const [first] = sort;
+  if (
+    first !== undefined &&
+    sort.every((key) => !canBeEmpty(key.field) && key.direction === first.direction)
+  ) {
+    const values = position.map((value) => {
+      if (value === null) {
+        throw new TypeError('A key that cannot be empty has a value in every position.');
+      }
+      return value;
+    });
+    if (values.length !== sort.length) {
+      throw new TypeError('A position has a value for every key of the sort.');
+    }
+    const keys = sql.join(sort.map((key) => ordered(key.field, build)));
+    const at = sql.join(values);
+    return first.direction === 'asc'
+      ? sql<SqlBool>`(${keys}) > (${at})`
+      : sql<SqlBool>`(${keys}) < (${at})`;
+  }
+
   const alternatives: Expression<SqlBool>[] = [];
   for (const [index, key] of sort.entries()) {
     const value = position[index];
@@ -235,7 +265,6 @@ function beyond(
       key.direction === 'asc'
         ? sql<SqlBool>`${ordering} > ${value}`
         : sql<SqlBool>`${ordering} < ${value}`;
-    const canBeEmpty = key.field.type !== 'id' && key.field.type !== 'time';
     alternatives.push(
       expression.and([
         ...sort.slice(0, index).map((earlier, at) => {
@@ -244,7 +273,9 @@ function beyond(
             ? sql<SqlBool>`${columnOf(earlier.field, build)} IS NULL`
             : sql<SqlBool>`${ordered(earlier.field, build)} = ${same}`;
         }),
-        canBeEmpty ? sql<SqlBool>`(${further} OR ${columnOf(key.field, build)} IS NULL)` : further,
+        canBeEmpty(key.field)
+          ? sql<SqlBool>`(${further} OR ${columnOf(key.field, build)} IS NULL)`
+          : further,
       ]),
     );
   }
@@ -252,12 +283,13 @@ function beyond(
 }
 
 /**
- * The system columns of the published state (ADR 0088). They are selected
- * and returned, and no query can name them: they are not on the list of
- * `readableFields`, so no filter, sort or cursor reaches them.
+ * The system columns of the published state that the working perspective
+ * returns (ADR 0088): when, and of which version, for `_status`. They are
+ * selected and returned, and no query can name them there: they are not on
+ * the list of `readableFields`, so no filter, sort or cursor reaches them.
  *
- * - `published`: when the snapshot was made. No version counter.
- * - `working`: when, and of which version, for `_status`.
+ * In `published` there is no version counter, and `_publishedAt` is a
+ * field of the query like the other system times (ADR 0100).
  */
 function publishedColumns(collection: CollectionDefinition, perspective: Perspective) {
   if (!collection.drafts) return [];
@@ -266,8 +298,10 @@ function publishedColumns(collection: CollectionDefinition, perspective: Perspec
   >`pg_catalog.to_char(${sql.ref(`${MAIN}._published_at`)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`.as(
     '_published_at',
   );
+  // In `published` the time is a field of the query (ADR 0100) and is
+  // selected with the others.
   return perspective === 'published'
-    ? [at]
+    ? []
     : [at, sql.ref(`${MAIN}._published_version`).as('_published_version')];
 }
 
@@ -371,7 +405,22 @@ function textCollation(context: RequestContext, query: CheckedQuery) {
 
 type Collation = ReturnType<typeof sql.id>;
 
-/** What a sort orders by: text in the order of the locale, a slug and an option by code point. */
+/**
+ * Whether a row can be without a value of the field. An id and a system
+ * time never are: `_publishedAt` is a field of a query in `published`
+ * only, where its column is NOT NULL.
+ */
+function canBeEmpty(field: ReadableField): boolean {
+  return field.type !== 'id' && field.type !== 'time';
+}
+
+/**
+ * What a sort orders by, and what a cursor is compared with. Text in the
+ * order of the locale (ADR 0077). A slug and an option by code point, which
+ * is the collation their column is declared with: no collation is named
+ * for them, or the index of the column would not serve the order (ADR
+ * 0100, 0112).
+ */
 function ordered(field: ReadableField, build: Build) {
   const column = columnOf(field, build);
   switch (field.type) {
@@ -379,7 +428,6 @@ function ordered(field: ReadableField, build: Build) {
       return sql`${column} COLLATE ${build.collation}`;
     case 'slug':
     case 'enum':
-      return sql`${column} COLLATE "C"`;
     case 'date':
     case 'time':
     case 'id':
@@ -477,12 +525,6 @@ function documentOf(
     }
     document['_version'] = version;
     if (collection.drafts) Object.assign(document, publishedState(version, row));
-  } else if (collection.drafts) {
-    const publishedAt = row['_published_at'];
-    if (typeof publishedAt !== 'string' || !TIME.test(publishedAt)) {
-      throw new TypeError('The database returned system columns that are not what a document has.');
-    }
-    document['_publishedAt'] = publishedAt;
   }
   return document;
 }

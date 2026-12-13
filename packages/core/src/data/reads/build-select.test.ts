@@ -81,14 +81,14 @@ describe('the statement of a read', () => {
       [
         'select "m"."id" as "id",',
         `pg_catalog.to_char("m"."_created_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "_created_at",`,
+        // When it was published, and no counter of versions (ADR 0088). A field of the query here (ADR 0100).
+        `pg_catalog.to_char("m"."_published_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "_published_at",`,
         `pg_catalog.to_char("m"."_updated_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "_updated_at",`,
         '"m"."content" as "content",',
         `pg_catalog.to_char("m"."published_on", 'YYYY-MM-DD') as "published_on",`,
         '"m"."status" as "status",',
         '"l"."slug" as "slug",',
-        '"l"."title" as "title",',
-        // When it was published, and no counter of versions (ADR 0088).
-        `pg_catalog.to_char("m"."_published_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "_published_at"`,
+        '"l"."title" as "title"',
         'from "published"."content" as "m"',
         'left join "published"."content__locales" as "l" on "l"."_document_id" = "m"."id" and "l"."_locale" = $1',
         'where (("l"."title" COLLATE "hr-x-icu") ILIKE $2 ESCAPE $3',
@@ -113,9 +113,8 @@ describe('the statement of a read', () => {
       `pg_catalog.to_char("m"."_published_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "_published_at"`,
     );
     expect(statement.sql).toContain('from "content"."content" as "m"');
-    expect(statement.sql).toContain(
-      'order by "m"."_created_at" desc nulls last, "m"."id" desc nulls last',
-    );
+    // No key of the default order can be empty, so none says where empty values go (ADR 0112).
+    expect(statement.sql).toMatch(/order by "m"\."_created_at" desc, "m"\."id" desc limit/);
   });
 
   test('the published perspective selects no private field and no version', () => {
@@ -133,7 +132,8 @@ describe('the statement of a read', () => {
       ],
     });
     expect(statement.sql).toContain(
-      'order by "l"."slug" COLLATE "C" desc nulls last, "m"."status" COLLATE "C" asc nulls last, "m"."published_on" desc nulls last, "m"."id" desc nulls last',
+      // No collation is named: the columns are declared "C" (ADR 0112).
+      'order by "l"."slug" desc nulls last, "m"."status" asc nulls last, "m"."published_on" desc nulls last, "m"."id" desc nulls last',
     );
   });
 
@@ -346,6 +346,101 @@ describe('the rows after a cursor', () => {
     );
     expect(tail(after('published', [null, null]).sql)).toBe(
       '("l"."title" IS NULL and "m"."published_on" IS NULL and "m"."id" < $2)',
+    );
+  });
+
+  describe('when no key of the order can be empty (ADR 0112)', () => {
+    function afterTimes(perspective: Perspective, sorted: object[], values: string[]) {
+      const first = checkQuery({
+        collection: content,
+        perspective,
+        locale: 'hr',
+        locales: ['hr', 'en'],
+        defaultLocale: 'hr',
+        input: { sort: sorted },
+      });
+      if (!first.ok) throw new Error(JSON.stringify(first.problems));
+      const cursor = writeCursor({ values, id: AN_ID }, first.query.fingerprint, first.query.sort);
+      return compiled(perspective, { sort: sorted, after: cursor });
+    }
+    const A_TIME = '2026-03-01T10:00:00.000Z';
+
+    test('the position is one row comparison and the order says nothing of empty values', () => {
+      const newest = afterTimes(
+        'published',
+        [{ field: '_publishedAt', direction: 'desc' }],
+        [A_TIME],
+      );
+      expect(tail(newest.sql)).toBe('("m"."_published_at", "m"."id") < ($2, $3)');
+      expect(newest.sql).toContain('order by "m"."_published_at" desc, "m"."id" desc limit');
+      expect(newest.parameters).toEqual(['hr', A_TIME, AN_ID, 26]);
+
+      const oldest = afterTimes('working', [{ field: '_createdAt', direction: 'asc' }], [A_TIME]);
+      expect(tail(oldest.sql)).toBe('("m"."_created_at", "m"."id") > ($2, $3)');
+      expect(oldest.sql).toContain('order by "m"."_created_at" asc, "m"."id" asc limit');
+    });
+
+    test('keys that run in different directions are compared key by key, still without empty values', () => {
+      const statement = afterTimes(
+        'working',
+        [
+          { field: '_createdAt', direction: 'asc' },
+          { field: '_updatedAt', direction: 'desc' },
+        ],
+        [A_TIME, A_TIME],
+      );
+      expect(tail(statement.sql)).toBe(
+        [
+          '("m"."_created_at" > $2',
+          'or ("m"."_created_at" = $3 and "m"."_updated_at" < $4)',
+          'or ("m"."_created_at" = $5 and "m"."_updated_at" = $6 and "m"."id" < $7))',
+        ].join(' '),
+      );
+      expect(statement.sql).toContain(
+        'order by "m"."_created_at" asc, "m"."_updated_at" desc, "m"."id" desc limit',
+      );
+    });
+
+    test('one key that can be empty puts empty values last on every key, the id too', () => {
+      const statement = compiled('published', {
+        sort: [
+          { field: '_publishedAt', direction: 'desc' },
+          { field: 'status', direction: 'desc' },
+        ],
+      });
+      expect(statement.sql).toContain(
+        'order by "m"."_published_at" desc nulls last, "m"."status" desc nulls last, "m"."id" desc nulls last',
+      );
+    });
+  });
+
+  test('a cursor by a slug and an option is compared without a collation, as the order is', () => {
+    const sorted = [
+      { field: 'slug', direction: 'asc' },
+      { field: 'status', direction: 'desc' },
+    ];
+    const first = checkQuery({
+      collection: content,
+      perspective: 'published',
+      locale: 'hr',
+      locales: ['hr', 'en'],
+      defaultLocale: 'hr',
+      input: { sort: sorted },
+    });
+    if (!first.ok) throw new Error('refused');
+    const cursor = writeCursor(
+      { values: ['caj', 'ready'], id: AN_ID },
+      first.query.fingerprint,
+      first.query.sort,
+    );
+    const statement = compiled('published', { sort: sorted, after: cursor });
+    expect(statement.sql).not.toContain('COLLATE');
+    expect(tail(statement.sql)).toBe(
+      [
+        '(("l"."slug" > $2 OR "l"."slug" IS NULL)',
+        'or ("l"."slug" = $3 and ("m"."status" < $4 OR "m"."status" IS NULL))',
+        'or ("l"."slug" = $5 and "m"."status" = $6 and "m"."id" < $7))',
+      ].join(' '),
     );
   });
 

@@ -34,7 +34,7 @@ export function schemaOf(perspective: Perspective): StorageSchema {
 export type ReadableType = 'text' | 'slug' | 'enum' | 'date' | 'id' | 'time';
 
 export interface ReadableField {
-  /** The name a query uses: of the field, or `id`, `_createdAt`, `_updatedAt`. */
+  /** The name a query uses: of the field, or `id`, `_createdAt`, `_updatedAt`, and in `published` `_publishedAt`. */
   readonly name: string;
   /** The column, from the storage model. */
   readonly column: string;
@@ -48,10 +48,20 @@ export interface ReadableField {
 }
 
 /** System columns a query may name, by the name the API gives them (ADR 0062). */
-const SYSTEM_FIELDS: readonly { name: string; column: string; type: ReadableType }[] = [
+const SYSTEM_FIELDS: readonly {
+  name: string;
+  column: string;
+  type: ReadableType;
+  /** Set for a column a query may name in one perspective only. */
+  only?: Perspective;
+}[] = [
   { name: 'id', column: 'id', type: 'id' },
   { name: '_createdAt', column: '_created_at', type: 'time' },
   { name: '_updatedAt', column: '_updated_at', type: 'time' },
+  // In `published` the column always holds a value and has an index. In
+  // `working` it can be empty: there it is returned, and no query names
+  // it (ADR 0088, 0100).
+  { name: '_publishedAt', column: '_published_at', type: 'time', only: 'published' },
 ];
 
 const cache = new WeakMap<
@@ -108,8 +118,15 @@ export function readableFields(
               : {}),
         });
       } else if (!localized) {
-        const system = SYSTEM_FIELDS.find((candidate) => candidate.column === column.name);
-        if (system !== undefined) fields.set(system.name, { ...system, localized: false });
+        const system = SYSTEM_FIELDS.find(
+          (candidate) =>
+            candidate.column === column.name &&
+            (candidate.only === undefined || candidate.only === perspective),
+        );
+        if (system !== undefined) {
+          const { name, type } = system;
+          fields.set(name, { name, column: column.name, type, localized: false });
+        }
       }
     }
   }
