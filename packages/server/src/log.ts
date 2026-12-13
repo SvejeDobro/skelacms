@@ -14,6 +14,7 @@ export type LogEvent =
   | 'request'
   | 'aborted'
   | 'rate-limited'
+  | 'warning'
   | 'error'
   | 'startup-warning'
   | 'startup-step'

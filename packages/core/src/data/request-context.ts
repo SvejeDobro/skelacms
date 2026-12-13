@@ -7,7 +7,11 @@ import type { AdminHandle, DeliveryHandle } from './database.ts';
  * Who a piece of server code acts as (plan repository, ADR 0005): the
  * system, or a user. It is always stated, never assumed.
  */
-export type Actor = { readonly kind: 'system' } | { readonly kind: 'user'; readonly id: string };
+export type Actor =
+  | { readonly kind: 'system' }
+  | { readonly kind: 'user'; readonly id: string }
+  /** Whoever sent a request to the public delivery API: nobody in particular, and never the system. */
+  | { readonly kind: 'anonymous' };
 
 /**
  * **Temporary.** The one fixed user of the prototype, which stands for "is

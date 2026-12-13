@@ -1,6 +1,11 @@
 import { createServer } from 'node:net';
 
-import { bootstrapDatabase, type StartedServer } from '@skelacms/core';
+import {
+  bootstrapDatabase,
+  type DatabaseOptions,
+  type StartedServer,
+  startUp,
+} from '@skelacms/core';
 import {
   createTestInstallation,
   type TestInstallation,
@@ -21,6 +26,7 @@ export interface Answer {
   readonly body: {
     data?: unknown;
     nextCursor?: string;
+    title?: string;
     code?: string;
     status?: number;
     details?: {
@@ -56,10 +62,12 @@ async function freePort(): Promise<number> {
 /**
  * @param name the name of the test installation, unique among the integration test files
  * @param variables more variables of the environment, as an operator would set them
+ * @param deliveryPool shorter limits for the delivery pool, for a test that must not wait for the real ones
  */
 export async function startTestServer(
   name: string,
   variables: Readonly<Record<string, string>> = {},
+  deliveryPool?: DatabaseOptions,
 ): Promise<RunningServer> {
   const out = captureLog();
   const installation = await createTestInstallation(name);
@@ -84,6 +92,9 @@ export async function startTestServer(
         ...variables,
       },
       out,
+      ...(deliveryPool === undefined
+        ? {}
+        : { start: (input) => startUp({ ...input, pools: { delivery: deliveryPool } }) }),
       onStop: (handler) => {
         stopServer = handler;
       },

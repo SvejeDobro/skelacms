@@ -70,6 +70,10 @@ export function problemHeadersFor(api: Api | undefined): Readonly<Record<string,
 export const PREFLIGHT_HEADERS: Readonly<Record<string, string>> = {
   'Access-Control-Allow-Methods': 'GET, POST',
   'Access-Control-Allow-Headers': 'Content-Type',
+  // Remembered for ten minutes (ADR 0115): a search is a POST with a JSON
+  // body, and without this nearly every one would cost two requests. Not
+  // longer, so that an origin taken off the list stops being allowed soon.
+  'Access-Control-Max-Age': '600',
 };
 
 /**

@@ -219,6 +219,8 @@ export const ERROR_CODES = {
   SERVER_ADMIN_WITHOUT_LOGIN_ON_NETWORK: 'SERVER_ADMIN_WITHOUT_LOGIN_ON_NETWORK',
   /** An unsafe setting is set where it changes nothing: `SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK` outside development, where there is no admin API to open. A warning at every start, so that the setting is not taken for one that is in force, or left behind. */
   SERVER_SETTING_WITHOUT_EFFECT: 'SERVER_SETTING_WITHOUT_EFFECT',
+  /** A request carried `X-Forwarded-For` on a connection that is not from a proxy named in `SKELACMS_TRUSTED_PROXIES`: a reverse proxy probably stands in front of the server and is not named, so the rate limit counts every visitor as that proxy and all of them share one limit (ADR 0102). A warning, once a process, without the value of the header. */
+  SERVER_PROXY_NOT_NAMED: 'SERVER_PROXY_NOT_NAMED',
 
   // --- Outcomes of an API call ---
   //

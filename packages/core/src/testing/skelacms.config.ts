@@ -9,4 +9,6 @@ export default defineConfig({
   locales: ['hr', 'en'],
   defaultLocale: 'hr',
   collections: [articles],
+  // One origin whose pages may read the delivery API from a browser (ADR 0101).
+  delivery: { corsOrigins: ['https://shop.example'] },
 });

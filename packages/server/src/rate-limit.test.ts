@@ -340,3 +340,48 @@ describe('the log of a refusal (ADR 0103)', () => {
     );
   });
 });
+
+describe('a proxy that is not named (ADR 0102)', () => {
+  const warnings = () => out.lines().filter((line) => line['code'] === 'SERVER_PROXY_NOT_NAMED');
+
+  test('X-Forwarded-For on a connection that is no named proxy is warned of exactly once, without its value', async () => {
+    const target = await server({ limit: 100 });
+    for (const forged of ['203.0.113.1', '203.0.113.2', 'MARKER-7f3a9c']) {
+      await status(target, { forwardedFor: forged });
+      await status(target, { forwardedFor: forged, url: '/health' });
+      await status(target, { forwardedFor: forged, address: '198.51.100.99' });
+    }
+
+    expect(warnings()).toEqual([
+      {
+        time: expect.any(String) as unknown,
+        level: 'warn',
+        event: 'warning',
+        code: 'SERVER_PROXY_NOT_NAMED',
+        message: expect.stringContaining('SKELACMS_TRUSTED_PROXIES') as unknown,
+      },
+    ]);
+    expect(out.text()).not.toContain('203.0.113.');
+    expect(out.text()).not.toContain('MARKER-7f3a9c');
+    expect(out.text()).not.toContain('198.51.100.');
+  });
+
+  test('a request without the header warns of nothing', async () => {
+    const target = await server();
+    await statuses(target, 2);
+
+    expect(warnings()).toEqual([]);
+  });
+
+  test('a named proxy that sends the header warns of nothing; another connection with it still does, once', async () => {
+    const target = await server({ limit: 100, trustedProxies: ['10.0.0.0/8', 'fd00::/8'] });
+    await status(target, { address: '10.1.2.3', forwardedFor: '203.0.113.1' });
+    await status(target, { address: '::ffff:10.1.2.3', forwardedFor: '203.0.113.1' });
+    await status(target, { address: 'fd00::7', forwardedFor: '203.0.113.1' });
+    expect(warnings()).toEqual([]);
+
+    await status(target, { address: '198.51.100.7', forwardedFor: '203.0.113.1' });
+    await status(target, { address: '198.51.100.8', forwardedFor: '203.0.113.1' });
+    expect(warnings()).toHaveLength(1);
+  });
+});
