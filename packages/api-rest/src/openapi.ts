@@ -32,11 +32,18 @@ export interface OpenApiInput {
   readonly server: string;
   readonly locales: readonly string[];
   readonly collections: readonly CollectionDefinition[];
+  /**
+   * Values that only a running server has, for a scanner to start from: the
+   * id of a document that exists, and a cursor that a list with the example
+   * values of the other parameters gave. Without them a scanner sends a
+   * word, and every such request ends at the check of its input.
+   */
+  readonly examples?: { readonly id?: string | undefined; readonly after?: string | undefined };
 }
 
 type ParameterName = (typeof LIST_PARAMETERS)[number];
 
-function parameter(name: ParameterName, locales: readonly string[]): Json {
+function parameter(name: ParameterName, locales: readonly string[], after?: string): Json {
   const schemas: Readonly<Record<ParameterName, Json>> = {
     locale: { type: 'string', enum: [...locales] },
     fallback: { type: 'string', enum: ['true'] },
@@ -45,7 +52,7 @@ function parameter(name: ParameterName, locales: readonly string[]): Json {
     limit: { type: 'integer', minimum: 1, maximum: 100 },
     after: { type: 'string' },
   };
-  const example = EXAMPLES[name];
+  const example = name === 'after' ? after : EXAMPLES[name];
   return {
     name,
     in: 'query',
@@ -58,7 +65,8 @@ function parameter(name: ParameterName, locales: readonly string[]): Json {
 // A value of each parameter that the API accepts for any collection, so
 // that a scanner starts from a request that is answered and not refused.
 // They name no field of a collection: a sort by a system time holds for
-// every one. A cursor has no such value; it comes from a response.
+// every one. A cursor has no such value: it comes from a response, so the
+// caller gives one, or none.
 const EXAMPLES: Readonly<Partial<Record<ParameterName, string | number>>> = {
   locale: '',
   fallback: 'true',
@@ -67,12 +75,13 @@ const EXAMPLES: Readonly<Partial<Record<ParameterName, string | number>>> = {
   limit: 10,
 };
 
-const ID: Json = {
+const idParameter = (example?: string): Json => ({
   name: 'id',
   in: 'path',
   required: true,
   schema: { type: 'string', format: 'uuid' },
-};
+  ...(example === undefined ? {} : { example }),
+});
 
 const IF_MATCH: Json = {
   name: 'If-Match',
@@ -87,12 +96,15 @@ const jsonBody = (schema: Json, example?: Json): Json => ({
 });
 
 /** The body of a search: the parameters of a list, with the filter and the sort as values. */
-function searchBody(locales: readonly string[]): Json {
+function searchBody(locales: readonly string[], after?: string): Json {
+  // The same read as the example values of a list, so one cursor holds for both.
   const example = {
     locale: locales[0],
+    fallback: true,
     filter: {},
     sort: [{ field: '_updatedAt', direction: 'desc' }],
     limit: 10,
+    ...(after === undefined ? {} : { after }),
   };
   return jsonBody(searchSchema(locales), example);
 }
@@ -136,8 +148,10 @@ const responses = (success: '200' | '201'): Json => ({
  */
 export function openApiDocument(input: OpenApiInput): Json {
   const { api, locales } = input;
+  const after = input.examples?.after;
+  const ID = idParameter(input.examples?.id);
   const query = (names: readonly ParameterName[]): Json[] =>
-    names.map((name) => parameter(name, locales));
+    names.map((name) => parameter(name, locales, after));
   const paths: Record<string, Json> = {};
 
   for (const collection of input.collections) {
@@ -159,7 +173,7 @@ export function openApiDocument(input: OpenApiInput): Json {
           }),
     };
     paths[`${path}/search`] = {
-      post: { requestBody: searchBody(locales), responses: responses('200') },
+      post: { requestBody: searchBody(locales, after), responses: responses('200') },
     };
     paths[`${path}/{id}`] = {
       get: { parameters: [ID, ...query(DOCUMENT_PARAMETERS)], responses: responses('200') },

@@ -219,6 +219,16 @@ answers() {
     sort | uniq --count | sed 's/^/  /' || true
 }
 
+# cursor_of <URL of the API>: a cursor of the list that the example values of
+# the OpenAPI document ask for, so that a request of the scanner with a
+# cursor is answered. Empty when the list has one page.
+cursor_of() {
+  curl --silent --fail-with-body --get "$1/articles" \
+    --data-urlencode 'locale=hr' --data-urlencode 'fallback=true' \
+    --data-urlencode 'filter={}' --data-urlencode 'sort=-_updatedAt' --data-urlencode 'limit=1' |
+    node --eval 'let text = ""; process.stdin.on("data", (part) => (text += part)).on("end", () => console.log(JSON.parse(text).nextCursor ?? ""));'
+}
+
 # seen <log file> <route>: the server answered 200 on the route at least once
 seen() {
   # One program reads the whole log: a pipe into a grep that stops at the
@@ -241,8 +251,9 @@ if [[ -n "$WITH_ZAP" ]]; then
 fi
 
 # The delivery API, on the server as it runs in production.
-node "$REPO_ROOT/scripts/write-openapi.ts" delivery "http://127.0.0.1:$DELIVERY_PORT/api" "$DIR/openapi-delivery.json"
 start_server production "$DELIVERY_PORT" "$DIR/server-delivery.log"
+readonly DELIVERY="http://127.0.0.1:$DELIVERY_PORT/api"
+node "$REPO_ROOT/scripts/write-openapi.ts" delivery "$DELIVERY" "$DIR/openapi-delivery.json" "$FIRST" "$(cursor_of "$DELIVERY")"
 if [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$DELIVERY_PORT/admin/api/articles")" != '404' ]]; then
   printf 'The server in production mode answers on the admin API.\n' >&2
   exit 1
@@ -253,6 +264,7 @@ answers "$DIR/server-delivery.log"
 seen "$DIR/server-delivery.log" '/api/articles'
 if [[ -n "$WITH_ZAP" ]]; then
   seen "$DIR/server-delivery.log" '/api/articles/search'
+  seen "$DIR/server-delivery.log" '/api/articles/:id'
   if grep --quiet --fixed-strings "$SECRET" "$DIR/report-delivery.json" "$DIR/report-delivery.html"; then
     printf 'The report of the delivery API holds the value of a private field.\n' >&2
     exit 1
@@ -264,8 +276,8 @@ if grep --quiet --fixed-strings "$SECRET" "$DIR/server-delivery.log"; then
 fi
 
 # The admin API, on the server in development: there is no login yet.
-node "$REPO_ROOT/scripts/write-openapi.ts" admin "http://127.0.0.1:$ADMIN_PORT/admin/api" "$DIR/openapi-admin.json"
 start_server development "$ADMIN_PORT" "$DIR/server-admin.log"
+node "$REPO_ROOT/scripts/write-openapi.ts" admin "$ADMIN" "$DIR/openapi-admin.json" "$FIRST" "$(cursor_of "$ADMIN")"
 scan admin
 stop_server
 answers "$DIR/server-admin.log"

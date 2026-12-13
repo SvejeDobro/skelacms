@@ -164,6 +164,44 @@ describe('what an operation takes', () => {
   });
 });
 
+describe('the values a scanner starts from', () => {
+  const withExamples = (examples?: { id?: string; after?: string }): string =>
+    JSON.stringify(
+      openApiDocument({
+        api: 'admin',
+        server: 'http://x',
+        locales,
+        collections,
+        ...(examples === undefined ? {} : { examples }),
+      }),
+    );
+
+  test('are a read that the API answers: the first locale, any document, by a system time', () => {
+    const text = withExamples();
+
+    expect(text).toContain(
+      '"name":"locale","in":"query","required":false,"schema":{"type":"string","enum":["hr","en"]},"example":"hr"',
+    );
+    expect(text).toContain('"example":"-_updatedAt"');
+    expect(text).toContain('"example":"{}"');
+    expect(text).toContain('"sort":[{"field":"_updatedAt","direction":"desc"}]');
+  });
+
+  test('have an id and a cursor only when the caller gives them', () => {
+    const id = '0198a0b6-0000-7000-8000-000000000001';
+
+    expect(withExamples()).not.toContain('"after":"');
+    expect(withExamples()).not.toMatch(/"format":"uuid"\},"example"/);
+    expect(withExamples({ id })).toContain(
+      `"schema":{"type":"string","format":"uuid"},"example":"${id}"`,
+    );
+    expect(withExamples({ after: 'CURSOR' })).toContain(
+      '"schema":{"type":"string"},"example":"CURSOR"',
+    );
+    expect(withExamples({ after: 'CURSOR' })).toContain('"limit":10,"after":"CURSOR"');
+  });
+});
+
 test('the document is OpenAPI 3.1 and names the server it was asked for', () => {
   const document = openApiDocument({
     api: 'delivery',
