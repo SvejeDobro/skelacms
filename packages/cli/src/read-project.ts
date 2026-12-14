@@ -3,17 +3,16 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import {
   CONFIG_FILE_NAME,
-  CONFIG_ISSUE_OWNER,
-  type ConfigIssue,
+  CONFIG_PROBLEM_OWNER,
+  type ConfigProblem,
   ERROR_CODES,
   LOCKFILE_NAME,
   MIGRATIONS_DIRECTORY,
   type SourcePosition,
   validateConfig,
+  UsageError,
 } from '@skelacms/core';
 import { readConfigText } from '@skelacms/schema-source';
-
-import { UsageError } from './usage-error.ts';
 
 export interface DefinitionFile {
   /** Absolute path. */
@@ -42,15 +41,15 @@ export interface ProjectLocation {
 export interface Project extends ProjectLocation {
   /**
    * What is wrong with the configuration file: its source, its imports and
-   * its values. With any issue the rest of the project is not judged.
+   * its values. With any problem the rest of the project is not judged.
    */
-  readonly issues: readonly ConfigIssue[];
+  readonly problems: readonly ConfigProblem[];
   /**
    * What the configuration holds besides its collections, as read from its
-   * text and checked. Empty when there are issues.
+   * text and checked. Empty when there are problems.
    */
   readonly settings: Readonly<Record<string, unknown>>;
-  /** The locales of the project. Empty when there are issues. */
+  /** The locales of the project. Empty when there are problems. */
   readonly locales: readonly string[];
   /** The definition files the configuration imports, in the order it lists them. */
   readonly files: readonly DefinitionFile[];
@@ -110,32 +109,32 @@ export function readProject(cwd: string, config: string | undefined): Project {
     lockfileShownAs: shown(lockfilePath),
     lockfileText: existsSync(lockfilePath) ? readFileSync(lockfilePath, 'utf8') : undefined,
   };
-  const withIssues = (issues: readonly ConfigIssue[]): Project => ({
+  const withProblems = (problems: readonly ConfigProblem[]): Project => ({
     ...location,
     ...lockfile,
-    issues,
+    problems,
     settings: {},
     locales: [],
     files: [],
   });
 
   const reading = readConfigText(readFileSync(configPath, 'utf8'), configShownAs);
-  if (reading.settings === undefined) return withIssues(reading.issues);
+  if (reading.settings === undefined) return withProblems(reading.problems);
 
-  // The value check, with each issue pointed at the place in the file.
+  // The value check, with each problem pointed at the place in the file.
   const settings = {
     ...reading.settings,
     ...(reading.collections === undefined ? {} : { collections: [] }),
   };
   // They are printed in the order of the file; one without a place comes last.
-  const place = (issue: ConfigIssue): number =>
-    issue.position === undefined
+  const place = (problem: ConfigProblem): number =>
+    problem.position === undefined
       ? Number.MAX_SAFE_INTEGER
-      : issue.position.line * 100_000 + issue.position.column;
-  const issues: ConfigIssue[] = validateConfig(settings)
-    .map((issue): ConfigIssue => {
-      const position = reading.positions.get(issue.path);
-      return position === undefined ? issue : { ...issue, position };
+      : problem.position.line * 100_000 + problem.position.column;
+  const problems: ConfigProblem[] = validateConfig(settings)
+    .map((problem): ConfigProblem => {
+      const position = reading.positions.get(problem.path);
+      return position === undefined ? problem : { ...problem, position };
     })
     .sort((a, b) => place(a) - place(b));
 
@@ -143,8 +142,8 @@ export function readProject(cwd: string, config: string | undefined): Project {
   const realRoot = realpathSync(root);
   for (const collection of reading.collections ?? []) {
     const refuse = (message: string): void => {
-      issues.push({
-        collection: CONFIG_ISSUE_OWNER,
+      problems.push({
+        collection: CONFIG_PROBLEM_OWNER,
         path: '',
         code: ERROR_CODES.CONFIG_SOURCE_IMPORT_NOT_RESOLVED,
         message,
@@ -182,11 +181,11 @@ export function readProject(cwd: string, config: string | undefined): Project {
       });
     }
   }
-  if (issues.length > 0) return withIssues(issues);
+  if (problems.length > 0) return withProblems(problems);
 
   // The value check has shown that the locales are a list of locales.
   const locales = (settings as { locales?: readonly string[] }).locales ?? [];
-  return { ...location, ...lockfile, issues: [], settings: reading.settings, locales, files };
+  return { ...location, ...lockfile, problems: [], settings: reading.settings, locales, files };
 }
 
 export interface MigrationsFolder {

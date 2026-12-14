@@ -14,7 +14,13 @@ import {
   type SystemFields,
   type WrittenDocument,
 } from '../writes/written-document.ts';
-import { type CheckedQuery, checkQuery, type Condition, queryRefused } from './check-query.ts';
+import {
+  type CheckedQuery,
+  checkQuery,
+  type Comparison,
+  type Condition,
+  queryRefused,
+} from './check-query.ts';
 import { writeCursor } from './cursor.ts';
 import { type ReadableField, schemaOf } from './readable-fields.ts';
 import type { SortKey } from './sort-key.ts';
@@ -440,6 +446,29 @@ export function escapedForLike(value: string): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
+/** One comparison of a column with a bound value. */
+function compared(
+  column: ReturnType<typeof columnOf>,
+  operator: Comparison,
+  value: string,
+): Expression<SqlBool> {
+  switch (operator) {
+    case 'eq':
+      return sql<SqlBool>`${column} = ${value}`;
+    case 'ne':
+      // Also true for a field without a value (ADR 0075).
+      return sql<SqlBool>`${column} IS DISTINCT FROM ${value}`;
+    case 'lt':
+      return sql<SqlBool>`${column} < ${value}`;
+    case 'lte':
+      return sql<SqlBool>`${column} <= ${value}`;
+    case 'gt':
+      return sql<SqlBool>`${column} > ${value}`;
+    case 'gte':
+      return sql<SqlBool>`${column} >= ${value}`;
+  }
+}
+
 function translated(
   expression: ExpressionBuilder<Tables, string>,
   condition: Condition,
@@ -454,25 +483,8 @@ function translated(
       return expression.or(condition.conditions.map((part) => translated(expression, part, build)));
     case 'not':
       return expression.not(translated(expression, condition.condition, build));
-    case 'compare': {
-      const column = columnOf(condition.field, build);
-      switch (condition.operator) {
-        case 'eq':
-          return sql<SqlBool>`${column} = ${condition.value}`;
-        case 'ne':
-          // Also true for a field without a value (ADR 0075).
-          return sql<SqlBool>`${column} IS DISTINCT FROM ${condition.value}`;
-        case 'lt':
-          return sql<SqlBool>`${column} < ${condition.value}`;
-        case 'lte':
-          return sql<SqlBool>`${column} <= ${condition.value}`;
-        case 'gt':
-          return sql<SqlBool>`${column} > ${condition.value}`;
-        case 'gte':
-          return sql<SqlBool>`${column} >= ${condition.value}`;
-      }
-    }
-    // eslint-disable-next-line no-fallthrough -- every case above returns
+    case 'compare':
+      return compared(columnOf(condition.field, build), condition.operator, condition.value);
     case 'in':
       return sql<SqlBool>`${columnOf(condition.field, build)} IN (${sql.join(condition.values)})`;
     case 'match': {

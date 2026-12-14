@@ -9,8 +9,8 @@ import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
 const { title, slug, body, status, publishedOn, internalNotes } = ARTICLE_FIELDS;
 
 function sqlBetween(before: StorageModel, after: StorageModel, ...retired: string[]): string {
-  const { issues, operations } = diffStorageModels(before, after, { retired: new Set(retired) });
-  expect(issues).toEqual([]);
+  const { problems, operations } = diffStorageModels(before, after, { retired: new Set(retired) });
+  expect(problems).toEqual([]);
   return renderMigrationSql(operations);
 }
 
@@ -497,10 +497,10 @@ describe('indexes and collations (ADR 0100)', () => {
       })),
     };
 
-    const { issues, operations } = diffStorageModels(before, after, { retired: new Set() });
+    const { problems, operations } = diffStorageModels(before, after, { retired: new Set() });
 
     expect(operations).toEqual([]);
-    expect(issues.map((issue) => issue.subject)).toEqual([
+    expect(problems.map((problem) => problem.subject)).toEqual([
       'content.articles.status',
       'published.articles.status',
     ]);

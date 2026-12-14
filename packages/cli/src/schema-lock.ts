@@ -1,7 +1,7 @@
 import { readLockedIds, updateSchemaLock } from '@skelacms/core';
 import { fillMissingIds } from '@skelacms/schema-source';
 
-import { printIssues } from './print-issues.ts';
+import { printProblems } from './print-problems.ts';
 import { readDefinitions } from './read-definitions.ts';
 import { type DefinitionFile, readProject } from './read-project.ts';
 import { writeFileAtomically } from './write-file-atomically.ts';
@@ -31,14 +31,14 @@ const ID_LIKE = /\b(?:col|fld)_[a-z0-9]{8}\b/g;
 export function schemaLock(options: SchemaLockOptions, io: CliIo): number {
   const project = readProject(io.cwd, options.config);
   const noFiles = new Map<string, string>();
-  if (project.issues.length > 0) {
-    printIssues(project.issues, io.err, noFiles, project);
+  if (project.problems.length > 0) {
+    printProblems(project.problems, io.err, noFiles, project);
     return 1;
   }
 
   const locked = readLockedIds(project.lockfileText);
-  if (locked.issues.length > 0) {
-    printIssues(locked.issues, io.err, noFiles, project);
+  if (locked.problems.length > 0) {
+    printProblems(locked.problems, io.err, noFiles, project);
     return 1;
   }
 
@@ -64,8 +64,8 @@ export function schemaLock(options: SchemaLockOptions, io: CliIo): number {
   }
 
   const read = readDefinitions(filledFiles);
-  if (read.issues.length > 0) {
-    printIssues(read.issues, io.err, read.fileOf, project);
+  if (read.problems.length > 0) {
+    printProblems(read.problems, io.err, read.fileOf, project);
     return 1;
   }
 
@@ -76,7 +76,7 @@ export function schemaLock(options: SchemaLockOptions, io: CliIo): number {
     retire: options.retire,
   });
   if (result.lockfileText === undefined) {
-    printIssues(result.issues, io.err, read.fileOf, project);
+    printProblems(result.problems, io.err, read.fileOf, project);
     return 1;
   }
 

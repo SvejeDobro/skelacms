@@ -6,7 +6,7 @@ import { findRefusedStatements, splitStatements } from './sql-statements.ts';
 const wordsOf = (sql: string): string[] =>
   splitStatements(sql).map((statement) => statement.words.join(' '));
 const refused = (sql: string): string[] =>
-  findRefusedStatements('0002_x.sql', sql).map((issue) => issue.subject);
+  findRefusedStatements('0002_x.sql', sql).map((problem) => problem.subject);
 
 describe('splitting a file into statements', () => {
   test('one statement per semicolon, with the line it starts on', () => {
@@ -113,11 +113,11 @@ describe('statements a migration may not contain', () => {
     'SET TRANSACTION ISOLATION LEVEL SERIALIZABLE',
     'SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY',
   ])('transaction control: %s', (statement) => {
-    const issues = findRefusedStatements('0002_x.sql', 'SELECT 1;\n' + statement + ';');
-    expect(issues.map((issue) => [issue.code, issue.subject])).toEqual([
+    const problems = findRefusedStatements('0002_x.sql', 'SELECT 1;\n' + statement + ';');
+    expect(problems.map((problem) => [problem.code, problem.subject])).toEqual([
       [ERROR_CODES.DB_MIGRATION_REFUSED_STATEMENT, '0002_x.sql:2'],
     ]);
-    expect(issues[0]?.message).toContain('controls the transaction');
+    expect(problems[0]?.message).toContain('controls the transaction');
   });
 
   test.each([
@@ -135,9 +135,9 @@ describe('statements a migration may not contain', () => {
     "SET session_authorization = 'other'",
     'RESET SESSION AUTHORIZATION',
   ])('the role: %s', (statement) => {
-    const issues = findRefusedStatements('0002_x.sql', statement);
-    expect(issues).toHaveLength(1);
-    expect(issues[0]?.message).toContain('changes the role');
+    const problems = findRefusedStatements('0002_x.sql', statement);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.message).toContain('changes the role');
   });
 
   test.each([
@@ -148,9 +148,9 @@ describe('statements a migration may not contain', () => {
     "SET SCHEMA 'content'",
     "SET LOCAL SCHEMA 'content'",
   ])('the search path: %s', (statement) => {
-    const issues = findRefusedStatements('0002_x.sql', statement);
-    expect(issues).toHaveLength(1);
-    expect(issues[0]?.message).toContain('search_path');
+    const problems = findRefusedStatements('0002_x.sql', statement);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.message).toContain('search_path');
   });
 
   test.each([
@@ -163,9 +163,9 @@ describe('statements a migration may not contain', () => {
     'DISCARD ALL',
     'DISCARD PLANS',
   ])('a setting that outlives the transaction: %s', (statement) => {
-    const issues = findRefusedStatements('0002_x.sql', statement);
-    expect(issues).toHaveLength(1);
-    expect(issues[0]?.message).toContain('beyond this transaction');
+    const problems = findRefusedStatements('0002_x.sql', statement);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.message).toContain('beyond this transaction');
   });
 
   test.each([
@@ -174,10 +174,10 @@ describe('statements a migration may not contain', () => {
     'set local "lock_timeout" = 0',
     'SET lock_timeout = 0',
   ])('refused, because the runner sets the lock timeout: %s', (statement) => {
-    const issues = findRefusedStatements('0002_x.sql', statement);
-    expect(issues).toHaveLength(1);
-    expect(issues[0]?.message).toContain('lock_timeout');
-    expect(issues[0]?.message).toContain('--lock-timeout');
+    const problems = findRefusedStatements('0002_x.sql', statement);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.message).toContain('lock_timeout');
+    expect(problems[0]?.message).toContain('--lock-timeout');
   });
 
   test.each([
@@ -218,9 +218,9 @@ describe('statements a migration may not contain', () => {
     "SELECT 1 WHERE 'x' = /* c */ set_config('role', 'other', false)",
     "CREATE VIEW published.v AS SELECT set_config('role', 'other', false)",
   ])('set_config, wherever it stands in a statement: %s', (statement) => {
-    const issues = findRefusedStatements('0002_x.sql', 'SELECT 1;\n' + statement + ';');
-    expect(issues.map((issue) => issue.subject)).toEqual(['0002_x.sql:2']);
-    expect(issues[0]?.message).toContain('set_config');
+    const problems = findRefusedStatements('0002_x.sql', 'SELECT 1;\n' + statement + ';');
+    expect(problems.map((problem) => problem.subject)).toEqual(['0002_x.sql:2']);
+    expect(problems[0]?.message).toContain('set_config');
   });
 
   test.each([
@@ -231,9 +231,9 @@ describe('statements a migration may not contain', () => {
     'CREATE TABLE content.x (U&"d\\0061ta" text)',
     'SELECT U&"a" UESCAPE \'!\'',
   ])('a Unicode escape, which is never decoded and so never allowed: %s', (statement) => {
-    const issues = findRefusedStatements('0002_x.sql', statement + ';');
-    expect(issues).toHaveLength(1);
-    expect(issues[0]?.message).toContain('Unicode escapes');
+    const problems = findRefusedStatements('0002_x.sql', statement + ';');
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.message).toContain('Unicode escapes');
   });
 
   test.each([

@@ -21,32 +21,34 @@ function collection(overrides: Record<string, unknown> = {}): Record<string, unk
 }
 
 function found(...collections: unknown[]): string[] {
-  return validateCollections(collections, options).map((issue) => `${issue.path}: ${issue.code}`);
+  return validateCollections(collections, options).map(
+    (problem) => `${problem.path}: ${problem.code}`,
+  );
 }
 
 describe('options of a collection', () => {
   test('a misspelled option is reported with the options that exist', () => {
-    const issues = validateCollections([collection({ titelField: 'title' })], options);
+    const problems = validateCollections([collection({ titelField: 'title' })], options);
 
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
       collection: 'notes',
       path: 'titelField',
       code: 'CONFIG_UNKNOWN_OPTION',
     });
-    expect(issues[0]?.message).toContain(
+    expect(problems[0]?.message).toContain(
       '"titelField" is not an option of a collection. Did you mean "titleField"? Options: ',
     );
-    expect(issues[0]?.message).toContain('"drafts"');
+    expect(problems[0]?.message).toContain('"drafts"');
   });
 
   test('a missing option', () => {
     const withoutDrafts = Object.fromEntries(
       Object.entries(collection()).filter(([option]) => option !== 'drafts'),
     );
-    const issues = validateCollections([withoutDrafts], options);
+    const problems = validateCollections([withoutDrafts], options);
 
-    expect(issues).toEqual([
+    expect(problems).toEqual([
       {
         collection: 'notes',
         path: 'drafts',
@@ -89,40 +91,40 @@ describe('options of a collection', () => {
   });
 
   test('a collection without a usable name is reported by its position', () => {
-    const issues = validateCollections([collection(), collection({ name: 5 })], options);
+    const problems = validateCollections([collection(), collection({ name: 5 })], options);
 
-    expect(issues.map((issue) => issue.collection)).toEqual(['(collection 2)']);
+    expect(problems.map((problem) => problem.collection)).toEqual(['(collection 2)']);
   });
 });
 
 describe('options of a field', () => {
   test('a misspelled option names the options of that field type', () => {
-    const issues = validateCollections(
+    const problems = validateCollections(
       [collection({ fields: { title: { id: 'fld_aaaaaaab', type: 'text', requried: true } } })],
       options,
     );
 
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
       path: 'fields.title.requried',
       code: 'CONFIG_UNKNOWN_OPTION',
     });
-    expect(issues[0]?.message).toContain(
+    expect(problems[0]?.message).toContain(
       '"requried" is not an option of a field of type "text". Did you mean "required"? Options: ',
     );
-    expect(issues[0]?.message).toContain('"maxLength"');
+    expect(problems[0]?.message).toContain('"maxLength"');
   });
 
   test('an unknown option that is close to nothing gets no suggestion', () => {
-    const issues = validateCollections(
+    const problems = validateCollections(
       [collection({ fields: { title: { id: 'fld_aaaaaaab', type: 'text', placeholder: 'x' } } })],
       options,
     );
 
-    expect(issues[0]?.message).toContain(
+    expect(problems[0]?.message).toContain(
       '"placeholder" is not an option of a field of type "text". Options: ',
     );
-    expect(issues[0]?.message).not.toContain('Did you mean');
+    expect(problems[0]?.message).not.toContain('Did you mean');
   });
 
   test('an option of another field type is unknown here', () => {
@@ -157,12 +159,12 @@ describe('options of a field', () => {
       'Must be an object of texts keyed by locale, for example { en: "Title" }. Got "Title".',
     ],
   ])('%j has a value of the wrong kind', (fieldOptions, path, message) => {
-    const issues = validateCollections(
+    const problems = validateCollections(
       [collection({ fields: { title: { id: 'fld_aaaaaaab', type: 'text', ...fieldOptions } } })],
       options,
     );
 
-    expect(issues).toEqual([
+    expect(problems).toEqual([
       { collection: 'notes', path, code: 'CONFIG_INVALID_OPTION_VALUE', message },
     ]);
   });
@@ -257,12 +259,12 @@ describe('anything at all can be passed in', () => {
   test.each(garbage.map((value, index) => [index, value] as const))(
     'input %i is reported, and nothing throws',
     (_index, value) => {
-      const issues = validateCollections([value], options);
+      const problems = validateCollections([value], options);
 
-      expect(issues.length).toBeGreaterThan(0);
-      for (const issue of issues) {
-        expect(issue.code).toMatch(/^CONFIG_/);
-        expect(issue.message).not.toBe('');
+      expect(problems.length).toBeGreaterThan(0);
+      for (const problem of problems) {
+        expect(problem.code).toMatch(/^CONFIG_/);
+        expect(problem.message).not.toBe('');
       }
     },
   );

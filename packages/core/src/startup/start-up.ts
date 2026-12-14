@@ -31,7 +31,7 @@ import type { CollectionDefinition } from '../schema/collection-definition.ts';
 import { checkSchemaLock } from '../schema/lockfile/check-schema-lock.ts';
 import type { ProjectConfig } from '../schema/project-config.ts';
 import { checkShape } from '../schema/validation/check-shape.ts';
-import type { ConfigIssue } from '../schema/validation/config-issue.ts';
+import type { ConfigProblem } from '../schema/validation/config-problem.ts';
 import { validateCollections } from '../schema/validation/validate-collections.ts';
 import { validateConfig } from '../schema/validation/validate-config.ts';
 import {
@@ -162,9 +162,9 @@ function refused(step: StartupStep, problems: readonly StartupProblem[]): CmsErr
   );
 }
 
-const ofIssue = (issue: ConfigIssue): StartupProblem => ({
-  code: issue.code,
-  message: `${issue.collection}${issue.path === '' ? '' : ` (${issue.path})`}: ${issue.message}`,
+const ofProblem = (problem: ConfigProblem): StartupProblem => ({
+  code: problem.code,
+  message: `${problem.collection}${problem.path === '' ? '' : ` (${problem.path})`}: ${problem.message}`,
 });
 
 /** A connection string from the environment. The value is never repeated. */
@@ -313,7 +313,7 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
     });
   }
   const settings = readDatabaseSettings(variables);
-  must('environment', validateConfig(input.config).map(ofIssue));
+  must('environment', validateConfig(input.config).map(ofProblem));
   const parts = partsOf(input.config);
 
   /**
@@ -346,7 +346,7 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
   // --- definitions ---
   must(
     'definitions',
-    validateCollections(parts.collections, { locales: parts.locales }).map(ofIssue),
+    validateCollections(parts.collections, { locales: parts.locales }).map(ofProblem),
   );
   // The value check passed, so the shape check returns every collection.
   const collections: CollectionDefinition[] = [];
@@ -355,7 +355,7 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
     if (checked !== undefined) collections.push(checked.collection);
   }
   const storage = buildStorageModel(collections);
-  if (storage.model === undefined) throw refused('definitions', storage.issues.map(ofIssue));
+  if (storage.model === undefined) throw refused('definitions', storage.problems.map(ofProblem));
   const model = storage.model;
   const storageHash = hashStorageModel(model);
 
@@ -366,16 +366,16 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
       lockfileText: input.lockfileText,
       collections: parts.collections,
       locales: parts.locales,
-    }).map(ofIssue),
+    }).map(ofProblem),
   );
 
   // --- migrate, the part without a database: never from files that are behind ---
   const migrationFiles = ownerText === undefined ? undefined : await input.readMigrationFiles();
   if (migrationFiles !== undefined) {
     const read = readMigrations(migrationFiles);
-    // A chain with issues is reported by the runner, with its own codes.
+    // A chain with problems is reported by the runner, with its own codes.
     const last = read.migrations.at(-1)?.to ?? EMPTY_STORAGE_HASH;
-    if (read.issues.length === 0 && last !== storageHash) {
+    if (read.problems.length === 0 && last !== storageHash) {
       throw refused('migrate', [
         {
           code: ERROR_CODES.DB_MIGRATION_MISSING,

@@ -1,5 +1,5 @@
 import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
-import type { ConfigIssue } from '../validation/config-issue.ts';
+import type { ConfigProblem } from '../validation/config-problem.ts';
 import {
   checkLockfileShape,
   type CollectionOnDisk,
@@ -20,7 +20,7 @@ import { LOCKFILE_VERSION } from './lockfile-version.ts';
 
 export const LOCKFILE_NAME = 'schema.lock.json';
 
-/** Issues about the lockfile itself are reported under this name, as a collection has none. */
+/** Problems about the lockfile itself are reported under this name, as a collection has none. */
 export const LOCKFILE_OWNER = `(${LOCKFILE_NAME})`;
 
 /** One collection in the lockfile. Field maps go from id to name. */
@@ -39,7 +39,7 @@ export interface SchemaLockfile {
   readonly collections: ReadonlyMap<string, LockedCollection>;
 }
 
-function issue(code: ErrorCode, message: string): ConfigIssue {
+function problem(code: ErrorCode, message: string): ConfigProblem {
   return { collection: LOCKFILE_OWNER, path: '', code, message };
 }
 
@@ -47,17 +47,17 @@ const HOW_TO_REPAIR =
   `The file is written by "skelacms schema lock" and is not edited by hand. ` +
   `After a merge conflict, take either side of the conflict and run "skelacms schema lock" again.`;
 
-function invalid(reason: string): ConfigIssue {
-  return issue(
+function invalid(reason: string): ConfigProblem {
+  return problem(
     ERROR_CODES.CONFIG_LOCKFILE_INVALID,
     `${LOCKFILE_NAME} cannot be read: ${reason}. ${HOW_TO_REPAIR}`,
   );
 }
 
 export interface ParsedLockfile {
-  /** Absent when the text could not be read; `issues` then says why. */
+  /** Absent when the text could not be read; `problems` then says why. */
   readonly lockfile: SchemaLockfile | undefined;
-  readonly issues: ConfigIssue[];
+  readonly problems: ConfigProblem[];
 }
 
 function sortedById<Value>(entries: Iterable<readonly [string, Value]>): [string, Value][] {
@@ -73,13 +73,13 @@ function sortedById<Value>(entries: Iterable<readonly [string, Value]>): [string
  *             none yet, which reads as an empty lockfile
  */
 export function parseLockfile(text: string | undefined): ParsedLockfile {
-  if (text === undefined) return { lockfile: { collections: new Map() }, issues: [] };
+  if (text === undefined) return { lockfile: { collections: new Map() }, problems: [] };
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { lockfile: undefined, issues: [invalid('it is not valid JSON')] };
+    return { lockfile: undefined, problems: [invalid('it is not valid JSON')] };
   }
 
   if (
@@ -91,8 +91,8 @@ export function parseLockfile(text: string | undefined): ParsedLockfile {
   ) {
     return {
       lockfile: undefined,
-      issues: [
-        issue(
+      problems: [
+        problem(
           ERROR_CODES.CONFIG_LOCKFILE_UNSUPPORTED_VERSION,
           `${LOCKFILE_NAME} has lockfileVersion ${parsed.lockfileVersion}. This version of skela cms understands lockfileVersion ${LOCKFILE_VERSION}. Upgrade skela cms to the version that wrote the file.`,
         ),
@@ -105,7 +105,7 @@ export function parseLockfile(text: string | undefined): ParsedLockfile {
     const where = shape.at === '' ? '' : ` at "${shape.at}"`;
     return {
       lockfile: undefined,
-      issues: [invalid(`it does not have the shape of a schema lockfile${where}`)],
+      problems: [invalid(`it does not have the shape of a schema lockfile${where}`)],
     };
   }
   const onDisk = shape.lockfile;
@@ -117,15 +117,21 @@ export function parseLockfile(text: string | undefined): ParsedLockfile {
 
   for (const [collectionId, entry] of sortedById(Object.entries(onDisk.collections))) {
     if (!isValidId(collectionId, 'col')) {
-      return { lockfile: undefined, issues: [invalid(`"${collectionId}" is not a collection id`)] };
+      return {
+        lockfile: undefined,
+        problems: [invalid(`"${collectionId}" is not a collection id`)],
+      };
     }
     const fieldIds = [...Object.keys(entry.fields), ...Object.keys(entry.retiredFields)];
     for (const fieldId of fieldIds) {
       if (!isValidId(fieldId, 'fld')) {
-        return { lockfile: undefined, issues: [invalid(`"${fieldId}" is not a field id`)] };
+        return { lockfile: undefined, problems: [invalid(`"${fieldId}" is not a field id`)] };
       }
       if (seen.has(fieldId)) {
-        return { lockfile: undefined, issues: [invalid(`the id "${fieldId}" is recorded twice`)] };
+        return {
+          lockfile: undefined,
+          problems: [invalid(`the id "${fieldId}" is recorded twice`)],
+        };
       }
       seen.add(fieldId);
     }
@@ -142,7 +148,7 @@ export function parseLockfile(text: string | undefined): ParsedLockfile {
     });
   }
 
-  return { lockfile: { collections }, issues: [] };
+  return { lockfile: { collections }, problems: [] };
 }
 
 /**
@@ -175,26 +181,26 @@ export function serializeLockfile(lockfile: SchemaLockfile): string {
 export interface LockedIds {
   /** Every id the lockfile records, retired ones included. */
   readonly ids: ReadonlySet<string>;
-  readonly issues: ConfigIssue[];
+  readonly problems: ConfigProblem[];
 }
 
 /**
  * Every id in a schema lockfile. Tooling that generates an id checks the
  * candidate against this set, so a new id can never repeat a retired one.
- * When the lockfile cannot be read, the set is empty and `issues` says why;
+ * When the lockfile cannot be read, the set is empty and `problems` says why;
  * no id should be generated then.
  *
  * @param text the content of the file, or `undefined` when there is none
  */
 export function readLockedIds(text: string | undefined): LockedIds {
-  const { lockfile, issues } = parseLockfile(text);
+  const { lockfile, problems } = parseLockfile(text);
   const ids = new Set<string>();
   for (const [collectionId, collection] of lockfile?.collections ?? []) {
     ids.add(collectionId);
     for (const fieldId of collection.fields.keys()) ids.add(fieldId);
     for (const fieldId of collection.retiredFields.keys()) ids.add(fieldId);
   }
-  return { ids, issues };
+  return { ids, problems };
 }
 
 /**

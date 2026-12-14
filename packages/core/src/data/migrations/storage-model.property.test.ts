@@ -17,7 +17,7 @@ import {
   FIELD_NAMES,
   type FieldSpec,
   identity,
-  modelOf,
+  modelOfSpecs,
   OPTION_VALUES,
   QUIET,
 } from './testing/storage-specs.ts';
@@ -114,12 +114,12 @@ describe('the storage hash, for generated definitions', () => {
   test('what does not reach the database changes neither the hash nor the SQL', () => {
     fc.assert(
       fc.property(collectionSpecs, noise, noise, (specs, first, second) => {
-        const left = modelOf(specs, first);
-        const right = modelOf(specs, second);
+        const left = modelOfSpecs(specs, first);
+        const right = modelOfSpecs(specs, second);
         expect(hashStorageModel(right)).toBe(hashStorageModel(left));
         expect(createSql(right)).toBe(createSql(left));
         expect(diffStorageModels(left, right, { retired: new Set() })).toEqual({
-          issues: [],
+          problems: [],
           operations: [],
         });
       }),
@@ -130,8 +130,8 @@ describe('the storage hash, for generated definitions', () => {
   test('two models have one hash exactly when they give the same SQL for the same fields', () => {
     fc.assert(
       fc.property(nearPair, ([specsBefore, specsAfter]) => {
-        const before = modelOf(specsBefore, QUIET);
-        const after = modelOf(specsAfter, QUIET);
+        const before = modelOfSpecs(specsBefore, QUIET);
+        const after = modelOfSpecs(specsAfter, QUIET);
         const isSameHash = hashStorageModel(before) === hashStorageModel(after);
         const isSameDatabase =
           createSql(before) === createSql(after) && identity(before) === identity(after);
@@ -144,8 +144,8 @@ describe('the storage hash, for generated definitions', () => {
   test('the same holds for two sets of definitions that have nothing to do with each other', () => {
     fc.assert(
       fc.property(collectionSpecs, collectionSpecs, (specsBefore, specsAfter) => {
-        const before = modelOf(specsBefore, QUIET);
-        const after = modelOf(specsAfter, QUIET);
+        const before = modelOfSpecs(specsBefore, QUIET);
+        const after = modelOfSpecs(specsAfter, QUIET);
         expect(hashStorageModel(before) === hashStorageModel(after)).toBe(
           createSql(before) === createSql(after) && identity(before) === identity(after),
         );
@@ -157,11 +157,11 @@ describe('the storage hash, for generated definitions', () => {
   test('a migration is written, or refused by name, exactly when the hash changes', () => {
     fc.assert(
       fc.property(nearPair, ([specsBefore, specsAfter]) => {
-        const before = modelOf(specsBefore, QUIET);
-        const after = modelOf(specsAfter, QUIET);
+        const before = modelOfSpecs(specsBefore, QUIET);
+        const after = modelOfSpecs(specsAfter, QUIET);
         // Everything is retired, so nothing is held back for that reason.
         const diff = diffStorageModels(before, after, { retired: everyId(before, after) });
-        const isChange = diff.operations.length > 0 || diff.issues.length > 0;
+        const isChange = diff.operations.length > 0 || diff.problems.length > 0;
         expect(isChange).toBe(hashStorageModel(before) !== hashStorageModel(after));
       }),
       RUNS,
@@ -172,7 +172,7 @@ describe('the storage hash, for generated definitions', () => {
     const pairs = fc.sample(nearPair, 300);
     const same = pairs.filter(
       ([first, second]) =>
-        hashStorageModel(modelOf(first, QUIET)) === hashStorageModel(modelOf(second, QUIET)),
+        hashStorageModel(modelOfSpecs(first, QUIET)) === hashStorageModel(modelOfSpecs(second, QUIET)),
     ).length;
     expect(same).toBeGreaterThan(20);
     expect(pairs.length - same).toBeGreaterThan(20);

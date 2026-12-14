@@ -33,7 +33,7 @@ const CHAIN: File[] = [
   ...migrationBetween(3, 'limit_teaser', second, third),
 ];
 
-const codes = (files: File[]): string[] => readMigrations(files).issues.map((issue) => issue.code);
+const codes = (files: File[]): string[] => readMigrations(files).problems.map((problem) => problem.code);
 /** The chain with one file changed. */
 const withFile = (name: string, change: (content: string) => string): File[] =>
   CHAIN.map((file) => (file.name === name ? { name, content: change(file.content) } : file));
@@ -80,12 +80,12 @@ describe('the files of a migration', () => {
 
 describe('reading the migrations directory', () => {
   test('an empty directory is a valid chain of none', () => {
-    expect(readMigrations([])).toEqual({ issues: [], migrations: [] });
+    expect(readMigrations([])).toEqual({ problems: [], migrations: [] });
   });
 
   test('a chain is read in order, whatever the order of the files', () => {
-    const { issues, migrations } = readMigrations([...CHAIN].reverse());
-    expect(issues).toEqual([]);
+    const { problems, migrations } = readMigrations([...CHAIN].reverse());
+    expect(problems).toEqual([]);
     expect(migrations.map((migration) => [migration.number, migration.name])).toEqual([
       [1, 'create_articles'],
       [2, 'add_teaser'],
@@ -110,9 +110,9 @@ describe('reading the migrations directory', () => {
     expect(migration?.sqlChecksum).not.toBe(migration?.snapshotChecksum);
   });
 
-  test('with an issue there are no migrations at all', () => {
-    const { issues, migrations } = readMigrations([...CHAIN, { name: 'notes.txt', content: '' }]);
-    expect(issues).toHaveLength(1);
+  test('with a problem there are no migrations at all', () => {
+    const { problems, migrations } = readMigrations([...CHAIN, { name: 'notes.txt', content: '' }]);
+    expect(problems).toHaveLength(1);
     expect(migrations).toEqual([]);
   });
 });
@@ -161,31 +161,31 @@ describe('a file that is not what the tooling writes', () => {
   });
 
   test('SQL with Windows line endings is refused, and the message says why and what to do', () => {
-    const { issues } = readMigrations(
+    const { problems } = readMigrations(
       withFile('0002_add_teaser.sql', (content) => content.replaceAll('\n', '\r\n')),
     );
-    expect(issues.map((issue) => [issue.code, issue.subject])).toEqual([
+    expect(problems.map((problem) => [problem.code, problem.subject])).toEqual([
       [ERROR_CODES.DB_MIGRATION_LINE_ENDINGS, '0002_add_teaser.sql'],
     ]);
-    expect(issues[0]?.message).toContain('Windows line endings (CRLF)');
-    expect(issues[0]?.message).toContain('core.autocrlf');
-    expect(issues[0]?.message).toContain('migrations/** text eol=lf');
+    expect(problems[0]?.message).toContain('Windows line endings (CRLF)');
+    expect(problems[0]?.message).toContain('core.autocrlf');
+    expect(problems[0]?.message).toContain('migrations/** text eol=lf');
   });
 
   test('SQL with a byte order mark is refused the same way', () => {
-    const { issues } = readMigrations(
+    const { problems } = readMigrations(
       withFile('0002_add_teaser.sql', (content) => String.fromCodePoint(0xfeff) + content),
     );
-    expect(issues.map((issue) => issue.code)).toEqual([ERROR_CODES.DB_MIGRATION_LINE_ENDINGS]);
-    expect(issues[0]?.message).toContain('byte order mark');
-    expect(issues[0]?.message).toContain('without BOM');
+    expect(problems.map((problem) => problem.code)).toEqual([ERROR_CODES.DB_MIGRATION_LINE_ENDINGS]);
+    expect(problems[0]?.message).toContain('byte order mark');
+    expect(problems[0]?.message).toContain('without BOM');
   });
 
   describe('a snapshot laid out again', () => {
     const SNAPSHOT = '0002_add_teaser.json';
     const checksumAfter = (change: (content: string) => string): string | undefined => {
-      const { issues, migrations } = readMigrations(withFile(SNAPSHOT, change));
-      expect(issues).toEqual([]);
+      const { problems, migrations } = readMigrations(withFile(SNAPSHOT, change));
+      expect(problems).toEqual([]);
       return migrations[1]?.snapshotChecksum;
     };
     const original = readMigrations(CHAIN).migrations[1]?.snapshotChecksum;
@@ -220,22 +220,22 @@ describe('a file that is not what the tooling writes', () => {
     });
 
     test('a changed value is not a layout: it fails', () => {
-      const { issues } = readMigrations(
+      const { problems } = readMigrations(
         withFile(SNAPSHOT, (content) => content.replace('"text"', '"date"')),
       );
-      expect(issues.map((issue) => issue.code)).toEqual([ERROR_CODES.DB_MIGRATION_BROKEN_CHAIN]);
+      expect(problems.map((problem) => problem.code)).toEqual([ERROR_CODES.DB_MIGRATION_BROKEN_CHAIN]);
     });
   });
 
   test('a statement that controls the transaction or the role', () => {
-    const { issues } = readMigrations(
+    const { problems } = readMigrations(
       withFile('0002_add_teaser.sql', (content) => content + '\nRESET ROLE;\nCOMMIT;\n'),
     );
-    expect(issues.map((issue) => issue.code)).toEqual([
+    expect(problems.map((problem) => problem.code)).toEqual([
       ERROR_CODES.DB_MIGRATION_REFUSED_STATEMENT,
       ERROR_CODES.DB_MIGRATION_REFUSED_STATEMENT,
     ]);
-    expect(issues[0]?.message).toContain('0002_add_teaser.sql, line');
+    expect(problems[0]?.message).toContain('0002_add_teaser.sql, line');
   });
 
   test('a placeholder that is not one of the three', () => {
@@ -250,13 +250,13 @@ describe('a file that is not what the tooling writes', () => {
   });
 
   test('a hand edit that moves data is accepted: the file is not frozen before it is applied', () => {
-    const { issues } = readMigrations(
+    const { problems } = readMigrations(
       withFile(
         '0002_add_teaser.sql',
         (content) => content + '\nUPDATE "content"."articles__locales" SET "teaser" = "title";\n',
       ),
     );
-    expect(issues).toEqual([]);
+    expect(problems).toEqual([]);
   });
 });
 
@@ -295,8 +295,8 @@ describe('a snapshot that is not a storage model', () => {
         content.replace('"modelVersion": 1,', '"modelVersion": 1, "extra": true,'),
     ],
   ])('%s', (_what, change) => {
-    const { issues, migrations } = readMigrations(withFile('0002_add_teaser.json', change));
-    expect(issues.map((issue) => [issue.code, issue.subject])).toEqual([
+    const { problems, migrations } = readMigrations(withFile('0002_add_teaser.json', change));
+    expect(problems.map((problem) => [problem.code, problem.subject])).toEqual([
       [ERROR_CODES.DB_MIGRATION_INVALID_SNAPSHOT, '0002_add_teaser.json'],
     ]);
     expect(migrations).toEqual([]);
@@ -308,16 +308,16 @@ describe('the chain', () => {
     // The runner trusts the snapshot of one migration as the state before
     // the next. Changed afterwards, it would let the comparison with the
     // database pass against a wrong model.
-    const { issues, migrations } = readMigrations(
+    const { problems, migrations } = readMigrations(
       withFile('0001_create_articles.json', (content) =>
         content.replace('"max": 200', '"max": 2000'),
       ),
     );
     expect(migrations).toEqual([]);
-    expect(issues.map((issue) => [issue.code, issue.subject])).toEqual([
+    expect(problems.map((problem) => [problem.code, problem.subject])).toEqual([
       [ERROR_CODES.DB_MIGRATION_BROKEN_CHAIN, '0001_create_articles.sql'],
     ]);
-    expect(issues[0]?.message).toContain(
+    expect(problems[0]?.message).toContain(
       '0001_create_articles.json is not the state its migration ends in',
     );
   });
@@ -327,11 +327,11 @@ describe('the chain', () => {
       ...migrationBetween(1, 'create_articles', EMPTY_STORAGE_MODEL, first),
       ...migrationBetween(2, 'limit_teaser', second, third),
     ];
-    const { issues } = readMigrations(skipped);
-    expect(issues.map((issue) => [issue.code, issue.subject])).toEqual([
+    const { problems } = readMigrations(skipped);
+    expect(problems.map((problem) => [problem.code, problem.subject])).toEqual([
       [ERROR_CODES.DB_MIGRATION_BROKEN_CHAIN, '0002_limit_teaser.sql'],
     ]);
-    expect(issues[0]?.message).toContain('does not continue the migration before it');
+    expect(problems[0]?.message).toContain('does not continue the migration before it');
   });
 
   test('the first migration must start from the empty database', () => {
@@ -342,12 +342,12 @@ describe('the chain', () => {
 
   test('a "to" changed in the header breaks the chain twice: its snapshot, and the next "from"', () => {
     const other = hashStorageModel(third);
-    const { issues } = readMigrations(
+    const { problems } = readMigrations(
       withFile('0001_create_articles.sql', (content) =>
         content.replace(/-- to: {3}\S+/, '-- to:   ' + other),
       ),
     );
-    expect(issues.map((issue) => issue.subject)).toEqual([
+    expect(problems.map((problem) => problem.subject)).toEqual([
       '0001_create_articles.sql',
       '0002_add_teaser.sql',
     ]);
@@ -355,12 +355,12 @@ describe('the chain', () => {
 
   test('a gap in the numbers', () => {
     const gap = CHAIN.filter((file) => !file.name.startsWith('0002'));
-    const { issues } = readMigrations(gap);
-    expect(issues[0]).toMatchObject({
+    const { problems } = readMigrations(gap);
+    expect(problems[0]).toMatchObject({
       code: ERROR_CODES.DB_MIGRATION_BROKEN_CHAIN,
       subject: '0003_limit_teaser.sql',
     });
-    expect(issues[0]?.message).toContain('migration 2 is expected');
+    expect(problems[0]?.message).toContain('migration 2 is expected');
   });
 
   test('two branches that each added migration 0003', () => {
@@ -370,21 +370,21 @@ describe('the chain', () => {
         teaser: { id: 'fld_aaaaaaaa', type: 'text', localized: true, unique: true },
       }),
     );
-    const { issues, migrations } = readMigrations([
+    const { problems, migrations } = readMigrations([
       ...CHAIN,
       ...migrationBetween(3, 'unique_teaser', second, other),
     ]);
     expect(migrations).toEqual([]);
-    expect(issues.map((issue) => issue.code)).toContain(ERROR_CODES.DB_MIGRATION_BROKEN_CHAIN);
-    expect(issues.map((issue) => issue.message).join(' ')).toContain(
+    expect(problems.map((problem) => problem.code)).toContain(ERROR_CODES.DB_MIGRATION_BROKEN_CHAIN);
+    expect(problems.map((problem) => problem.message).join(' ')).toContain(
       'Two migrations have the number 3',
     );
   });
 
   test('numbers do not start at 2', () => {
-    const { issues } = readMigrations(
+    const { problems } = readMigrations(
       migrationBetween(2, 'create_articles', EMPTY_STORAGE_MODEL, first),
     );
-    expect(issues[0]?.message).toContain('migration 1 is expected');
+    expect(problems[0]?.message).toContain('migration 1 is expected');
   });
 });

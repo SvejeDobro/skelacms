@@ -18,7 +18,7 @@ function lock(collections: readonly unknown[]): string {
 
 function check(collections: readonly unknown[], lockfileText: string | undefined): string[] {
   return checkSchemaLock({ lockfileText, collections, locales: LOCALES }).map(
-    (issue) => `${issue.collection} ${issue.path}: ${issue.code}`,
+    (problem) => `${problem.collection} ${problem.path}: ${problem.code}`,
   );
 }
 
@@ -30,14 +30,14 @@ describe('checkSchemaLock', () => {
   });
 
   test('a project without a lockfile is out of date, and the message says how to make one', () => {
-    const issues = checkSchemaLock({
+    const problems = checkSchemaLock({
       lockfileText: undefined,
       collections: [notes],
       locales: LOCALES,
     });
 
-    expect(issues.map((issue) => issue.code)).toEqual(['CONFIG_LOCKFILE_OUT_OF_DATE']);
-    expect(issues[0]?.message).toContain('There is no schema.lock.json');
+    expect(problems.map((problem) => problem.code)).toEqual(['CONFIG_LOCKFILE_OUT_OF_DATE']);
+    expect(problems[0]?.message).toContain('There is no schema.lock.json');
   });
 
   test.each<[string, unknown[], unknown[]]>([
@@ -59,14 +59,14 @@ describe('checkSchemaLock', () => {
   });
 
   test('a lockfile that differs only by Windows line endings says so, with the line that fixes it', () => {
-    const issues = checkSchemaLock({
+    const problems = checkSchemaLock({
       lockfileText: lock([notes]).replaceAll('\n', '\r\n'),
       collections: [notes],
       locales: LOCALES,
     });
 
-    expect(issues.map((issue) => issue.code)).toEqual(['CONFIG_LOCKFILE_LINE_ENDINGS']);
-    expect(issues[0]?.message).toContain('schema.lock.json text eol=lf');
+    expect(problems.map((problem) => problem.code)).toEqual(['CONFIG_LOCKFILE_LINE_ENDINGS']);
+    expect(problems[0]?.message).toContain('schema.lock.json text eol=lf');
   });
 
   test('Windows line endings on a lockfile that is also stale are just out of date', () => {

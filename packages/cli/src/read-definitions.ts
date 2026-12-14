@@ -1,4 +1,4 @@
-import { CONFIG_ISSUE_OWNER, type ConfigIssue, ERROR_CODES } from '@skelacms/core';
+import { CONFIG_PROBLEM_OWNER, type ConfigProblem, ERROR_CODES } from '@skelacms/core';
 import { readDefinitionText } from '@skelacms/schema-source';
 
 import type { DefinitionFile } from './read-project.ts';
@@ -6,8 +6,8 @@ import type { DefinitionFile } from './read-project.ts';
 export interface ReadDefinitions {
   /** The definitions of the files that passed the source check. Not trusted further. */
   readonly collections: unknown[];
-  /** The issues of the source check, for all files. */
-  readonly issues: ConfigIssue[];
+  /** The problems of the source check, for all files. */
+  readonly problems: ConfigProblem[];
   /** From the name of a collection to the file that defines it, for messages. */
   readonly fileOf: ReadonlyMap<string, string>;
 }
@@ -23,18 +23,18 @@ export interface ReadDefinitions {
  */
 export function readDefinitions(files: readonly DefinitionFile[]): ReadDefinitions {
   const collections: unknown[] = [];
-  const issues: ConfigIssue[] = [];
+  const problems: ConfigProblem[] = [];
   const fileOf = new Map<string, string>();
 
   for (const file of files) {
     const reading = readDefinitionText(file.text, file.shownAs);
-    if (reading.issues.length > 0) {
-      issues.push(...reading.issues);
+    if (reading.problems.length > 0) {
+      problems.push(...reading.problems);
       continue;
     }
     if (reading.exportName !== file.importedAs) {
-      issues.push({
-        collection: CONFIG_ISSUE_OWNER,
+      problems.push({
+        collection: CONFIG_PROBLEM_OWNER,
         path: '',
         code: ERROR_CODES.CONFIG_SOURCE_IMPORT_NOT_RESOLVED,
         message: `The configuration imports "${file.importedAs}" from ${file.shownAs}, and that file exports ${reading.exportName === undefined ? 'no such name' : `"${reading.exportName}"`}. Importing the configuration would fail.`,
@@ -49,5 +49,5 @@ export function readDefinitions(files: readonly DefinitionFile[]): ReadDefinitio
     }
   }
 
-  return { collections, issues, fileOf };
+  return { collections, problems, fileOf };
 }

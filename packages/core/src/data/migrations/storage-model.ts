@@ -2,7 +2,7 @@ import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { FieldDefinition } from '../../schema/field-definition.ts';
 import { slugLimit } from '../../schema/field-rules.ts';
-import type { ConfigIssue } from '../../schema/validation/config-issue.ts';
+import type { ConfigProblem } from '../../schema/validation/config-problem.ts';
 import {
   columnName,
   identifierBytes,
@@ -120,8 +120,8 @@ export interface StorageModel {
 export const EMPTY_STORAGE_MODEL: StorageModel = { modelVersion: 1, tables: [] };
 
 export interface StorageModelResult {
-  readonly issues: ConfigIssue[];
-  /** `undefined` when there are issues. */
+  readonly problems: ConfigProblem[];
+  /** `undefined` when there are problems. */
   readonly model: StorageModel | undefined;
 }
 
@@ -365,9 +365,9 @@ function table(
   };
 }
 
-function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): StorageTable[] {
+function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): StorageTable[] {
   const notSupported = (path: string, message: string): void => {
-    issues.push({
+    problems.push({
       collection: definition.name,
       path,
       code: ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED,
@@ -505,7 +505,7 @@ function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): Stor
     }
   }
   for (const name of tooLong) {
-    issues.push({
+    problems.push({
       collection: definition.name,
       path: 'name',
       code: ERROR_CODES.DB_MIGRATION_NAME_TOO_LONG,
@@ -519,7 +519,7 @@ function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): Stor
  * Builds the storage model of a set of definitions (plan repository, ADR 0052, 0053).
  *
  * The definitions must have passed the value check. What the migration
- * engine cannot express yet is reported as an issue that names it, never
+ * engine cannot express yet is reported as a problem that names it, never
  * approximated or ignored: a collection without drafts, an index on a
  * localized field or on text,
  * and the options search, versions and branchable.
@@ -529,14 +529,14 @@ function tablesOf(definition: CollectionDefinition, issues: ConfigIssue[]): Stor
 export function buildStorageModel(
   collections: readonly CollectionDefinition[],
 ): StorageModelResult {
-  const issues: ConfigIssue[] = [];
-  const tables = collections.flatMap((definition) => tablesOf(definition, issues));
-  if (issues.length > 0) return { issues, model: undefined };
+  const problems: ConfigProblem[] = [];
+  const tables = collections.flatMap((definition) => tablesOf(definition, problems));
+  if (problems.length > 0) return { problems, model: undefined };
 
   tables.sort(
     (left, right) => compareText(left.schema, right.schema) || compareText(left.name, right.name),
   );
-  return { issues, model: { modelVersion: 1, tables } };
+  return { problems, model: { modelVersion: 1, tables } };
 }
 
 function normalizeConstraint(constraint: StorageConstraint): StorageConstraint {

@@ -7,8 +7,8 @@ import { validateConfig } from './validate-config.ts';
 
 const valid = { locales: ['hr', 'en'], defaultLocale: 'hr', collections: [] };
 
-/** The issues as "path: CODE", which is what a test should match on. */
-const issues = (input: unknown): string[] =>
+/** The problems as "path: CODE", which is what a test should match on. */
+const problems = (input: unknown): string[] =>
   validateConfig(input).map(({ path, code }) => `${path}: ${code}`);
 
 describe('a valid configuration', () => {
@@ -33,7 +33,7 @@ describe('a valid configuration', () => {
     // @ts-expect-error a project has at least one locale
     defineConfig({ locales: [], defaultLocale: 'hr', collections: [] });
     // The value check says the same to a file that was not type checked.
-    expect(issues({ ...valid, defaultLocale: 'de' })).toEqual([
+    expect(problems({ ...valid, defaultLocale: 'de' })).toEqual([
       'defaultLocale: CONFIG_UNKNOWN_LOCALE',
     ]);
   });
@@ -47,11 +47,11 @@ describe('the shape', () => {
     ['undefined', undefined],
     ['an instance of a class', new Map()],
   ])('%s is not a configuration', (_name, input) => {
-    expect(issues(input)).toEqual([': CONFIG_INVALID_OPTION_VALUE']);
+    expect(problems(input)).toEqual([': CONFIG_INVALID_OPTION_VALUE']);
   });
 
   test('every option that is missing is reported, not the first', () => {
-    expect(issues({})).toEqual([
+    expect(problems({})).toEqual([
       'locales: CONFIG_MISSING_OPTION',
       'defaultLocale: CONFIG_MISSING_OPTION',
       'collections: CONFIG_MISSING_OPTION',
@@ -69,11 +69,11 @@ describe('the shape', () => {
   });
 
   test('a key a client could not have written safely is cut short and cleaned in the message', () => {
-    const [issue] = validateConfig({ ...valid, ['x'.repeat(500) + '\n\x1b[31m']: 1 });
+    const [problem] = validateConfig({ ...valid, ['x'.repeat(500) + '\n\x1b[31m']: 1 });
 
-    expect(issue?.code).toBe('CONFIG_UNKNOWN_OPTION');
-    expect(issue?.message.length).toBeLessThan(250);
-    expect(issue?.message).not.toContain('\x1b');
+    expect(problem?.code).toBe('CONFIG_UNKNOWN_OPTION');
+    expect(problem?.message.length).toBeLessThan(250);
+    expect(problem?.message).not.toContain('\x1b');
   });
 
   test.each<[string, unknown]>([
@@ -82,7 +82,7 @@ describe('the shape', () => {
     ['an object', { hr: true }],
     ['null', null],
   ])('locales as %s are refused', (_name, locales) => {
-    expect(issues({ ...valid, locales })).toEqual(['locales: CONFIG_INVALID_OPTION_VALUE']);
+    expect(problems({ ...valid, locales })).toEqual(['locales: CONFIG_INVALID_OPTION_VALUE']);
   });
 
   test.each<[string, unknown]>([
@@ -110,28 +110,28 @@ describe('the shape', () => {
   });
 
   test('a locale listed twice is refused, and the default locale is then not judged', () => {
-    expect(issues({ ...valid, locales: ['hr', 'en', 'hr'], defaultLocale: 'de' })).toEqual([
+    expect(problems({ ...valid, locales: ['hr', 'en', 'hr'], defaultLocale: 'de' })).toEqual([
       'locales[2]: CONFIG_DUPLICATE_LOCALE',
     ]);
   });
 
   test('the default locale is one of the locales, exactly as written', () => {
-    expect(issues({ ...valid, defaultLocale: 'de' })).toEqual([
+    expect(problems({ ...valid, defaultLocale: 'de' })).toEqual([
       'defaultLocale: CONFIG_UNKNOWN_LOCALE',
     ]);
-    expect(issues({ ...valid, defaultLocale: 'HR' })).toEqual([
+    expect(problems({ ...valid, defaultLocale: 'HR' })).toEqual([
       'defaultLocale: CONFIG_UNKNOWN_LOCALE',
     ]);
-    expect(issues({ ...valid, defaultLocale: ['hr'] })).toEqual([
+    expect(problems({ ...valid, defaultLocale: ['hr'] })).toEqual([
       'defaultLocale: CONFIG_INVALID_OPTION_VALUE',
     ]);
   });
 
   test('collections are a list; what is in it is the check of the collections', () => {
-    expect(issues({ ...valid, collections: { articles } })).toEqual([
+    expect(problems({ ...valid, collections: { articles } })).toEqual([
       'collections: CONFIG_INVALID_OPTION_VALUE',
     ]);
-    expect(issues({ ...valid, collections: [{ nonsense: true }] })).toEqual([]);
+    expect(problems({ ...valid, collections: [{ nonsense: true }] })).toEqual([]);
   });
 });
 
@@ -163,7 +163,7 @@ describe('no secret in the configuration (ADR 0093)', () => {
 
   test('such a key is found at any depth, also inside a list and under a key that is not known', () => {
     expect(
-      issues({
+      problems({
         ...valid,
         delivery: { corsOrigins: ['https://shop.example'], auth: [{ token: PASSWORD }] },
       }),
@@ -196,14 +196,14 @@ describe('no secret in the configuration (ADR 0093)', () => {
       fields: { token: { type: 'text' }, url: { type: 'text' } },
     };
 
-    expect(issues({ ...valid, collections: [collection] })).toEqual([]);
+    expect(problems({ ...valid, collections: [collection] })).toEqual([]);
   });
 
   test('a value that contains itself ends the search', () => {
     const loop: Record<string, unknown> = {};
     loop['again'] = loop;
 
-    expect(issues({ ...valid, loop })).toEqual(['loop: CONFIG_UNKNOWN_OPTION']);
+    expect(problems({ ...valid, loop })).toEqual(['loop: CONFIG_UNKNOWN_OPTION']);
   });
 });
 
@@ -260,20 +260,20 @@ describe('delivery.corsOrigins (ADR 0101)', () => {
     ['https://shop.example'],
     /shop/,
   ])('%j is not an origin', (origin) => {
-    expect(issues(withOrigins(['https://ok.example', origin]))).toEqual([
+    expect(problems(withOrigins(['https://ok.example', origin]))).toEqual([
       'delivery.corsOrigins[1]: CONFIG_INVALID_OPTION_VALUE',
     ]);
   });
 
   test('the message never repeats the entry', () => {
-    const [issue] = validateConfig(withOrigins(['https://secret-marker.example/admin']));
+    const [problem] = validateConfig(withOrigins(['https://secret-marker.example/admin']));
 
-    expect(issue?.message).not.toContain('secret-marker');
+    expect(problem?.message).not.toContain('secret-marker');
   });
 
-  test('an origin listed twice is an issue at the second', () => {
+  test('an origin listed twice is a problem at the second', () => {
     expect(
-      issues(withOrigins(['https://a.example', 'https://b.example', 'https://a.example'])),
+      problems(withOrigins(['https://a.example', 'https://b.example', 'https://a.example'])),
     ).toEqual(['delivery.corsOrigins[2]: CONFIG_INVALID_OPTION_VALUE']);
   });
 
@@ -283,7 +283,7 @@ describe('delivery.corsOrigins (ADR 0101)', () => {
     true,
     Array.from({ length: 101 }, (_, n) => `https://s${String(n)}.example`),
   ])('a value that is no list of at most 100 is refused: %j', (origins) => {
-    expect(issues(withOrigins(origins))).toEqual([
+    expect(problems(withOrigins(origins))).toEqual([
       'delivery.corsOrigins: CONFIG_INVALID_OPTION_VALUE',
     ]);
   });
@@ -291,13 +291,13 @@ describe('delivery.corsOrigins (ADR 0101)', () => {
   test.each([[['https://shop.example']], ['x'], [null], [1]])(
     '"delivery" that is no object is refused: %j',
     (delivery) => {
-      expect(issues({ ...valid, delivery })).toEqual(['delivery: CONFIG_INVALID_OPTION_VALUE']);
+      expect(problems({ ...valid, delivery })).toEqual(['delivery: CONFIG_INVALID_OPTION_VALUE']);
     },
   );
 
-  test('an option of "delivery" that does not exist is an issue: nothing is ignored', () => {
+  test('an option of "delivery" that does not exist is a problem: nothing is ignored', () => {
     expect(
-      issues({ ...valid, delivery: { corsOrigin: ['https://shop.example'], cors: '*' } }),
+      problems({ ...valid, delivery: { corsOrigin: ['https://shop.example'], cors: '*' } }),
     ).toEqual([
       'delivery.corsOrigin: CONFIG_UNKNOWN_OPTION',
       'delivery.cors: CONFIG_UNKNOWN_OPTION',

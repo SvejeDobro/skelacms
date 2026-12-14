@@ -14,7 +14,7 @@ export {
   planMigration,
 } from './data/migrations/plan-migration.ts';
 export type { MigrationPlan, PlanInput } from './data/migrations/plan-migration.ts';
-export type { MigrationIssue } from './data/migrations/diff-storage.ts';
+export type { MigrationProblem } from './data/migrations/diff-storage.ts';
 export { runMigrations } from './data/migrations/run-migrations.ts';
 export type { MigrateInput, MigrateResult } from './data/migrations/run-migrations.ts';
 export type { LoginUserSql } from './data/login-user-sql.ts';
@@ -53,6 +53,8 @@ export { CmsError } from './errors/cms-error.ts';
 export type { CmsErrorOptions } from './errors/cms-error.ts';
 export { ERROR_CODES } from './errors/error-codes.ts';
 export type { ErrorCode } from './errors/error-codes.ts';
+export { UsageError } from './errors/usage-error.ts';
+export { quoteList } from './schema/validation/quote-list.ts';
 export { defineCollection } from './schema/collection-definition.ts';
 export { CONFIG_FILE_NAME, defineConfig } from './schema/project-config.ts';
 export type { DeliveryConfig, ProjectConfig } from './schema/project-config.ts';
@@ -79,7 +81,7 @@ export type {
 } from './schema/field-definition.ts';
 export type { InferDocument, Perspective } from './schema/infer-document.ts';
 export { SCHEMA_VERSION } from './schema/schema-version.ts';
-export type { ConfigIssue, SourcePosition } from './schema/validation/config-issue.ts';
+export type { ConfigProblem, SourcePosition } from './schema/validation/config-problem.ts';
 export type { IdPrefix } from './schema/validation/identifiers.ts';
 export { checkSchemaLock } from './schema/lockfile/check-schema-lock.ts';
 export { LOCKFILE_NAME, readLockedIds } from './schema/lockfile/schema-lockfile.ts';
@@ -156,5 +158,5 @@ export { isSortable } from './data/reads/sort-key.ts';
 export { DEFAULT_LIMIT, FILTER_OPERATORS } from './data/reads/check-query.ts';
 export type { FilterOperator } from './data/reads/check-query.ts';
 export { writableFields } from './schema/field-rules.ts';
-export { CONFIG_ISSUE_OWNER, validateConfig } from './schema/validation/validate-config.ts';
+export { CONFIG_PROBLEM_OWNER, validateConfig } from './schema/validation/validate-config.ts';
 export type { ValidationOptions } from './schema/validation/validate-collections.ts';

@@ -36,13 +36,15 @@ function untyped(field: Record<string, unknown>): FieldDefinition {
   return field as unknown as FieldDefinition;
 }
 
-/** The issues as "path: CODE", which is what a test should match on. */
+/** The problems as "path: CODE", which is what a test should match on. */
 function found(...collections: CollectionDefinition[]): string[] {
-  return validateCollections(collections, options).map((issue) => `${issue.path}: ${issue.code}`);
+  return validateCollections(collections, options).map(
+    (problem) => `${problem.path}: ${problem.code}`,
+  );
 }
 
 describe('valid definitions', () => {
-  test('the articles collection of the prototype has no issues', () => {
+  test('the articles collection of the prototype has no problems', () => {
     expect(validateCollections([articles], options)).toEqual([]);
   });
 
@@ -51,14 +53,14 @@ describe('valid definitions', () => {
   });
 });
 
-describe('what an issue contains', () => {
+describe('what a problem contains', () => {
   test('the collection, the path, a code and a message that names the valid values', () => {
-    const issues = validateCollections(
+    const problems = validateCollections(
       [collection({ name: 'notes', titleField: 'heading' })],
       options,
     );
 
-    expect(issues).toEqual([
+    expect(problems).toEqual([
       {
         collection: 'notes',
         path: 'titleField',
@@ -68,8 +70,8 @@ describe('what an issue contains', () => {
     ]);
   });
 
-  test('every issue is reported, not only the first', () => {
-    const issues = found(
+  test('every problem is reported, not only the first', () => {
+    const problems = found(
       collection({
         id: 'col_short',
         titleField: 'heading',
@@ -81,7 +83,7 @@ describe('what an issue contains', () => {
       }),
     );
 
-    expect(issues).toEqual([
+    expect(problems).toEqual([
       'id: CONFIG_INVALID_ID',
       'labels.singular.de: CONFIG_UNKNOWN_LOCALE',
       'titleField: CONFIG_UNKNOWN_FIELD',
@@ -173,7 +175,7 @@ describe('collections', () => {
   });
 
   test('a search field that is not text', () => {
-    const issues = validateCollections(
+    const problems = validateCollections(
       [
         collection({
           search: {
@@ -195,7 +197,7 @@ describe('collections', () => {
       options,
     );
 
-    expect(issues).toMatchObject([
+    expect(problems).toMatchObject([
       {
         path: 'search.fields[2].field',
         code: 'CONFIG_FIELD_NOT_SEARCHABLE',
@@ -263,12 +265,12 @@ describe('collections', () => {
     );
 
     test('articleFilter beside article', () => {
-      const issues = validateCollections(
+      const problems = validateCollections(
         [collection({ name: 'article' }), other({ name: 'articleFilter' })],
         options,
       );
 
-      expect(issues).toEqual([
+      expect(problems).toEqual([
         {
           collection: 'articleFilter',
           path: 'name',
@@ -313,7 +315,7 @@ describe('collections', () => {
   });
 
   test('a default sort or a search field that does not exist', () => {
-    const issues = found(
+    const problems = found(
       collection({
         fields: { title: { id: 'fld_aaaaaaab', type: 'text', maxLength: 120 } },
         defaultSort: [
@@ -324,7 +326,7 @@ describe('collections', () => {
       }),
     );
 
-    expect(issues).toEqual([
+    expect(problems).toEqual([
       'defaultSort[1].field: CONFIG_UNKNOWN_FIELD',
       'search.fields[0].field: CONFIG_UNKNOWN_FIELD',
     ]);
@@ -333,7 +335,7 @@ describe('collections', () => {
 
 describe('ids', () => {
   test('the same id on two fields of one collection', () => {
-    const issues = validateCollections(
+    const problems = validateCollections(
       [
         withFields({
           title: { id: 'fld_aaaaaaab', type: 'text' },
@@ -343,10 +345,10 @@ describe('ids', () => {
       options,
     );
 
-    expect(issues.map((issue) => `${issue.path}: ${issue.code}`)).toEqual([
+    expect(problems.map((problem) => `${problem.path}: ${problem.code}`)).toEqual([
       'fields.body.id: CONFIG_DUPLICATE_ID',
     ]);
-    expect(issues[0]?.message).toContain('the field "title" of the collection "notes"');
+    expect(problems[0]?.message).toContain('the field "title" of the collection "notes"');
   });
 
   test('the same id in two collections', () => {
@@ -410,12 +412,12 @@ describe('the length of a field name', () => {
 
 describe('options every field type shares', () => {
   test('a field type that does not exist', () => {
-    const issues = validateCollections(
+    const problems = validateCollections(
       [withFields({ variants: untyped({ id: 'fld_aaaaaaab', type: 'combinations' }) })],
       options,
     );
 
-    expect(issues).toMatchObject([
+    expect(problems).toMatchObject([
       {
         path: 'fields.variants.type',
         code: 'CONFIG_UNKNOWN_FIELD_TYPE',
@@ -425,7 +427,7 @@ describe('options every field type shares', () => {
   });
 
   test('a label or description in a locale that is not configured', () => {
-    const issues = found(
+    const problems = found(
       withFields({
         title: {
           id: 'fld_aaaaaaab',
@@ -436,7 +438,7 @@ describe('options every field type shares', () => {
       }),
     );
 
-    expect(issues).toEqual([
+    expect(problems).toEqual([
       'fields.title.label.de: CONFIG_UNKNOWN_LOCALE',
       'fields.title.description.fr: CONFIG_UNKNOWN_LOCALE',
     ]);
@@ -707,12 +709,12 @@ describe('slug fields', () => {
   const title: FieldDefinition = { id: 'fld_aaaaaaab', type: 'text' };
 
   test('generated from a field that does not exist', () => {
-    const issues = validateCollections(
+    const problems = validateCollections(
       [withFields({ title, slug: { id: 'fld_aaaaaaac', type: 'slug', from: 'titel' } })],
       options,
     );
 
-    expect(issues).toMatchObject([
+    expect(problems).toMatchObject([
       {
         path: 'fields.slug.from',
         code: 'CONFIG_UNKNOWN_FIELD',
@@ -795,7 +797,7 @@ describe('enum fields', () => {
   });
 
   test('the message about a value that is too long does not repeat it', () => {
-    const issues = validateCollections(
+    const problems = validateCollections(
       [
         withFields({
           status: { id: 'fld_aaaaaaab', type: 'enum', options: [{ value: 'x'.repeat(5000) }] },
@@ -803,8 +805,8 @@ describe('enum fields', () => {
       ],
       { locales: ['hr', 'en'] },
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0]?.message.length).toBeLessThan(200);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.message.length).toBeLessThan(200);
   });
 
   test('the same value twice', () => {
@@ -822,7 +824,7 @@ describe('enum fields', () => {
   });
 
   test('a default that is not one of the options', () => {
-    const issues = validateCollections(
+    const problems = validateCollections(
       [
         withFields({
           status: {
@@ -836,7 +838,7 @@ describe('enum fields', () => {
       options,
     );
 
-    expect(issues).toMatchObject([
+    expect(problems).toMatchObject([
       {
         path: 'fields.status.default',
         code: 'CONFIG_INVALID_DEFAULT',

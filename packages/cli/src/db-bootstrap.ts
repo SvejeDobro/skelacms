@@ -3,10 +3,10 @@ import {
   loginUserSql,
   OWNER_URL_VARIABLE,
   readDatabaseSettings,
+  UsageError,
 } from '@skelacms/core';
 
 import type { CliIo } from './cli-io.ts';
-import { UsageError } from './usage-error.ts';
 
 export interface DbBootstrapOptions {
   readonly rolePrefix: string | undefined;

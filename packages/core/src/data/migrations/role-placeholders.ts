@@ -3,7 +3,7 @@ import { escapeIdentifier } from 'pg';
 import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import { areInstallationRoles, type InstallationRoles } from '../role-names.ts';
-import type { MigrationIssue } from './diff-storage.ts';
+import type { MigrationProblem } from './diff-storage.ts';
 
 // The placeholders for roles in a migration file (plan repository, ADR 0051).
 //
@@ -32,7 +32,7 @@ const BRACES = /\{\{[^{}]*\}\}/g;
  * The placeholders in a file that are not one of the three. Found without a database, so `schema check` reports
  * them before a migration is ever run.
  */
-export function findUnknownPlaceholders(fileName: string, sql: string): MigrationIssue[] {
+export function findUnknownPlaceholders(fileName: string, sql: string): MigrationProblem[] {
   const unknown = new Set((sql.match(BRACES) ?? []).filter((found) => !KNOWN.has(found)));
   return [...unknown].map((found) => ({
     code: ERROR_CODES.DB_MIGRATION_INVALID_FILE,

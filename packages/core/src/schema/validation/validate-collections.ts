@@ -14,7 +14,7 @@ import {
 } from '../graphql-names.ts';
 import { SCHEMA_VERSION } from '../schema-version.ts';
 import { checkShape } from './check-shape.ts';
-import type { ConfigIssue } from './config-issue.ts';
+import type { ConfigProblem } from './config-problem.ts';
 import {
   describeIdShape,
   type IdPrefix,
@@ -46,7 +46,7 @@ export interface ValidationOptions {
  * The value check of the config validator (plan repository, ADR 0041).
  *
  * It checks everything about collection definitions that can be read from
- * their values, and returns every issue it finds; an empty array means the
+ * their values, and returns every problem it finds; an empty array means the
  * definitions are valid. It does not throw, read files or touch the
  * database, so the CLI, the server at startup and the schema builder can all
  * call it.
@@ -61,8 +61,8 @@ export interface ValidationOptions {
 export function validateCollections(
   collections: readonly unknown[],
   options: ValidationOptions,
-): ConfigIssue[] {
-  const issues: ConfigIssue[] = [];
+): ConfigProblem[] {
+  const problems: ConfigProblem[] = [];
   // Ids are unique across the whole project, names across collections.
   const idOwners = new Map<string, string>();
   const collectionNames = new Set<string>();
@@ -71,7 +71,7 @@ export function validateCollections(
 
   collections.forEach((input, index) => {
     const report: Report = (path, code, message) => {
-      issues.push({ collection: nameOf(input, index), path, code, message });
+      problems.push({ collection: nameOf(input, index), path, code, message });
     };
 
     const checked = checkShape(input, report);
@@ -271,7 +271,7 @@ export function validateCollections(
     named[clash.index]?.report(clash.path, ERROR_CODES.CONFIG_GRAPHQL_NAME_CLASH, clash.message);
   }
 
-  return issues;
+  return problems;
 }
 
 /**

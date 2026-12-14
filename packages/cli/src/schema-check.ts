@@ -1,7 +1,7 @@
 import { checkSchemaLock, ERROR_CODES, planMigration, validateCollections } from '@skelacms/core';
 
 import type { CliIo } from './cli-io.ts';
-import { printIssues, printMigrationIssues } from './print-issues.ts';
+import { printProblems, printMigrationProblems } from './print-problems.ts';
 import { readDefinitions } from './read-definitions.ts';
 import { findUnlistedDefinitions } from './find-unlisted-definitions.ts';
 import { type Project, readMigrationsFolder, readProject } from './read-project.ts';
@@ -39,8 +39,8 @@ function warnAboutUnlisted(project: Project, io: CliIo): void {
 export function schemaCheck(options: SchemaCheckOptions, io: CliIo): number {
   const project = readProject(io.cwd, options.config);
   const noFiles = new Map<string, string>();
-  if (project.issues.length > 0) {
-    printIssues(project.issues, io.err, noFiles, project);
+  if (project.problems.length > 0) {
+    printProblems(project.problems, io.err, noFiles, project);
     return 1;
   }
   const { locales } = project;
@@ -50,17 +50,17 @@ export function schemaCheck(options: SchemaCheckOptions, io: CliIo): number {
   // With a file missing from the picture, the lockfile cannot be judged:
   // its collection would look deleted. The value check still says what it
   // can about the others.
-  const issues =
-    read.issues.length === 0
+  const problems =
+    read.problems.length === 0
       ? checkSchemaLock({
           lockfileText: project.lockfileText,
           collections: read.collections,
           locales,
         })
-      : [...read.issues, ...validateCollections(read.collections, { locales })];
+      : [...read.problems, ...validateCollections(read.collections, { locales })];
 
-  if (issues.length > 0) {
-    printIssues(issues, io.err, read.fileOf, project);
+  if (problems.length > 0) {
+    printProblems(problems, io.err, read.fileOf, project);
     return 1;
   }
 
@@ -71,16 +71,16 @@ export function schemaCheck(options: SchemaCheckOptions, io: CliIo): number {
     lockfileText: project.lockfileText,
     files: folder.files,
   });
-  if (plan.status === 'issues') {
-    if (plan.configIssues.length > 0) {
-      printIssues(plan.configIssues, io.err, read.fileOf, project);
+  if (plan.status === 'problems') {
+    if (plan.configProblems.length > 0) {
+      printProblems(plan.configProblems, io.err, read.fileOf, project);
     } else {
-      printMigrationIssues(plan.migrationIssues, io.err);
+      printMigrationProblems(plan.migrationProblems, io.err);
     }
     return 1;
   }
   if (plan.status === 'pending') {
-    printMigrationIssues(
+    printMigrationProblems(
       [
         {
           code: ERROR_CODES.DB_MIGRATION_MISSING,

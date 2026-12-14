@@ -65,8 +65,8 @@ export type GraphqlLimit = keyof typeof GRAPHQL_LIMITS;
  * us instead of answering in its own words and with its own status (ADR
  * 0117): this is what it is handed as.
  */
-export class LimitExceeded extends Error {
-  override readonly name = 'LimitExceeded';
+export class LimitExceededError extends Error {
+  override readonly name = 'LimitExceededError';
   readonly limit: GraphqlLimit;
 
   constructor(limit: GraphqlLimit) {
@@ -79,7 +79,7 @@ const refusedAs = (limit: GraphqlLimit) => ({
   propagateOnRejection: false,
   onReject: [
     (): never => {
-      throw new LimitExceeded(limit);
+      throw new LimitExceededError(limit);
     },
   ],
 });
@@ -273,9 +273,9 @@ export interface EngineOptions {
 
 /** What one request needs of the engine. Typed here once: envelop gives these as functions of any shape. */
 export interface Engine {
-  /** @throws GraphQLError for a document that does not parse; LimitExceeded for one with too many tokens */
+  /** @throws GraphQLError for a document that does not parse; LimitExceededError for one with too many tokens */
   readonly parse: (source: string) => DocumentNode;
-  /** @throws LimitExceeded for an operation over a limit */
+  /** @throws LimitExceededError for an operation over a limit */
   readonly validate: (document: DocumentNode) => readonly GraphQLError[];
   readonly run: (operation: {
     readonly document: DocumentNode;

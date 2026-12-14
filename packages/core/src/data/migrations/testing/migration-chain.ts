@@ -19,8 +19,8 @@ export function migrationBetween(
   after: StorageModel,
   retired: string[] = [],
 ): [File, File] {
-  const { operations, issues } = diffStorageModels(before, after, { retired: new Set(retired) });
-  if (issues.length > 0) throw new Error(JSON.stringify(issues));
+  const { operations, problems } = diffStorageModels(before, after, { retired: new Set(retired) });
+  if (problems.length > 0) throw new Error(JSON.stringify(problems));
   const names = migrationFileNames(number, name);
   return [
     {

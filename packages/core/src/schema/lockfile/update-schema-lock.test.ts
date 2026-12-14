@@ -11,19 +11,19 @@ import {
 } from './testing/lockfile-fixtures.ts';
 import { updateSchemaLock } from './update-schema-lock.ts';
 
-/** Locks the collections and returns the lockfile text. Fails the test on any issue. */
+/** Locks the collections and returns the lockfile text. Fails the test on any problem. */
 function lock(
   collections: readonly unknown[],
   lockfileText?: string,
   retire: readonly string[] = [],
 ): string {
   const result = updateSchemaLock({ lockfileText, collections, locales: LOCALES, retire });
-  expect(result.issues).toEqual([]);
+  expect(result.problems).toEqual([]);
   if (result.lockfileText === undefined) throw new Error('no lockfile text');
   return result.lockfileText;
 }
 
-/** The issues of a lock that is expected to fail, as "collection path: CODE". */
+/** The problems of a lock that is expected to fail, as "collection path: CODE". */
 function refused(
   collections: readonly unknown[],
   lockfileText?: string,
@@ -31,7 +31,7 @@ function refused(
 ): string[] {
   const result = updateSchemaLock({ lockfileText, collections, locales: LOCALES, retire });
   expect(result.lockfileText).toBeUndefined();
-  return result.issues.map((issue) => `${issue.collection} ${issue.path}: ${issue.code}`);
+  return result.problems.map((problem) => `${problem.collection} ${problem.path}: ${problem.code}`);
 }
 
 function messages(
@@ -40,7 +40,7 @@ function messages(
   retire: readonly string[] = [],
 ): string {
   return updateSchemaLock({ lockfileText, collections, locales: LOCALES, retire })
-    .issues.map((issue) => issue.message)
+    .problems.map((problem) => problem.message)
     .join('\n');
 }
 
@@ -88,7 +88,7 @@ describe('the first lockfile', () => {
       locales: ['hr', 'en'],
     });
 
-    expect(result.issues).toEqual([]);
+    expect(result.problems).toEqual([]);
     expect(result.lockfileText).toContain('"col_7d5ycgx6"');
     for (const field of Object.values(articles.fields)) {
       expect(result.lockfileText).toContain(`"${field.id}"`);
@@ -330,7 +330,7 @@ describe('an id that cannot be retired', () => {
 });
 
 describe('what stops a lock before it starts', () => {
-  test('an invalid definition: the issues of the value check are returned and nothing is written', () => {
+  test('an invalid definition: the problems of the value check are returned and nothing is written', () => {
     const broken = { ...notes, name: 'Notes' };
 
     expect(refused([broken])).toEqual(['Notes name: CONFIG_INVALID_NAME']);

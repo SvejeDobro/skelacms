@@ -43,14 +43,14 @@ function summary(operations: readonly StorageOperation[]): string[] {
 describe('nothing to do', () => {
   test('a model compared with itself has no operations', () => {
     expect(diffStorageModels(before, before, NOTHING_RETIRED)).toEqual({
-      issues: [],
+      problems: [],
       operations: [],
     });
   });
 
   test('the empty model compared with itself has none either', () => {
     expect(diffStorageModels(EMPTY_STORAGE_MODEL, EMPTY_STORAGE_MODEL, NOTHING_RETIRED)).toEqual({
-      issues: [],
+      problems: [],
       operations: [],
     });
   });
@@ -58,8 +58,8 @@ describe('nothing to do', () => {
 
 describe('creating', () => {
   test('a new collection: the main table before the locale table that references it', () => {
-    const { issues, operations } = diffStorageModels(EMPTY_STORAGE_MODEL, before, NOTHING_RETIRED);
-    expect(issues).toEqual([]);
+    const { problems, operations } = diffStorageModels(EMPTY_STORAGE_MODEL, before, NOTHING_RETIRED);
+    expect(problems).toEqual([]);
     expect(summary(operations)).toEqual([
       'create content.articles',
       'create published.articles',
@@ -111,8 +111,8 @@ describe('creating', () => {
 describe('renaming', () => {
   test('a renamed field is a renamed column, and nothing else changes', () => {
     const after = modelOf(articlesWith({ headline: title, slug, body, status, publishedOn, internalNotes }));
-    const { issues, operations } = diffStorageModels(before, after, NOTHING_RETIRED);
-    expect(issues).toEqual([]);
+    const { problems, operations } = diffStorageModels(before, after, NOTHING_RETIRED);
+    expect(problems).toEqual([]);
     expect(summary(operations)).toEqual([
       'rename content.articles__locales.title to headline',
       'rename published.articles__locales.title to headline',
@@ -141,10 +141,10 @@ describe('renaming', () => {
 
   test('two fields that swap their names are refused: no order of renames does it', () => {
     const after = modelOf(articlesWith({ title: body, slug, body: title, status, publishedOn, internalNotes }));
-    const { issues, operations } = diffStorageModels(before, after, NOTHING_RETIRED);
+    const { problems, operations } = diffStorageModels(before, after, NOTHING_RETIRED);
     expect(operations).toEqual([]);
-    expect(issues.map((issue) => issue.code)).toContain(ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED);
-    expect(issues[0]?.message).toContain('two migrations');
+    expect(problems.map((problem) => problem.code)).toContain(ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED);
+    expect(problems[0]?.message).toContain('two migrations');
   });
 
   test('a collection renamed to the name another one had is refused', () => {
@@ -154,18 +154,18 @@ describe('renaming', () => {
     );
     const two = modelOf(ARTICLES, others);
     const after = modelOf(articlesWith(ARTICLE_FIELDS, { name: 'posts' }));
-    const { issues } = diffStorageModels(two, after, retired('col_bbbbbbbb'));
-    expect(issues.map((issue) => issue.subject)).toContain('content.articles');
+    const { problems } = diffStorageModels(two, after, retired('col_bbbbbbbb'));
+    expect(problems.map((problem) => problem.subject)).toContain('content.articles');
   });
 });
 
 describe('dropping needs a retired id', () => {
   const withoutBody = modelOf(articlesWith({ title, slug, status, publishedOn, internalNotes }));
 
-  test('a field that is gone and not retired is an issue, and nothing is written', () => {
-    const { issues, operations } = diffStorageModels(before, withoutBody, NOTHING_RETIRED);
+  test('a field that is gone and not retired is a problem, and nothing is written', () => {
+    const { problems, operations } = diffStorageModels(before, withoutBody, NOTHING_RETIRED);
     expect(operations).toEqual([]);
-    expect(issues).toEqual([
+    expect(problems).toEqual([
       expect.objectContaining({
         code: ERROR_CODES.DB_MIGRATION_NOT_RETIRED,
         subject: 'content.articles__locales.body',
@@ -175,12 +175,12 @@ describe('dropping needs a retired id', () => {
         subject: 'published.articles__locales.body',
       }),
     ]);
-    expect(issues[0]?.message).toContain(`--retire ${body.id}`);
+    expect(problems[0]?.message).toContain(`--retire ${body.id}`);
   });
 
   test('a retired field is dropped in both schemas, and the operation names the id', () => {
-    const { issues, operations } = diffStorageModels(before, withoutBody, retired(body.id));
-    expect(issues).toEqual([]);
+    const { problems, operations } = diffStorageModels(before, withoutBody, retired(body.id));
+    expect(problems).toEqual([]);
     expect(operations).toEqual([
       {
         kind: 'dropColumn',
@@ -211,29 +211,29 @@ describe('dropping needs a retired id', () => {
     ]);
   });
 
-  test('a collection that is gone and not retired is an issue for each of its tables', () => {
-    const { issues, operations } = diffStorageModels(before, EMPTY_STORAGE_MODEL, NOTHING_RETIRED);
+  test('a collection that is gone and not retired is a problem for each of its tables', () => {
+    const { problems, operations } = diffStorageModels(before, EMPTY_STORAGE_MODEL, NOTHING_RETIRED);
     expect(operations).toEqual([]);
-    expect(issues).toHaveLength(4);
-    expect(issues.every((issue) => issue.code === ERROR_CODES.DB_MIGRATION_NOT_RETIRED)).toBe(true);
+    expect(problems).toHaveLength(4);
+    expect(problems.every((problem) => problem.code === ERROR_CODES.DB_MIGRATION_NOT_RETIRED)).toBe(true);
   });
 
   test('retiring the fields of a collection does not allow dropping its main table', () => {
     const everyField = Object.values(ARTICLE_FIELDS).map((field) => field.id);
-    const { issues } = diffStorageModels(before, EMPTY_STORAGE_MODEL, retired(...everyField));
-    expect(issues.map((issue) => issue.subject)).toEqual([
+    const { problems } = diffStorageModels(before, EMPTY_STORAGE_MODEL, retired(...everyField));
+    expect(problems.map((problem) => problem.subject)).toEqual([
       'content.articles',
       'published.articles',
     ]);
   });
 
   test('a retired collection is dropped: the locale tables before the tables they reference', () => {
-    const { issues, operations } = diffStorageModels(
+    const { problems, operations } = diffStorageModels(
       before,
       EMPTY_STORAGE_MODEL,
       retired(ARTICLES.id),
     );
-    expect(issues).toEqual([]);
+    expect(problems).toEqual([]);
     expect(summary(operations)).toEqual([
       'drop published.articles__locales',
       'drop content.articles__locales',
@@ -244,12 +244,12 @@ describe('dropping needs a retired id', () => {
 
   test('the locale tables go when every localized field is retired', () => {
     const after = modelOf(articlesWith({ status, publishedOn, internalNotes }));
-    const { issues, operations } = diffStorageModels(
+    const { problems, operations } = diffStorageModels(
       before,
       after,
       retired(title.id, slug.id, body.id),
     );
-    expect(issues).toEqual([]);
+    expect(problems).toEqual([]);
     expect(summary(operations)).toEqual([
       'drop published.articles__locales',
       'drop content.articles__locales',
@@ -265,9 +265,9 @@ describe('a field that lost its id and got a new one, under the same name', () =
   );
 
   test('is never an empty migration and never a rename', () => {
-    const { issues, operations } = diffStorageModels(before, replaced, NOTHING_RETIRED);
+    const { problems, operations } = diffStorageModels(before, replaced, NOTHING_RETIRED);
     expect(operations).toEqual([]);
-    expect(issues.length).toBeGreaterThan(0);
+    expect(problems.length).toBeGreaterThan(0);
     expect(
       diffStorageModels(before, replaced, retired(body.id)).operations.map(
         (operation) => operation.kind,
@@ -276,12 +276,12 @@ describe('a field that lost its id and got a new one, under the same name', () =
   });
 
   test('without retiring the old id it is refused, and the message names the old id', () => {
-    const { issues } = diffStorageModels(before, replaced, NOTHING_RETIRED);
-    expect(issues.map((issue) => [issue.code, issue.subject])).toEqual([
+    const { problems } = diffStorageModels(before, replaced, NOTHING_RETIRED);
+    expect(problems.map((problem) => [problem.code, problem.subject])).toEqual([
       [ERROR_CODES.DB_MIGRATION_NOT_RETIRED, 'content.articles__locales.body'],
       [ERROR_CODES.DB_MIGRATION_NOT_RETIRED, 'published.articles__locales.body'],
     ]);
-    expect(issues[0]?.message).toContain(`--retire ${body.id}`);
+    expect(problems[0]?.message).toContain(`--retire ${body.id}`);
   });
 
   test('retiring the new id instead allows nothing', () => {
@@ -289,8 +289,8 @@ describe('a field that lost its id and got a new one, under the same name', () =
   });
 
   test('with the old id retired, the old column is dropped and a new one added', () => {
-    const { issues, operations } = diffStorageModels(before, replaced, retired(body.id));
-    expect(issues).toEqual([]);
+    const { problems, operations } = diffStorageModels(before, replaced, retired(body.id));
+    expect(problems).toEqual([]);
     expect(summary(operations)).toEqual([
       'drop content.articles__locales.body',
       'drop published.articles__locales.body',
@@ -378,12 +378,12 @@ describe('changing a constraint or an index', () => {
 
 describe('changes that are refused for now', () => {
   const refusal = (after: ReturnType<typeof modelOf>) => {
-    const { issues, operations } = diffStorageModels(before, after, NOTHING_RETIRED);
+    const { problems, operations } = diffStorageModels(before, after, NOTHING_RETIRED);
     expect(operations).toEqual([]);
-    expect(issues.every((issue) => issue.code === ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED)).toBe(
+    expect(problems.every((problem) => problem.code === ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED)).toBe(
       true,
     );
-    return issues.map((issue) => issue.message).join(' ');
+    return problems.map((problem) => problem.message).join(' ');
   };
 
   test('the type of a field', () => {
@@ -397,18 +397,18 @@ describe('changes that are refused for now', () => {
     const after = modelOf(articlesWith({ ...ARTICLE_FIELDS, body: { id: body.id, type: 'text' } }));
     const message = refusal(after);
     expect(message).toContain('changed "localized"');
-    // One issue for the field, not one per table and schema.
-    expect(diffStorageModels(before, after, NOTHING_RETIRED).issues).toHaveLength(1);
+    // One problem for the field, not one per table and schema.
+    expect(diffStorageModels(before, after, NOTHING_RETIRED).problems).toHaveLength(1);
   });
 
   test('a private field that becomes public', () => {
     const wasPrivate = modelOf(
       articlesWith({ ...ARTICLE_FIELDS, body: { ...body, private: true } }),
     );
-    const { issues, operations } = diffStorageModels(wasPrivate, before, NOTHING_RETIRED);
+    const { problems, operations } = diffStorageModels(wasPrivate, before, NOTHING_RETIRED);
     expect(operations).toEqual([]);
-    expect(issues).toHaveLength(1);
-    expect(issues[0]?.message).toContain('no longer private');
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.message).toContain('no longer private');
   });
 
   test('a public field that becomes private, also when the field is retired by mistake', () => {

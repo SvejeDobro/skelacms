@@ -1,3 +1,4 @@
+import { quoteList } from '@skelacms/core';
 import { parse } from 'secure-json-parse';
 
 // The parameters of a read (plan repository, ADR 0099): from the URL of a
@@ -44,8 +45,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return prototype === null || prototype === Object.prototype;
 }
 
-const quoted = (names: readonly string[]): string => names.map((name) => `"${name}"`).join(', ');
-
 /**
  * Every parameter is one of the list and is given once. The name of a
  * parameter that is not known is not repeated: the client wrote it.
@@ -62,7 +61,7 @@ function knownOnce(
         400,
         source,
         'unknown',
-        `This read takes ${quoted(allowed)} and nothing else. Nothing is ignored.`,
+        `This read takes ${quoteList(allowed)} and nothing else. Nothing is ignored.`,
       );
     }
     if (source === 'query' && typeof value !== 'string') {

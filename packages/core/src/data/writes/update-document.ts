@@ -1,13 +1,11 @@
 import { UUID_AS_SENT } from '../uuid.ts';
 import { type ExpressionBuilder, sql } from 'kysely';
 
-import { CmsError } from '../../errors/cms-error.ts';
-import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { Tables } from '../database.ts';
 import { runBeforeWrite } from '../hooks/before-write.ts';
 import { columnName, localeTableName, mainTableName } from '../migrations/database-names.ts';
-import { notFound, stored } from '../document-values.ts';
+import { notFound, stored, versionConflict } from '../document-values.ts';
 import type { WorkingContext } from '../request-context.ts';
 import { checkWrite, type WriteProblem, writeRefused } from './check-write.ts';
 import { type DocumentVersion, versionProblem } from './document-version.ts';
@@ -129,16 +127,7 @@ export async function updateDocument<Collection extends CollectionDefinition>(
           .executeTakeFirst();
         throw current === undefined
           ? notFound(collection)
-          : new CmsError(
-              ERROR_CODES.VERSION_CONFLICT,
-              `The document of "${collection.name}" was changed since it was read.`,
-              {
-                details: {
-                  collection: collection.name,
-                  currentVersion: Number(current._version),
-                },
-              },
-            );
+          : versionConflict(collection, current._version);
       }
 
       const locales = localeTableName(collection.name);

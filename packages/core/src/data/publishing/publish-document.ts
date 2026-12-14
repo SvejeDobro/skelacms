@@ -1,7 +1,7 @@
 import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import { notFound, stored } from '../document-values.ts';
+import { notFound, stored, versionConflict } from '../document-values.ts';
 import { type ReadDocument, readDocument } from '../reads/read-documents.ts';
 import type { WorkingContext } from '../request-context.ts';
 import { UUID_AS_SENT } from '../uuid.ts';
@@ -74,11 +74,7 @@ export async function publishDocument<Collection extends CollectionDefinition>(
       const row = await lockWorkingRow(transaction, collection, id).executeTakeFirst();
       if (row === undefined) throw notFound(collection);
       if (row['_version'] !== version) {
-        throw new CmsError(
-          ERROR_CODES.VERSION_CONFLICT,
-          `The document of "${collection.name}" was changed since it was read.`,
-          { details: { collection: collection.name, currentVersion: Number(row['_version']) } },
-        );
+        throw versionConflict(collection, row['_version']);
       }
 
       const localized = new Map<string, StoredRow>();
