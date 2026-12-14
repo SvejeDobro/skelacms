@@ -96,84 +96,92 @@ function isLength(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
-function readOption(value: unknown): OptionDescription | undefined {
-  if (!isObject(value) || !isString(value['value']) || !isOptional(value['label'], isText)) {
-    return undefined;
-  }
-  return value as unknown as OptionDescription;
+/**
+ * One check for every member of a type of the core, and for no other.
+ *
+ * **The keys are exactly the keys of the type.** A member that the core
+ * adds to a description does not compile here until it has a check, and a
+ * check for a member the core removed does not compile either. So this
+ * file cannot fall behind the description it reads.
+ */
+export type Checks<Described> = {
+  readonly [Member in keyof Required<Described>]: (value: unknown) => boolean;
+};
+
+/** Whether every member of a value passes its check. A member that is not on the list is not looked at. */
+function passes<Described>(checks: Checks<Described>, value: unknown): boolean {
+  if (!isObject(value)) return false;
+  const entries = Object.entries<(member: unknown) => boolean>(checks);
+  return entries.every(([member, check]) => check(value[member]));
 }
 
-function readField(value: unknown): FieldDescription | undefined {
-  if (!isObject(value)) return undefined;
-  const { name, type, label, required, localized, multiline, maxLength, options, from } = value;
-  if (
-    !isString(name) ||
-    !isFieldType(type) ||
-    !isOptional(label, isText) ||
-    !(isBoolean(required) || required === 'always') ||
-    !isBoolean(localized) ||
-    !isBoolean(value['private']) ||
-    !isOptional(multiline, isBoolean) ||
-    !isOptional(maxLength, isLength) ||
-    !isOptional(from, isString) ||
-    !isBoolean(value['filterable']) ||
-    !isBoolean(value['sortable'])
-  ) {
-    return undefined;
-  }
-  if (options !== undefined) {
-    if (!Array.isArray(options) || options.some((option) => readOption(option) === undefined)) {
-      return undefined;
-    }
-  }
+const optional =
+  (is: (value: unknown) => boolean) =>
+  (value: unknown): boolean =>
+    value === undefined || is(value);
+
+const listOf =
+  (is: (value: unknown) => boolean) =>
+  (value: unknown): boolean =>
+    Array.isArray(value) && value.every(is);
+
+export const OPTION_CHECKS = {
+  value: isString,
+  label: optional(isText),
+} satisfies Checks<OptionDescription>;
+
+export const FIELD_CHECKS = {
+  name: isString,
+  type: isFieldType,
+  label: optional(isText),
+  required: (value) => isBoolean(value) || value === 'always',
+  localized: isBoolean,
+  private: isBoolean,
+  multiline: optional(isBoolean),
+  maxLength: optional(isLength),
+  options: optional(listOf((option) => passes<OptionDescription>(OPTION_CHECKS, option))),
+  from: optional(isString),
+  filterable: isBoolean,
+  sortable: isBoolean,
+} satisfies Checks<FieldDescription>;
+
+function isField(value: unknown): boolean {
+  if (!isObject(value) || !passes<FieldDescription>(FIELD_CHECKS, value)) return false;
   // An enum without options, or a slug without a source, is no field a form can show.
-  if (type === 'enum' && options === undefined) return undefined;
-  if (type === 'slug' && from === undefined) return undefined;
-  return value as unknown as FieldDescription;
+  if (value['type'] === 'enum' && value['options'] === undefined) return false;
+  if (value['type'] === 'slug' && value['from'] === undefined) return false;
+  return true;
 }
 
-function isSortRule(value: unknown): boolean {
-  return (
-    isObject(value) &&
-    isString(value['field']) &&
-    (value['direction'] === 'asc' || value['direction'] === 'desc')
-  );
-}
+export const SORT_RULE_CHECKS = {
+  field: isString,
+  direction: (value) => value === 'asc' || value === 'desc',
+} satisfies Checks<NonNullable<CollectionDescription['defaultSort']>[number]>;
 
-function readCollection(value: unknown): CollectionDescription | undefined {
-  if (!isObject(value)) return undefined;
-  const { name, labels, drafts, titleField, defaultSort, fields } = value;
-  if (
-    !isString(name) ||
-    !isObject(labels) ||
-    !isText(labels['singular']) ||
-    !isText(labels['plural']) ||
-    !isBoolean(drafts) ||
-    !isOptional(titleField, isString) ||
-    !Array.isArray(fields) ||
-    fields.some((field) => readField(field) === undefined)
-  ) {
-    return undefined;
-  }
-  if (defaultSort !== undefined && !(Array.isArray(defaultSort) && defaultSort.every(isSortRule))) {
-    return undefined;
-  }
-  return value as unknown as CollectionDescription;
-}
+export const LABELS_CHECKS = {
+  singular: isText,
+  plural: isText,
+} satisfies Checks<CollectionDescription['labels']>;
+
+export const COLLECTION_CHECKS = {
+  name: isString,
+  labels: (value) => passes<CollectionDescription['labels']>(LABELS_CHECKS, value),
+  drafts: isBoolean,
+  titleField: optional(isString),
+  defaultSort: optional(listOf((rule) => passes(SORT_RULE_CHECKS, rule))),
+  fields: listOf(isField),
+} satisfies Checks<CollectionDescription>;
+
+export const PROJECT_CHECKS = {
+  locales: listOf(isString),
+  defaultLocale: isString,
+  collections: listOf((collection) => passes<CollectionDescription>(COLLECTION_CHECKS, collection)),
+} satisfies Checks<ProjectDescription>;
 
 export function readDescription(value: unknown): ProjectDescription | undefined {
-  if (!isObject(value)) return undefined;
-  const { locales, defaultLocale, collections } = value;
-  if (
-    !Array.isArray(locales) ||
-    !locales.every(isString) ||
-    !isString(defaultLocale) ||
-    !locales.includes(defaultLocale) ||
-    !Array.isArray(collections) ||
-    collections.some((collection) => readCollection(collection) === undefined)
-  ) {
-    return undefined;
-  }
+  if (!isObject(value) || !passes<ProjectDescription>(PROJECT_CHECKS, value)) return undefined;
+  // The default locale is one of the locales.
+  if (!(value['locales'] as unknown[]).includes(value['defaultLocale'])) return undefined;
   return value as unknown as ProjectDescription;
 }
 

@@ -7,7 +7,6 @@ import {
   describeProject,
   ERROR_CODES,
   listDocuments,
-  type ProjectDescription,
   publishDocument,
   readDocument,
   unpublishDocument,
@@ -85,15 +84,14 @@ export function adminRoutes(options: AdminRoutesOptions): (scope: FastifyInstanc
 
   // What the admin builds its screens from (ADR 0128): written out member
   // by member in the core, and the same for every request until access
-  // control says who may see what. Made at the first request and kept:
-  // like every route here, it fails when it is asked, not when it is mounted.
-  let description: ProjectDescription | undefined;
-  const describe = (): ProjectDescription =>
-    (description ??= describeProject({
-      locales,
-      defaultLocale,
-      collections: options.collections,
-    }));
+  // control says who may see what. **Made here, when the routes are
+  // mounted:** a definition that cannot be described stops the server at
+  // startup, not an editor who opens the admin.
+  const description = describeProject({
+    locales,
+    defaultLocale,
+    collections: options.collections,
+  });
 
   return (scope) => {
     // "collections" is a reserved name, so no collection has this path.
@@ -101,7 +99,7 @@ export function adminRoutes(options: AdminRoutesOptions): (scope: FastifyInstanc
       if (Object.keys(request.query as object).length > 0) {
         throw refuse(400, 'query', 'unknown', 'This request takes no parameter.');
       }
-      void reply.send({ data: describe() });
+      void reply.send({ data: description });
     });
 
     for (const collection of options.collections) {
