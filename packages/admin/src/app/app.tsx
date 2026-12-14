@@ -1,7 +1,7 @@
 import type { AdminClient } from '@skelacms/sdk';
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type RouterHistory, RouterProvider } from '@tanstack/react-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { AdminClientProvider } from './data/admin-client-context.tsx';
 import { createAdminRouter } from './routes/router.tsx';
@@ -31,6 +31,12 @@ export function App({ client, queryClient, history }: AppProps) {
     writePreferences({ ...readPreferences(), language: next });
     setLanguageState(next);
   }, []);
+  // The page says which language it is in (WCAG 3.1.1): a screen reader
+  // chooses its voice by it. The built page says English, the first render
+  // and every change of the language say what the interface really is.
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
   const router = useMemo(() => createAdminRouter(history), [history]);
   return (
     <UiProvider language={language}>

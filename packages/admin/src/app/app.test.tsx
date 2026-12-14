@@ -451,10 +451,13 @@ describe('the shell', () => {
     open('/admin/collections/articles', () => done(FIVE));
     const user = userEvent.setup();
     await screen.findByRole('table', { name: '5 documents shown' });
+    expect(document.documentElement.lang).toBe('en');
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'hr');
 
     expect(await screen.findByRole('table', { name: 'Prikazano 5 dokumenata' })).toBeDefined();
+    // The page itself says so too: a screen reader chooses its voice by it.
+    expect(document.documentElement.lang).toBe('hr');
     expect(screen.getByRole('heading', { level: 1, name: 'Članci' })).toBeDefined();
     expect(screen.getByRole('columnheader', { name: 'Zadnja izmjena' })).toBeDefined();
     expect(screen.getByRole('searchbox', { name: 'Filtriraj po naslovu' })).toBeDefined();
