@@ -1,16 +1,6 @@
 import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
-import {
-  collectionIdOf,
-  compareText,
-  isFieldKey,
-  isLocaleTable,
-  type StorageColumn,
-  type StorageConstraint,
-  type StorageIndex,
-  type StorageModel,
-  type StorageSchema,
-  type StorageTable,
-} from './storage-model.ts';
+import { collectionIdOf, isFieldKey, isLocaleTable, type StorageColumn, type StorageConstraint, type StorageIndex, type StorageModel, type StorageSchema, type StorageTable } from './storage-model.ts';
+import { compareText } from '../compare-text.ts';
 
 // The difference between two storage models, as a list of operations
 // (plan repository, ADR 0050). SQL is rendered from the operations and from

@@ -6,7 +6,10 @@ import type { Perspective } from '../../schema/infer-document.ts';
 import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
 import { checkValue } from './check-value.ts';
 import { type CursorPosition, fingerprintOf, readCursor } from './cursor.ts';
-import { type ReadableField, readableFields, type ReadableType } from './readable-fields.ts';
+import type { Comparison, FilterOperator, TextMatch } from './filter-operator.ts';
+import type { ReadableField } from './readable-field.ts';
+import { readableFields } from './readable-fields.ts';
+import { filterOperatorsOf } from './read-parts.ts';
 import { isSortable, MAX_SORT_KEYS, type SortKey } from './sort-key.ts';
 
 /**
@@ -36,21 +39,6 @@ export const MAX_CONDITIONS = 50;
 export const MAX_VALUES_IN_A_LIST = 100;
 export const DEFAULT_LIMIT = 25;
 export const MAX_LIMIT = 100;
-
-export type Comparison = 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte';
-export type TextMatch = 'contains' | 'startsWith';
-export type FilterOperator = Comparison | TextMatch | 'in' | 'null';
-type Operator = FilterOperator;
-
-/** Which operators a type has (ADR 0075). */
-export const FILTER_OPERATORS: Readonly<Record<ReadableType, readonly FilterOperator[]>> = {
-  text: ['eq', 'ne', 'in', 'contains', 'startsWith', 'null'],
-  slug: ['eq', 'ne', 'in', 'startsWith', 'null'],
-  enum: ['eq', 'ne', 'in', 'null'],
-  date: ['eq', 'ne', 'in', 'lt', 'lte', 'gt', 'gte', 'null'],
-  id: ['eq', 'in'],
-  time: ['lt', 'lte', 'gt', 'gte'],
-};
 
 /**
  * The mark of what `checkQuery` returned. The symbol is not exported, so
@@ -420,7 +408,7 @@ class FilterChecker {
       this.report(path, 'empty', 'A field takes at least one operator.');
       return undefined;
     }
-    const allowed = FILTER_OPERATORS[field.type];
+    const allowed = filterOperatorsOf(field.type);
     const parts: Condition[] = [];
     let failed = false;
     for (const key of keys) {
@@ -452,7 +440,7 @@ class FilterChecker {
 
   private operator(
     field: ReadableField,
-    operator: Operator,
+    operator: FilterOperator,
     input: unknown,
     path: string,
   ): Condition | undefined {

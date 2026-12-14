@@ -1,8 +1,9 @@
 import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import { MAX_SLUG_LENGTH } from '../../schema/field-rules.ts';
 import type { Perspective } from '../../schema/infer-document.ts';
+import { withDataPart } from '../field-types/data-parts.ts';
+import type { ReadableField, ReadableType } from './readable-field.ts';
 import {
   buildStorageModel,
   collectionIdOf,
@@ -28,23 +29,6 @@ import {
 /** The schema a perspective is stored in (ADR 0026). The one place that says so. */
 export function schemaOf(perspective: Perspective): StorageSchema {
   return perspective === 'published' ? 'published' : 'content';
-}
-
-/** What a value of the field is, for the operators and the checks of a query. */
-export type ReadableType = 'text' | 'slug' | 'enum' | 'date' | 'id' | 'time';
-
-export interface ReadableField {
-  /** The name a query uses: of the field, or `id`, `_createdAt`, `_updatedAt`, and in `published` `_publishedAt`. */
-  readonly name: string;
-  /** The column, from the storage model. */
-  readonly column: string;
-  readonly type: ReadableType;
-  /** Whether the column is in the locale table. */
-  readonly localized: boolean;
-  /** The values of an enum. */
-  readonly options?: readonly string[];
-  /** The longest value of a `text` or a `slug`, in code points, when the definition limits it. */
-  readonly maxLength?: number;
 }
 
 /** System columns a query may name, by the name the API gives them (ADR 0062). */
@@ -108,14 +92,7 @@ export function readableFields(
           column: column.name,
           type: field.type,
           localized,
-          ...(field.type === 'enum'
-            ? { options: field.options.map((option) => option.value) }
-            : {}),
-          ...(field.type === 'slug'
-            ? { maxLength: field.maxLength ?? MAX_SLUG_LENGTH }
-            : field.type === 'text' && field.maxLength !== undefined
-              ? { maxLength: field.maxLength }
-              : {}),
+          ...withDataPart(field, (part, one) => part.readable(one)),
         });
       } else if (!localized) {
         const system = SYSTEM_FIELDS.find(

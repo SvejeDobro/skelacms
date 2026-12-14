@@ -27,15 +27,6 @@ const isPartFile = (path: string): boolean => path.includes('/field-types/');
  * the list only shrinks, and is empty when the three parts are merged.
  */
 const NOT_MOVED_YET: Readonly<Record<string, string>> = {
-  'packages/core/src/data/hooks/generate-slug.ts': 'part two: the data layer',
-  'packages/core/src/data/migrations/storage-model.ts': 'part two: the data layer',
-  'packages/core/src/data/reads/check-value.ts': 'part two: the data layer',
-  'packages/core/src/data/reads/describe-project.ts': 'part two: the data layer',
-  'packages/core/src/data/reads/read-documents.ts': 'part two: the data layer',
-  'packages/core/src/data/reads/readable-fields.ts': 'part two: the data layer',
-  'packages/core/src/data/reads/sort-key.ts': 'part two: the data layer',
-  'packages/core/src/data/writes/check-write.ts': 'part two: the data layer',
-  'packages/core/src/data/writes/written-document.ts': 'part two: the data layer',
   'packages/admin/src/app/screens/document.tsx': 'part three: the admin',
   'packages/admin/src/app/screens/merge-screen.tsx': 'part three: the admin',
 };

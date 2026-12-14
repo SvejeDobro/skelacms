@@ -1,11 +1,7 @@
 import type { CollectionDefinition, SortRule } from '../../schema/collection-definition.ts';
-import type {
-  FieldDefinition,
-  FieldType,
-  LocalizedText,
-  Required,
-} from '../../schema/field-definition.ts';
-import { slugLimit } from '../../schema/field-rules.ts';
+import type { FieldDefinition, LocalizedText } from '../../schema/field-definition.ts';
+import { withDataPart } from '../field-types/data-parts.ts';
+import type { FieldDescription } from './field-description.ts';
 import { readableFields } from './readable-fields.ts';
 import { isSortable } from './sort-key.ts';
 
@@ -22,33 +18,6 @@ import { isSortable } from './sort-key.ts';
  * An internal contract between the admin and its server, of one version of
  * both. It is in no OpenAPI document and may change in any release.
  */
-
-export interface OptionDescription {
-  readonly value: string;
-  readonly label?: LocalizedText;
-}
-
-export interface FieldDescription {
-  readonly name: string;
-  readonly type: FieldType;
-  readonly label?: LocalizedText;
-  readonly required: Required;
-  readonly localized: boolean;
-  /** Never shown by the delivery API. The admin marks it. */
-  readonly private: boolean;
-  /** Of a text. */
-  readonly multiline?: boolean;
-  /** Of a text that has one, and of every slug: in code points. */
-  readonly maxLength?: number;
-  /** Of an enum, in the order of the definition. */
-  readonly options?: readonly OptionDescription[];
-  /** Of a slug: the field it is generated from when it is left empty. */
-  readonly from?: string;
-  /** Whether a list of the working state can be filtered by it. */
-  readonly filterable: boolean;
-  /** Whether a list of the working state can be sorted by it. */
-  readonly sortable: boolean;
-}
 
 export interface CollectionDescription {
   readonly name: string;
@@ -90,28 +59,7 @@ function describeField(
     filterable: readable !== undefined,
     sortable: readable !== undefined && isSortable(readable),
   };
-  switch (field.type) {
-    case 'text':
-      return {
-        ...common,
-        ...(field.multiline === true ? { multiline: true } : {}),
-        ...(field.maxLength === undefined ? {} : { maxLength: field.maxLength }),
-        ...query,
-      };
-    case 'slug':
-      return { ...common, maxLength: slugLimit(field), from: field.from, ...query };
-    case 'enum':
-      return {
-        ...common,
-        options: field.options.map((option) => ({
-          value: option.value,
-          ...(option.label === undefined ? {} : { label: { ...option.label } }),
-        })),
-        ...query,
-      };
-    case 'date':
-      return { ...common, ...query };
-  }
+  return { ...common, ...withDataPart(field, (part, one) => part.describe(one)), ...query };
 }
 
 /**

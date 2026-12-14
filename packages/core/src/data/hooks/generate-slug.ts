@@ -1,5 +1,6 @@
 import type { SlugField } from '../../schema/field-definition.ts';
 import { slugLimit } from '../../schema/field-rules.ts';
+import { slugFieldsOf } from '../field-types/slug.ts';
 import { columnName, localeTableName, mainTableName } from '../migrations/database-names.ts';
 import { type WriteValue, writeRefused } from '../writes/check-write.ts';
 import { WORKING } from '../writes/written-document.ts';
@@ -25,8 +26,7 @@ import { slugify } from './slugify.ts';
 export const generateSlug: BeforeWriteHook = async (context, write) => {
   const set = new Map<string, WriteValue>();
 
-  for (const [name, field] of Object.entries(context.collection.fields)) {
-    if (field.type !== 'slug') continue;
+  for (const [name, field] of slugFieldsOf(context.collection)) {
     // A slug that was sent stays. On an update, null was sent to clear it.
     const sent = write.values.get(name);
     if (typeof sent === 'string' || (write.operation === 'update' && sent === null)) continue;
