@@ -1,0 +1,49 @@
+# A hook of the scan scripts of OWASP ZAP (zap-api-scan.py --hook): before
+# ZAP shuts down, prints what it sent to the GraphQL path, by the status of
+# the answer, with a few request bodies of each status. So the log of a scan
+# shows what the scanner generated and what it attacked with, which the log
+# of the server, that holds no body, cannot.
+#
+# The database of the scan lives for one run, and the bodies are the
+# scanner's own, so nothing here is a secret.
+
+SAMPLES_OF_A_STATUS = 4
+LENGTH_OF_A_SAMPLE = 400
+PAGE = 200
+
+target_of_the_scan = None
+
+
+def zap_started(zap, target):
+    global target_of_the_scan
+    target_of_the_scan = target
+
+
+def zap_pre_shutdown(zap):
+    if target_of_the_scan is None:
+        return
+    counts = {}
+    samples = {}
+    start = 0
+    while True:
+        messages = zap.core.messages(baseurl=target_of_the_scan, start=start, count=PAGE)
+        if not isinstance(messages, list) or len(messages) == 0:
+            break
+        for message in messages:
+            first_line = message.get('responseHeader', '').split('\r\n', 1)[0].split(' ')
+            status = first_line[1] if len(first_line) > 1 else 'none'
+            counts[status] = counts.get(status, 0) + 1
+            kept = samples.setdefault(status, [])
+            body = message.get('requestBody', '')
+            # Not the first few only: the generated operations come first, the attacks later.
+            if len(kept) < SAMPLES_OF_A_STATUS and counts[status] in (1, 2, 20, 200):
+                kept.append(body)
+        start += len(messages)
+    print('What ZAP sent to ' + target_of_the_scan + ':')
+    for status in sorted(counts):
+        print('  ' + status + ': ' + str(counts[status]) + ' requests. A sample:')
+        for body in samples[status]:
+            line = ' '.join(body.split())
+            if len(line) > LENGTH_OF_A_SAMPLE:
+                line = line[:LENGTH_OF_A_SAMPLE] + ' ... (' + str(len(line)) + ' characters)'
+            print('    ' + line)

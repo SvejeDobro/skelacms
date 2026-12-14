@@ -211,13 +211,21 @@ scan() {
     zap-api-scan.py -t "openapi-$api.json" -f openapi -J "report-$api.json" -r "report-$api.html" -I
 }
 
+# How ZAP makes operations from the schema, said here and not left to its
+# defaults: a POST with a JSON body, the arguments in variables, and a depth
+# within the limits of an operation (ADR 0122: depth 8). The defaults allow
+# ten levels and send every operation twice, inline and with variables.
+readonly GRAPHQL_OPTIONS='-config graphql.requestMethod=POST_JSON -config graphql.argsType=VARIABLES -config graphql.maxQueryDepth=5 -config graphql.lenientMaxQueryDepth=false -config graphql.maxArgsDepth=5 -config graphql.optionalArgs=true -config graphql.querySplitType=LEAF'
+
 # scan_graphql <delivery|admin> <URL of the GraphQL path>
 #
 # The scanner reads the schema from a file and makes operations from it,
-# mutations too. It does not ask the server for the schema.
+# mutations too. It does not ask the server for the schema. The hook prints
+# a sample of what it sent.
 scan_graphql() {
   local api="$1" url="$2"
   node "$REPO_ROOT/scripts/write-graphql-schema.ts" "$api" "$DIR/schema-$api.graphql"
+  cp "$REPO_ROOT/scripts/zap/sample-requests.py" "$DIR/sample-requests.py"
   if [[ -z "$WITH_ZAP" ]]; then
     printf 'Skipped the scan of the GraphQL path of the %s API (--without-zap).\n' "$api"
     return 0
@@ -226,6 +234,7 @@ scan_graphql() {
     --volume "$DIR:/zap/wrk:rw" \
     "$ZAP_IMAGE" \
     zap-api-scan.py -t "$url" -f graphql --schema "schema-$api.graphql" \
+    -z "$GRAPHQL_OPTIONS" --hook=/zap/wrk/sample-requests.py \
     -J "report-$api-graphql.json" -r "report-$api-graphql.html" -I
 }
 
