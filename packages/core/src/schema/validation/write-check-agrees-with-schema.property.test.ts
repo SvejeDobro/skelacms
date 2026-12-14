@@ -69,6 +69,20 @@ const field: fc.Arbitrary<Omit<FieldDefinition, 'id'>> = fc.oneof(
     .uniqueArray(fc.constantFrom(...OPTIONS), { minLength: 1, maxLength: 4 })
     .map((values) => ({ type: 'enum' as const, options: values.map((value) => ({ value })) })),
   fc.constant({ type: 'date' as const }),
+  // Limits around zero, so that a small number falls on both sides of them.
+  fc
+    .uniqueArray(fc.integer({ min: -3, max: 3 }), { maxLength: 2 })
+    .chain((limits) => fc.tuple(fc.constant(limits), fc.boolean()))
+    .map(([[first, second], isUpper]) => ({
+      type: 'integer' as const,
+      ...(first === undefined
+        ? {}
+        : second === undefined
+          ? isUpper
+            ? { max: first }
+            : { min: first }
+          : { min: Math.min(first, second), max: Math.max(first, second) }),
+    })),
 );
 
 const collection: fc.Arbitrary<CollectionDefinition> = fc
@@ -125,6 +139,12 @@ const value = fc.oneof(
     weight: 2,
     arbitrary: fc.oneof(
       fc.integer(),
+      // Numbers on both sides of the limits of an integer field, numbers
+      // that are not whole, and the ends of 32 bits with what lies beyond.
+      fc.integer({ min: -5, max: 5 }),
+      fc.double(),
+      fc.constantFrom(5.5, -0, 2_147_483_647, 2_147_483_648, -2_147_483_648, -2_147_483_649),
+      fc.constantFrom('5', '-1', '0', '5.0'),
       fc.boolean(),
       fc.array(fc.string(), { maxLength: 2 }),
       fc.dictionary(fc.string(), fc.string(), { maxKeys: 2 }),
@@ -141,7 +161,9 @@ const input = fc.dictionary(
   { maxKeys: 5 },
 );
 
-const ajv = new Ajv({ allErrors: false, formats: { date: true } });
+// "int32" is a word of OpenAPI that says nothing Ajv checks: the range of
+// 32 bits is in "minimum" and "maximum", which the description always has.
+const ajv = new Ajv({ allErrors: false, formats: { date: true, int32: true } });
 
 function accepts(given: CollectionDefinition, sent: unknown): boolean {
   // An update, so that "required" and defaults play no part.

@@ -3,7 +3,23 @@ import type { CheckRule, ColumnCollation, ColumnType } from '../migrations/stora
 import type { EveryFieldDescription, FieldDescriptionByType } from '../reads/field-description.ts';
 import type { ReadableField } from '../reads/readable-field.ts';
 import type { ReadPart } from '../reads/read-part.ts';
+import type { ValueByKind } from '../value-kind.ts';
 import type { Found } from '../writes/write-rule.ts';
+
+/**
+ * The kind of value each field type holds (plan repository, ADR 0154). A
+ * type that is missing here has no part: `DataPart` does not compile.
+ */
+export interface ValueKindByType {
+  readonly text: 'text';
+  readonly slug: 'text';
+  readonly enum: 'text';
+  readonly date: 'text';
+  readonly integer: 'number';
+}
+
+/** A value of a field of one type. */
+export type ValueOfType<Type extends FieldType> = ValueByKind[ValueKindByType[Type]];
 
 /**
  * What the data layer knows of one field type (plan repository, ADR 0146):
@@ -12,6 +28,11 @@ import type { Found } from '../writes/write-rule.ts';
  * holds them all.
  */
 export interface DataPart<Type extends FieldType> {
+  /**
+   * The kind of its value (ADR 0154). Generic code checks it before this
+   * part is handed anything, at every door a value comes in by.
+   */
+  readonly kind: ValueKindByType[Type];
   /** The type of its column. */
   readonly columnType: ColumnType;
   /** The collation its column is declared with, or null for that of the database (ADR 0077). */
@@ -28,13 +49,13 @@ export interface DataPart<Type extends FieldType> {
   readonly emptyStringIsNoValue: boolean;
   /**
    * Checks a value against the rules of the field: what comes after the
-   * checks every value gets (its size, and that it is text), in the fixed
-   * order of a write (ADR 0061).
+   * checks generic code makes (the kind, and for text its size and that it
+   * is text), in the fixed order of a write (ADR 0061, 0154).
    */
   readonly checkWrite: (
     name: string,
     field: FieldDefinitionByType[Type],
-    value: string,
+    value: ValueOfType<Type>,
   ) => Found | undefined;
   /**
    * What the admin is told of a field of this type: what it is told of
@@ -49,5 +70,5 @@ export interface DataPart<Type extends FieldType> {
     field: FieldDefinitionByType[Type],
   ) => Pick<ReadableField, 'options' | 'maxLength'>;
   /** How a query filters by it, sorts by it and selects it. */
-  readonly read: ReadPart;
+  readonly read: ReadPart<ValueKindByType[Type]>;
 }

@@ -43,6 +43,15 @@ const Check = Type.Union([
   Type.Object({ rule: Type.Literal('slugFormat'), column: Type.String() }, strict),
   Type.Object({ rule: Type.Literal('notEmpty'), column: Type.String() }, strict),
   Type.Object({ rule: Type.Literal('oneOf'), column: Type.String(), values: names }, strict),
+  Type.Object(
+    {
+      rule: Type.Literal('range'),
+      column: Type.String(),
+      min: Type.Optional(Type.Integer()),
+      max: Type.Optional(Type.Integer()),
+    },
+    strict,
+  ),
 ]);
 
 const Constraint = Type.Union([

@@ -25,6 +25,31 @@
         }
       },
       "retiredFields": {}
+    },
+    "col_m67jtviq": {
+      "name": "samples",
+      "hash": "v1:sha256:4da36b8373b5e104a63430a5a22b2f8caade54f0b8238d8bf8f1b27a69dbf447",
+      "fields": {
+        "fld_8pybsq72": {
+          "name": "rank"
+        },
+        "fld_a4jqez3g": {
+          "name": "kind"
+        },
+        "fld_b26qdnni": {
+          "name": "count"
+        },
+        "fld_caphf56d": {
+          "name": "day"
+        },
+        "fld_u5gevden": {
+          "name": "code"
+        },
+        "fld_znrdikhe": {
+          "name": "name"
+        }
+      },
+      "retiredFields": {}
     }
   }
 }

@@ -13,4 +13,6 @@ export type CheckRule =
   | { readonly rule: 'slugFormat'; readonly column: string }
   /** The column never holds the empty string: an empty text is no value (ADR 0097). */
   | { readonly rule: 'notEmpty'; readonly column: string }
-  | { readonly rule: 'oneOf'; readonly column: string; readonly values: readonly string[] };
+  | { readonly rule: 'oneOf'; readonly column: string; readonly values: readonly string[] }
+  /** The limits of a number, either or both: one constraint for the two (ADR 0154). */
+  | { readonly rule: 'range'; readonly column: string; readonly min?: number; readonly max?: number };

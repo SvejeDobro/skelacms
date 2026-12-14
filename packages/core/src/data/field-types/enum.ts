@@ -4,6 +4,7 @@ import { describedAs } from './described-as.ts';
 import type { DataPart } from './data-part.ts';
 
 export const enumData: DataPart<'enum'> = {
+  kind: 'text',
   columnType: 'text',
   // Compared byte by byte (ADR 0077).
   collation: 'C',
@@ -37,6 +38,7 @@ export const enumData: DataPart<'enum'> = {
     }),
   readable: (field) => ({ options: field.options.map((option) => option.value) }),
   read: {
+    kind: 'text',
     operators: ['eq', 'ne', 'in', 'null'],
     checkValue: (field, input) =>
       field.options?.includes(input) === true

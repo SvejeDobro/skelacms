@@ -28,6 +28,7 @@ import styles from './document.module.css';
 import { MergeScreen } from './merge-screen.tsx';
 import {
   changesOf,
+  sentOf,
   emptyRequired,
   type FormValues,
   isRequiredOnSave,
@@ -338,10 +339,13 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
     const outcome = await run(
       () =>
         from === undefined
-          ? client.create(collection.name, changes, { locale })
-          : client.update(collection.name, { id: from.id, version: from._version }, changes, {
-              locale,
-            }),
+          ? client.create(collection.name, sentOf(changes, fields), { locale })
+          : client.update(
+              collection.name,
+              { id: from.id, version: from._version },
+              sentOf(changes, fields),
+              { locale },
+            ),
       'saveFailed',
     );
     if (outcome === undefined) return;

@@ -3,11 +3,12 @@ import type {
   FieldDefinitionByType,
   FieldType,
 } from '../../schema/field-definition.ts';
-import type { ReadPart } from '../reads/read-part.ts';
+import type { AnyReadPart } from '../reads/read-part.ts';
 
 import type { DataPart } from './data-part.ts';
 import { dateData } from './date.ts';
 import { enumData } from './enum.ts';
+import { integerData } from './integer.ts';
 import { slugData } from './slug.ts';
 import { textData } from './text.ts';
 
@@ -20,6 +21,7 @@ export const DATA_PARTS = {
   slug: slugData,
   enum: enumData,
   date: dateData,
+  integer: integerData,
 } satisfies { readonly [Type in FieldType]: DataPart<Type> };
 
 /** How a query reads each field type: the `read` of every part, by type. */
@@ -28,7 +30,8 @@ export const FIELD_READ_PARTS = {
   slug: slugData.read,
   enum: enumData.read,
   date: dateData.read,
-} satisfies Readonly<Record<FieldType, ReadPart>>;
+  integer: integerData.read,
+} satisfies Readonly<Record<FieldType, AnyReadPart>>;
 
 /** What is done with a field and the part of its type. */
 export type WithDataPart<Result> = <Type extends FieldType>(
@@ -53,5 +56,7 @@ export function withDataPart<Result>(field: FieldDefinition, use: WithDataPart<R
       return use(DATA_PARTS.enum, field);
     case 'date':
       return use(DATA_PARTS.date, field);
+    case 'integer':
+      return use(DATA_PARTS.integer, field);
   }
 }

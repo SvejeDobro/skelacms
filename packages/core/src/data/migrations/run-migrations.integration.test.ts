@@ -8,6 +8,7 @@ import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
 import { bootstrapDatabase } from '../bootstrap-database.ts';
 import type { InstallationRoles } from '../role-names.ts';
+import { samples } from '../../testing/collections/samples/collection.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { runMigrations } from './run-migrations.ts';
 import { hashStorageModel } from './storage-hash.ts';
@@ -679,18 +680,21 @@ describe('the migration of the collections of this repository', () => {
       .sort()
       .map((name) => ({ name, content: readFileSync(join(FOLDER, name), 'utf8') }));
 
-  test('applies to an empty database and leaves the storage model of articles', async () => {
+  test('applies to an empty database and leaves the storage model of the test collections', async () => {
     const result = await migrate(committed());
     expect(result.migrations.map((migration) => migration.file)).toEqual([
       '0001_create_articles.sql',
+      '0002_create_samples.sql',
     ]);
-    // The definitions of today, not the ones of the day the file was generated.
-    expect(result.storageHash).toBe(hashStorageModel(first));
+    // The definitions of today, not the ones of the day the files were generated.
+    expect(result.storageHash).toBe(hashStorageModel(modelOf(ARTICLES, samples)));
     expect(await tables()).toEqual([
       'content.articles',
       'content.articles__locales',
+      'content.samples',
       'published.articles',
       'published.articles__locales',
+      'published.samples',
     ]);
     // A second run compares the catalog with the committed snapshot.
     expect((await migrate(committed())).migrations).toEqual([]);

@@ -55,6 +55,66 @@ describe('reading the definition of a CHECK', () => {
     });
   });
 
+  test('the limits of a number: both, one, and one below zero', () => {
+    expect(readCheckDefinition('CHECK (((count >= 1) AND (count <= 600)))')).toEqual({
+      rule: 'range',
+      column: 'count',
+      min: 1,
+      max: 600,
+    });
+    expect(
+      readCheckDefinition("CHECK (((count >= '-10'::integer) AND (count <= 1000)))"),
+    ).toEqual({ rule: 'range', column: 'count', min: -10, max: 1000 });
+    expect(
+      readCheckDefinition(
+        "CHECK (((count >= '-2147483648'::integer) AND (count <= '-1'::integer)))",
+      ),
+    ).toEqual({ rule: 'range', column: 'count', min: -2_147_483_648, max: -1 });
+    expect(readCheckDefinition('CHECK ((count >= 0))')).toEqual({
+      rule: 'range',
+      column: 'count',
+      min: 0,
+    });
+    expect(readCheckDefinition("CHECK ((count <= '-5'::integer))")).toEqual({
+      rule: 'range',
+      column: 'count',
+      max: -5,
+    });
+    expect(readCheckDefinition('CHECK ((("readingMinutes" >= 1) AND ("readingMinutes" <= 2)))')).toEqual({
+      rule: 'range',
+      column: 'readingMinutes',
+      min: 1,
+      max: 2,
+    });
+  });
+
+  test.each([
+    // Another operator, another column, an order we never write, and more than the two limits.
+    'CHECK ((count > 1))',
+    'CHECK ((count < 600))',
+    'CHECK ((count <> 5))',
+    'CHECK (((count >= 1) AND (rank <= 600)))',
+    'CHECK (((count <= 600) AND (count >= 1)))',
+    'CHECK (((count >= 1) AND (count >= 2)))',
+    'CHECK (((count >= 1) OR (count <= 600)))',
+    'CHECK (((count >= 1) AND (count <= 600) AND true))',
+    'CHECK (((count >= 1) AND (count <= 600))) NOT VALID',
+    'CHECK ((((count >= 1) AND (count <= 600)) OR (count IS NULL)))',
+    // What is no whole number as PostgreSQL writes one.
+    'CHECK ((count >= 1.5))',
+    'CHECK ((count >= 01))',
+    'CHECK ((count >= -5))',
+    "CHECK ((count >= '5'::integer))",
+    "CHECK ((count >= '-5'::bigint))",
+    "CHECK ((count >= '-0'::integer))",
+    'CHECK ((count >= 99999999999999999999))',
+    'CHECK ((count >= (1)::numeric))',
+    'CHECK ((count >= rank))',
+    'CHECK (((count + 1) >= 1))',
+  ])('%s is not read as the limits of a number', (definition) => {
+    expect(readCheckDefinition(definition)?.rule).not.toBe('range');
+  });
+
   test('a column whose name PostgreSQL quotes', () => {
     expect(readCheckDefinition('CHECK ((char_length("publishedOn") <= 5))')).toMatchObject({
       column: 'publishedOn',

@@ -4,6 +4,7 @@ import { MAX_SORTABLE_TEXT_LENGTH } from '../../schema/field-rules.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { Perspective } from '../../schema/infer-document.ts';
 import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
+import { type FieldValue, hasKind } from '../value-kind.ts';
 import { checkValue } from './check-value.ts';
 import { type CursorPosition, fingerprintOf, readCursor } from './cursor.ts';
 import type { Comparison, FilterOperator, TextMatch } from './filter-operator.ts';
@@ -66,9 +67,9 @@ type ConditionShape =
       readonly kind: 'compare';
       readonly field: ReadableField;
       readonly operator: Comparison;
-      readonly value: string;
+      readonly value: FieldValue;
     }
-  | { readonly kind: 'in'; readonly field: ReadableField; readonly values: readonly string[] }
+  | { readonly kind: 'in'; readonly field: ReadableField; readonly values: readonly FieldValue[] }
   | {
       readonly kind: 'match';
       readonly field: ReadableField;
@@ -464,7 +465,7 @@ class FilterChecker {
         this.report(path, 'tooManyValues', `"in" takes at most ${MAX_VALUES_IN_A_LIST} values.`);
         return undefined;
       }
-      const values: string[] = [];
+      const values: FieldValue[] = [];
       let failed = false;
       for (const [index, item] of (input as unknown[]).entries()) {
         const value = this.value(field, item, `${path}[${index}]`);
@@ -475,13 +476,19 @@ class FilterChecker {
     }
     const value = this.value(field, input, path);
     if (value === undefined) return undefined;
-    return operator === 'contains' || operator === 'startsWith'
-      ? checked({ kind: 'match', field, operator, value })
-      : checked({ kind: 'compare', field, operator, value });
+    if (operator === 'contains' || operator === 'startsWith') {
+      // Only a type of the kind text has these operators; the kind was checked.
+      if (!hasKind('text', value)) {
+        this.report(path, 'type', 'This operator compares text.');
+        return undefined;
+      }
+      return checked({ kind: 'match', field, operator, value });
+    }
+    return checked({ kind: 'compare', field, operator, value });
   }
 
   /** A value of the type of the field, as it will be bound. */
-  private value(field: ReadableField, input: unknown, path: string): string | undefined {
+  private value(field: ReadableField, input: unknown, path: string): FieldValue | undefined {
     const result = checkValue(field, input);
     if (result.ok) return result.value;
     this.report(path, result.rule, result.message);

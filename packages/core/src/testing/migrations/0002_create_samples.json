@@ -1,0 +1,1286 @@
+{
+  "modelVersion": 1,
+  "tables": [
+    {
+      "key": "col_7d5ycgx6",
+      "schema": "content",
+      "name": "articles",
+      "columns": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": "uuidv7",
+          "collation": null
+        },
+        {
+          "key": "_created_at",
+          "name": "_created_at",
+          "type": "timestamptz(3)",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_created_by",
+          "name": "_created_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_published_at",
+          "name": "_published_at",
+          "type": "timestamptz(3)",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_published_version",
+          "name": "_published_version",
+          "type": "integer",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_updated_at",
+          "name": "_updated_at",
+          "type": "timestamptz(3)",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_updated_by",
+          "name": "_updated_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_version",
+          "name": "_version",
+          "type": "integer",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_dfbki4zr",
+          "name": "internal_notes",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_y93kweyg",
+          "name": "published_on",
+          "type": "date",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_5jgkfims",
+          "name": "status",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": "C"
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_5jgkfims_options_check",
+          "check": {
+            "rule": "oneOf",
+            "column": "status",
+            "values": [
+              "idea",
+              "ready",
+              "writing"
+            ]
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_dfbki4zr_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "internal_notes",
+            "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_dfbki4zr_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "internal_notes"
+          }
+        },
+        {
+          "kind": "primaryKey",
+          "name": "col_7d5ycgx6_pk",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "col_7d5ycgx6_created_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_created_at",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_5jgkfims_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "status",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_5jgkfims_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "status",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_y93kweyg_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "published_on",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_y93kweyg_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "published_on",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_7d5ycgx6_updated_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_updated_at",
+            "id"
+          ],
+          "order": "ascending"
+        }
+      ],
+      "grants": [
+        {
+          "role": "admin",
+          "privileges": [
+            "select",
+            "insert",
+            "update",
+            "delete"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "col_7d5ycgx6/locales",
+      "schema": "content",
+      "name": "articles__locales",
+      "columns": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": "uuidv7",
+          "collation": null
+        },
+        {
+          "key": "_document_id",
+          "name": "_document_id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_locale",
+          "name": "_locale",
+          "type": "text",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_njp57ye3",
+          "name": "body",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_tifuuzpi",
+          "name": "slug",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": "C"
+        },
+        {
+          "key": "fld_r5fm3mt5",
+          "name": "title",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_njp57ye3_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "body"
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_r5fm3mt5_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "title",
+            "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_r5fm3mt5_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "title"
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_tifuuzpi_format_check",
+          "check": {
+            "rule": "slugFormat",
+            "column": "slug"
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_tifuuzpi_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "slug",
+            "max": 200
+          }
+        },
+        {
+          "kind": "foreignKey",
+          "name": "col_7d5ycgx6_locales_document_fk",
+          "columns": [
+            "_document_id"
+          ],
+          "referencedTable": "articles",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "cascade"
+        },
+        {
+          "kind": "unique",
+          "name": "col_7d5ycgx6_locales_document_locale_key",
+          "columns": [
+            "_document_id",
+            "_locale"
+          ]
+        },
+        {
+          "kind": "primaryKey",
+          "name": "col_7d5ycgx6_locales_pk",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "col_7d5ycgx6_fld_tifuuzpi_key",
+          "isUnique": true,
+          "columns": [
+            "_locale",
+            "slug"
+          ],
+          "order": "ascending"
+        }
+      ],
+      "grants": [
+        {
+          "role": "admin",
+          "privileges": [
+            "select",
+            "insert",
+            "update",
+            "delete"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "col_m67jtviq",
+      "schema": "content",
+      "name": "samples",
+      "columns": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": "uuidv7",
+          "collation": null
+        },
+        {
+          "key": "_created_at",
+          "name": "_created_at",
+          "type": "timestamptz(3)",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_created_by",
+          "name": "_created_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_published_at",
+          "name": "_published_at",
+          "type": "timestamptz(3)",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_published_version",
+          "name": "_published_version",
+          "type": "integer",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_updated_at",
+          "name": "_updated_at",
+          "type": "timestamptz(3)",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_updated_by",
+          "name": "_updated_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_version",
+          "name": "_version",
+          "type": "integer",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_u5gevden",
+          "name": "code",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": "C"
+        },
+        {
+          "key": "fld_b26qdnni",
+          "name": "count",
+          "type": "integer",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_caphf56d",
+          "name": "day",
+          "type": "date",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_a4jqez3g",
+          "name": "kind",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": "C"
+        },
+        {
+          "key": "fld_znrdikhe",
+          "name": "name",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_8pybsq72",
+          "name": "rank",
+          "type": "integer",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_a4jqez3g_options_check",
+          "check": {
+            "rule": "oneOf",
+            "column": "kind",
+            "values": [
+              "large",
+              "medium",
+              "small"
+            ]
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_b26qdnni_range_check",
+          "check": {
+            "rule": "range",
+            "column": "count",
+            "min": -10,
+            "max": 1000
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_u5gevden_format_check",
+          "check": {
+            "rule": "slugFormat",
+            "column": "code"
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_u5gevden_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "code",
+            "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_znrdikhe_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "name",
+            "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_znrdikhe_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "name"
+          }
+        },
+        {
+          "kind": "primaryKey",
+          "name": "col_m67jtviq_pk",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "col_m67jtviq_created_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_created_at",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_m67jtviq_fld_a4jqez3g_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "kind",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_m67jtviq_fld_a4jqez3g_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "kind",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_m67jtviq_fld_b26qdnni_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "count",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_m67jtviq_fld_b26qdnni_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "count",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_m67jtviq_fld_caphf56d_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "day",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_m67jtviq_fld_caphf56d_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "day",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_m67jtviq_fld_u5gevden_key",
+          "isUnique": true,
+          "columns": [
+            "code"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_m67jtviq_updated_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_updated_at",
+            "id"
+          ],
+          "order": "ascending"
+        }
+      ],
+      "grants": [
+        {
+          "role": "admin",
+          "privileges": [
+            "select",
+            "insert",
+            "update",
+            "delete"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "col_7d5ycgx6",
+      "schema": "published",
+      "name": "articles",
+      "columns": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": "uuidv7",
+          "collation": null
+        },
+        {
+          "key": "_created_at",
+          "name": "_created_at",
+          "type": "timestamptz(3)",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_created_by",
+          "name": "_created_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_published_at",
+          "name": "_published_at",
+          "type": "timestamptz(3)",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_published_by",
+          "name": "_published_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_published_version",
+          "name": "_published_version",
+          "type": "integer",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_updated_at",
+          "name": "_updated_at",
+          "type": "timestamptz(3)",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_updated_by",
+          "name": "_updated_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_version",
+          "name": "_version",
+          "type": "integer",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_y93kweyg",
+          "name": "published_on",
+          "type": "date",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_5jgkfims",
+          "name": "status",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": "C"
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_5jgkfims_options_check",
+          "check": {
+            "rule": "oneOf",
+            "column": "status",
+            "values": [
+              "idea",
+              "ready",
+              "writing"
+            ]
+          }
+        },
+        {
+          "kind": "primaryKey",
+          "name": "col_7d5ycgx6_pk",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "col_7d5ycgx6_created_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_created_at",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_5jgkfims_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "status",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_5jgkfims_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "status",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_y93kweyg_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "published_on",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_fld_y93kweyg_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "published_on",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_7d5ycgx6_published_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_published_at",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_7d5ycgx6_updated_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_updated_at",
+            "id"
+          ],
+          "order": "ascending"
+        }
+      ],
+      "grants": [
+        {
+          "role": "admin",
+          "privileges": [
+            "select",
+            "insert",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "role": "delivery",
+          "privileges": [
+            "select"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "col_7d5ycgx6/locales",
+      "schema": "published",
+      "name": "articles__locales",
+      "columns": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": "uuidv7",
+          "collation": null
+        },
+        {
+          "key": "_document_id",
+          "name": "_document_id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_locale",
+          "name": "_locale",
+          "type": "text",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_njp57ye3",
+          "name": "body",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_tifuuzpi",
+          "name": "slug",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": "C"
+        },
+        {
+          "key": "fld_r5fm3mt5",
+          "name": "title",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_njp57ye3_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "body"
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_r5fm3mt5_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "title",
+            "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_r5fm3mt5_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "title"
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_tifuuzpi_format_check",
+          "check": {
+            "rule": "slugFormat",
+            "column": "slug"
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_7d5ycgx6_fld_tifuuzpi_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "slug",
+            "max": 200
+          }
+        },
+        {
+          "kind": "foreignKey",
+          "name": "col_7d5ycgx6_locales_document_fk",
+          "columns": [
+            "_document_id"
+          ],
+          "referencedTable": "articles",
+          "referencedColumns": [
+            "id"
+          ],
+          "onDelete": "cascade"
+        },
+        {
+          "kind": "unique",
+          "name": "col_7d5ycgx6_locales_document_locale_key",
+          "columns": [
+            "_document_id",
+            "_locale"
+          ]
+        },
+        {
+          "kind": "primaryKey",
+          "name": "col_7d5ycgx6_locales_pk",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "col_7d5ycgx6_fld_tifuuzpi_key",
+          "isUnique": true,
+          "columns": [
+            "_locale",
+            "slug"
+          ],
+          "order": "ascending"
+        }
+      ],
+      "grants": [
+        {
+          "role": "admin",
+          "privileges": [
+            "select",
+            "insert",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "role": "delivery",
+          "privileges": [
+            "select"
+          ]
+        }
+      ]
+    },
+    {
+      "key": "col_m67jtviq",
+      "schema": "published",
+      "name": "samples",
+      "columns": [
+        {
+          "key": "id",
+          "name": "id",
+          "type": "uuid",
+          "isNullable": false,
+          "default": "uuidv7",
+          "collation": null
+        },
+        {
+          "key": "_created_at",
+          "name": "_created_at",
+          "type": "timestamptz(3)",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_created_by",
+          "name": "_created_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_published_at",
+          "name": "_published_at",
+          "type": "timestamptz(3)",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_published_by",
+          "name": "_published_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_published_version",
+          "name": "_published_version",
+          "type": "integer",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_updated_at",
+          "name": "_updated_at",
+          "type": "timestamptz(3)",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_updated_by",
+          "name": "_updated_by",
+          "type": "uuid",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "_version",
+          "name": "_version",
+          "type": "integer",
+          "isNullable": false,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_u5gevden",
+          "name": "code",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": "C"
+        },
+        {
+          "key": "fld_b26qdnni",
+          "name": "count",
+          "type": "integer",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_caphf56d",
+          "name": "day",
+          "type": "date",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_a4jqez3g",
+          "name": "kind",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": "C"
+        },
+        {
+          "key": "fld_znrdikhe",
+          "name": "name",
+          "type": "text",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        },
+        {
+          "key": "fld_8pybsq72",
+          "name": "rank",
+          "type": "integer",
+          "isNullable": true,
+          "default": null,
+          "collation": null
+        }
+      ],
+      "constraints": [
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_a4jqez3g_options_check",
+          "check": {
+            "rule": "oneOf",
+            "column": "kind",
+            "values": [
+              "large",
+              "medium",
+              "small"
+            ]
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_b26qdnni_range_check",
+          "check": {
+            "rule": "range",
+            "column": "count",
+            "min": -10,
+            "max": 1000
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_u5gevden_format_check",
+          "check": {
+            "rule": "slugFormat",
+            "column": "code"
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_u5gevden_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "code",
+            "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_znrdikhe_max_length_check",
+          "check": {
+            "rule": "maxLength",
+            "column": "name",
+            "max": 200
+          }
+        },
+        {
+          "kind": "check",
+          "name": "col_m67jtviq_fld_znrdikhe_not_empty_check",
+          "check": {
+            "rule": "notEmpty",
+            "column": "name"
+          }
+        },
+        {
+          "kind": "primaryKey",
+          "name": "col_m67jtviq_pk",
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "col_m67jtviq_created_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_created_at",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_m67jtviq_fld_a4jqez3g_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "kind",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_m67jtviq_fld_a4jqez3g_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "kind",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_m67jtviq_fld_b26qdnni_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "count",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_m67jtviq_fld_b26qdnni_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "count",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_m67jtviq_fld_caphf56d_asc_idx",
+          "isUnique": false,
+          "columns": [
+            "day",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_m67jtviq_fld_caphf56d_desc_idx",
+          "isUnique": false,
+          "columns": [
+            "day",
+            "id"
+          ],
+          "order": "descendingNullsLast"
+        },
+        {
+          "name": "col_m67jtviq_fld_u5gevden_key",
+          "isUnique": true,
+          "columns": [
+            "code"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_m67jtviq_published_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_published_at",
+            "id"
+          ],
+          "order": "ascending"
+        },
+        {
+          "name": "col_m67jtviq_updated_at_idx",
+          "isUnique": false,
+          "columns": [
+            "_updated_at",
+            "id"
+          ],
+          "order": "ascending"
+        }
+      ],
+      "grants": [
+        {
+          "role": "admin",
+          "privileges": [
+            "select",
+            "insert",
+            "update",
+            "delete"
+          ]
+        },
+        {
+          "role": "delivery",
+          "privileges": [
+            "select"
+          ]
+        }
+      ]
+    }
+  ]
+}

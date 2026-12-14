@@ -17,6 +17,7 @@ import { flag, LocalizedText, strict, text } from './field-schema-options.ts';
 import { DateFieldSchema } from './field-types/date.ts';
 import { EnumFieldSchema } from './field-types/enum.ts';
 import { SlugFieldSchema } from './field-types/slug.ts';
+import { IntegerFieldSchema } from './field-types/integer.ts';
 import { TextFieldSchema } from './field-types/text.ts';
 
 /**
@@ -28,6 +29,7 @@ export const FieldDefinitionSchema = Type.Union([
   SlugFieldSchema,
   EnumFieldSchema,
   DateFieldSchema,
+  IntegerFieldSchema,
 ]);
 
 const fieldName = Type.String({ description: 'the name of a field' });

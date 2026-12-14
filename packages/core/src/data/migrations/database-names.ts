@@ -45,6 +45,7 @@ export const OBJECT_NAMES = {
     `${collectionId}_${fieldId}_not_empty_check`,
   enumOptions: (collectionId: string, fieldId: string) =>
     `${collectionId}_${fieldId}_options_check`,
+  range: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_range_check`,
   unique: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_key`,
   /** The two indexes of `index: true` (ADR 0100). */
   ascending: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_asc_idx`,

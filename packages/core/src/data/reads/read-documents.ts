@@ -4,7 +4,8 @@ import { icuCollationOf } from '../collation.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { InferDocument, Perspective } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
-import { notFound, stored } from '../document-values.ts';
+import { notFound, storedAs } from '../document-values.ts';
+import { type FieldValue, hasKind } from '../value-kind.ts';
 import { localeTableName, mainTableName } from '../migrations/database-names.ts';
 import { queryFailed } from '../query-failed.ts';
 import type { RequestContext } from '../request-context.ts';
@@ -228,7 +229,7 @@ export function buildSelect(
 function beyond(
   expression: ExpressionBuilder<Tables, string>,
   sort: readonly SortKey[],
-  position: readonly (string | null)[],
+  position: readonly (FieldValue | null)[],
   build: Build,
 ): Expression<SqlBool> {
   // When no key can be empty and all run the same way, the position is one
@@ -314,8 +315,11 @@ function cursorOf(
   query: CheckedQuery,
   row: Readonly<Record<string, unknown>>,
 ): string {
-  const values = query.sort.slice(0, -1).map((key) => stored(row[key.field.column]));
-  const id = stored(row['id']);
+  // Each of the kind of its sort field: what the row holds goes into the cursor as it is.
+  const values = query.sort
+    .slice(0, -1)
+    .map((key) => storedAs(readPartOf(key.field).kind, row[key.field.column]));
+  const id = storedAs('text', row['id']);
   const cursor =
     id === null ? undefined : writeCursor({ values, id }, query.fingerprint, query.sort);
   if (cursor === undefined) {
@@ -437,7 +441,7 @@ export function escapedForLike(value: string): string {
 function compared(
   column: ReturnType<typeof columnOf>,
   operator: Comparison,
-  value: string,
+  value: FieldValue,
 ): Expression<SqlBool> {
   switch (operator) {
     case 'eq':
@@ -508,10 +512,10 @@ function documentOf(
 ): Record<string, unknown> {
   const document: Record<string, unknown> = {};
   for (const field of query.fields.values()) {
-    const value = stored(row[field.column]);
+    const value = storedAs(readPartOf(field).kind, row[field.column]);
     if (
-      (field.type === 'id' && (value === null || !UUID_AS_STORED.test(value))) ||
-      (field.type === 'time' && (value === null || !TIME.test(value)))
+      (field.type === 'id' && (!hasKind('text', value) || !UUID_AS_STORED.test(value))) ||
+      (field.type === 'time' && (!hasKind('text', value) || !TIME.test(value)))
     ) {
       throw new TypeError('The database returned system columns that are not what a document has.');
     }

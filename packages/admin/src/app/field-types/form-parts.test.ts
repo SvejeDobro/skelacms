@@ -30,6 +30,37 @@ describe('the registry of the admin', () => {
     for (const part of Object.values(FORM_PARTS)) expect(part.ruleOf('required')).toBe('required');
   });
 
+  test('a value that is of another kind than the field takes reads by the type', () => {
+    expect(FORM_PARTS.integer.ruleOf('type')).toBe('typeInteger');
+    expect(FORM_PARTS.integer.ruleOf('min')).toBe('min');
+    expect(FORM_PARTS.text.ruleOf('type')).toBe('type');
+  });
+
+  test('a form keeps a number as the text an editor typed, and a save sends a number (ADR 0154)', () => {
+    const { asTyped, asSent } = FORM_PARTS.integer;
+    expect([asTyped(5), asTyped(0), asTyped(-10)]).toEqual(['5', '0', '-10']);
+    expect([asSent('5'), asSent('0'), asSent('-10'), asSent(' 42 ')]).toEqual([5, 0, -10, 42]);
+    // A number of the kind the server takes; whether it fits the field, the server says.
+    expect(asSent('2147483648')).toBe(2_147_483_648);
+  });
+
+  test.each(['5.5', '5,5', '1 000', '1e3', '0x10', '05', '+5', '--5', '5-', 'pet', '٥', ' '])(
+    'what is no whole number ("%s") is sent as it was typed: nothing is guessed, the server refuses it',
+    (typed) => {
+      expect(FORM_PARTS.integer.asSent(typed)).toBe(typed);
+    },
+  );
+
+  test('a text stays the text it is, in both directions', () => {
+    for (const type of ['text', 'slug', 'enum', 'date'] as const) {
+      expect(FORM_PARTS[type].asSent('5')).toBe('5');
+      expect(FORM_PARTS[type].asTyped('5')).toBe('5');
+      // What is no text is shown as no value, never as text made of it.
+      expect(FORM_PARTS[type].asTyped(5)).toBe('');
+    }
+    expect(FORM_PARTS.integer.asTyped('5')).toBe('');
+  });
+
   test('only a text is in a language', () => {
     expect(
       Object.entries(FORM_PARTS)

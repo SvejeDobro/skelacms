@@ -99,6 +99,7 @@ export const en: Texts<'en'> = {
     formatSlug:
       'A slug has lowercase letters, digits and single hyphens between them, and nothing else.',
     formatDate: 'This is not a date of the calendar.',
+    typeInteger: 'This is not a whole number.',
     min: 'This is below what the field allows.',
     max: 'This is above what the field allows.',
     generated: 'No slug could be made from the title. Type one.',

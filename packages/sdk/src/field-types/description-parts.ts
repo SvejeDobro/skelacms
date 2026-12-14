@@ -5,6 +5,7 @@ import { type Check, passes } from '../checks.ts';
 import { dateDescription } from './date.ts';
 import type { DescriptionPart } from './description-part.ts';
 import { enumDescription } from './enum.ts';
+import { integerDescription } from './integer.ts';
 import { slugDescription } from './slug.ts';
 import { textDescription } from './text.ts';
 
@@ -17,6 +18,7 @@ export const DESCRIPTION_PARTS = {
   slug: slugDescription,
   enum: enumDescription,
   date: dateDescription,
+  integer: integerDescription,
 } satisfies { readonly [Type in FieldType]: DescriptionPart<Type> };
 
 /** Whether a value of a response names a field type this SDK knows. */

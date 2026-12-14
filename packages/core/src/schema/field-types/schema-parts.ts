@@ -2,6 +2,7 @@ import type { FieldDefinition, FieldDefinitionByType, FieldType } from '../field
 
 import { dateSchema } from './date.ts';
 import { enumSchema } from './enum.ts';
+import { integerSchema } from './integer.ts';
 import type { SchemaPart } from './schema-part.ts';
 import { slugSchema } from './slug.ts';
 import { textSchema } from './text.ts';
@@ -15,6 +16,7 @@ export const SCHEMA_PARTS = {
   slug: slugSchema,
   enum: enumSchema,
   date: dateSchema,
+  integer: integerSchema,
 } satisfies { readonly [Type in FieldType]: SchemaPart<Type> };
 
 /**
@@ -26,6 +28,7 @@ export const GRAPHQL_FILTER_NAMES: Readonly<Record<FieldType, string>> = {
   slug: slugSchema.graphqlFilter,
   enum: enumSchema.graphqlFilter,
   date: dateSchema.graphqlFilter,
+  integer: integerSchema.graphqlFilter,
 };
 
 /** What is done with a field and the part of its type. */
@@ -54,5 +57,7 @@ export function withSchemaPart<Result>(
       return use(SCHEMA_PARTS.enum, field);
     case 'date':
       return use(SCHEMA_PARTS.date, field);
+    case 'integer':
+      return use(SCHEMA_PARTS.integer, field);
   }
 }

@@ -1,5 +1,5 @@
 import type { FieldType } from '@skelacms/core';
-import { GraphQLString } from 'graphql';
+import { GraphQLInt, GraphQLString } from 'graphql';
 import { describe, expect, test } from 'vitest';
 
 import type { GraphqlPart } from './graphql-part.ts';
@@ -26,5 +26,7 @@ describe('the registry of the GraphQL schemas', () => {
 
     expect(Object.keys(made)).toEqual(Object.keys(GRAPHQL_PARTS));
     expect(made.date).toBe(`date:${GraphQLString.name}`);
+    // 32 bits, as the column and the check of a write (ADR 0148).
+    expect(made.integer).toBe(`integer:${GraphQLInt.name}`);
   });
 });

@@ -22,6 +22,8 @@ type FieldValueByType<Field extends FieldDefinition> = EveryFieldType<{
   enum: Field extends EnumField ? Field['options'][number]['value'] : never;
   /** `YYYY-MM-DD`. */
   date: string;
+  /** A whole number of 32 bits. */
+  integer: number;
 }>;
 
 /** A map that has a member for every field type. */

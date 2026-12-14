@@ -81,6 +81,14 @@ export interface DateField extends FieldBase {
   readonly defaultFrom?: 'now';
 }
 
+export interface IntegerField extends FieldBase {
+  readonly type: 'integer';
+  /** A whole number of 32 bits, as every value of the field is (plan repository, ADR 0148). */
+  readonly min?: number;
+  readonly max?: number;
+  readonly default?: number;
+}
+
 /**
  * Every field type the core knows, by name (plan repository, ADR 0146).
  *
@@ -95,6 +103,7 @@ export interface FieldDefinitionByType {
   readonly slug: SlugField;
   readonly enum: EnumField;
   readonly date: DateField;
+  readonly integer: IntegerField;
 }
 
 export type FieldType = keyof FieldDefinitionByType;

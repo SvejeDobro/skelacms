@@ -219,6 +219,38 @@ describe('the first migration of articles', () => {
   });
 });
 
+describe('the limits of a number (ADR 0148, 0154)', () => {
+  const numbered = (limits: { min?: number; max?: number }): string =>
+    sqlBetween(
+      EMPTY_STORAGE_MODEL,
+      modelOf(articlesWith({ count: { id: 'fld_aaaaaaaa', type: 'integer', ...limits } })),
+    );
+  const NAME = '"col_7d5ycgx6_fld_aaaaaaaa_range_check"';
+
+  test('a column of 32 bits, and one constraint for both limits, in both schemas', () => {
+    const sql = numbered({ min: -10, max: 1000 });
+    expect(sql.match(/"count" integer,?\n/g)).toHaveLength(2);
+    expect(
+      sql.split(`CONSTRAINT ${NAME} CHECK ("count" >= -10 AND "count" <= 1000)`),
+    ).toHaveLength(3);
+  });
+
+  test('one limit is one comparison, and no limit is no constraint: the type holds 32 bits', () => {
+    expect(numbered({ min: 0 })).toContain(`CONSTRAINT ${NAME} CHECK ("count" >= 0)`);
+    expect(numbered({ max: -1 })).toContain(`CONSTRAINT ${NAME} CHECK ("count" <= -1)`);
+    expect(numbered({})).not.toContain('range_check');
+  });
+
+  test('a limit that changes is the old constraint dropped and the new one added', () => {
+    const before = modelOf(articlesWith({ count: { id: 'fld_aaaaaaaa', type: 'integer', max: 5 } }));
+    const after = modelOf(articlesWith({ count: { id: 'fld_aaaaaaaa', type: 'integer', max: 6 } }));
+    const sql = sqlBetween(before, after);
+    expect(sql).toContain(`DROP CONSTRAINT ${NAME}`);
+    expect(sql).toContain(`ADD CONSTRAINT ${NAME} CHECK ("count" <= 6)`);
+    expect(sqlBetween(after, after)).toBe('');
+  });
+});
+
 describe('later migrations', () => {
   const before = modelOf(ARTICLES);
 

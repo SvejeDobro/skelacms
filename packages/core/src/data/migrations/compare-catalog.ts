@@ -112,6 +112,8 @@ function skip(text: string, at: number, ...oneOf: string[]): number | undefined 
  * - "c" IN ('a', 'b')                  is  CHECK ((c = ANY (ARRAY['a'::text, 'b'::text])))
  * - "c" IN ('a')                       is  CHECK ((c = 'a'::text))
  * - "c" <> ''                          is  CHECK ((c <> ''::text))
+ * - "c" >= 1 AND "c" <= 5              is  CHECK (((c >= 1) AND (c <= 5)))
+ * - "c" >= -5                          is  CHECK ((c >= '-5'::integer))
  *
  * A function or a collation is written with its schema when something in
  * the search path hides it, so both spellings are read.
@@ -177,7 +179,52 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
       : undefined;
   };
 
-  return maxLength() ?? slugFormat() ?? notEmpty() ?? oneOf();
+  // A whole number as PostgreSQL writes it back: 5, or '-5'::integer.
+  const wholeNumber = (at: number): { value: number; end: number } | undefined => {
+    const found = /^(?:(0|[1-9][0-9]{0,9})|'(-[1-9][0-9]{0,9})'::integer)/.exec(definition.slice(at));
+    const digits = found?.[1] ?? found?.[2];
+    if (found === null || digits === undefined) return undefined;
+    const value = Number(digits);
+    return Number.isSafeInteger(value) ? { value, end: at + found[0].length } : undefined;
+  };
+
+  // One limit, "c >= 1", from a position; where it ends, and which limit it is.
+  const limit = (at: number): { min?: number; max?: number; column: string; end: number } | undefined => {
+    const column = readIdentifier(definition, at);
+    if (column === undefined) return undefined;
+    const isMin = definition.startsWith(' >= ', column.end);
+    if (!isMin && !definition.startsWith(' <= ', column.end)) return undefined;
+    const number = wholeNumber(column.end + ' >= '.length);
+    if (number === undefined) return undefined;
+    return {
+      column: column.value,
+      end: number.end,
+      ...(isMin ? { min: number.value } : { max: number.value }),
+    };
+  };
+
+  const range = (): CheckRule | undefined => {
+    const one = skip(definition, 0, 'CHECK ((');
+    const only = one === undefined ? undefined : limit(one);
+    if (only !== undefined && definition.slice(only.end) === '))') {
+      return only.min === undefined
+        ? { rule: 'range', column: only.column, ...(only.max === undefined ? {} : { max: only.max }) }
+        : { rule: 'range', column: only.column, min: only.min };
+    }
+    const two = skip(definition, 0, 'CHECK (((');
+    const first = two === undefined ? undefined : limit(two);
+    const and = first === undefined ? undefined : skip(definition, first.end, ') AND (');
+    const second = and === undefined ? undefined : limit(and);
+    if (first === undefined || second === undefined) return undefined;
+    if (definition.slice(second.end) !== ')))') return undefined;
+    // Our SQL writes the lower limit first, on one column.
+    if (first.min === undefined || second.max === undefined || first.column !== second.column) {
+      return undefined;
+    }
+    return { rule: 'range', column: first.column, min: first.min, max: second.max };
+  };
+
+  return maxLength() ?? slugFormat() ?? notEmpty() ?? oneOf() ?? range();
 }
 
 const list = (names: readonly string[]): string => names.join(', ');
@@ -212,6 +259,16 @@ function describeConstraint(table: StorageTable, constraint: StorageConstraint):
       if (check.rule === 'notEmpty') {
         return 'a check that ' + check.column + ' is not the empty string';
       }
+      if (check.rule === 'range') {
+        return (
+          'a check that ' +
+          check.column +
+          ' is' +
+          (check.min === undefined ? '' : ' at least ' + String(check.min)) +
+          (check.min !== undefined && check.max !== undefined ? ' and' : '') +
+          (check.max === undefined ? '' : ' at most ' + String(check.max))
+        );
+      }
       return 'a check that ' + check.column + ' is one of ' + JSON.stringify(check.values);
     }
   }
@@ -223,6 +280,9 @@ function sameRule(found: CheckRule | undefined, expected: CheckRule): boolean {
   }
   if (expected.rule === 'maxLength')
     return found.rule === 'maxLength' && found.max === expected.max;
+  if (expected.rule === 'range') {
+    return found.rule === 'range' && found.min === expected.min && found.max === expected.max;
+  }
   if (expected.rule === 'oneOf') {
     // IN is a set: PostgreSQL keeps the order it was written in, and no order means anything.
     return (

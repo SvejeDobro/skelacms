@@ -9,13 +9,24 @@ import { COLLECTION_NAMES, FIELD_NAMES, OPTION_VALUES, withUniqueIds } from './s
 const fieldSpec = fc.record({
   id: fc.integer({ min: 0, max: 40 }),
   name: fc.constantFrom(...FIELD_NAMES),
-  type: fc.constantFrom('text' as const, 'slug' as const, 'enum' as const, 'date' as const),
+  type: fc.constantFrom(
+    'text' as const,
+    'slug' as const,
+    'enum' as const,
+    'date' as const,
+    'integer' as const,
+  ),
   isLocalized: fc.boolean(),
   isPrivate: fc.boolean(),
   unique: fc.constantFrom('no' as const, 'yes' as const, 'locale' as const),
   isIndexed: fc.boolean(),
   maxLength: fc.option(fc.integer({ min: 1, max: 3 }), { nil: null }),
   options: fc.uniqueArray(fc.constantFrom(...OPTION_VALUES), { minLength: 1, maxLength: 4 }),
+  // The limits of a number: none, one or both, below zero, zero and above, and the ends of 32 bits.
+  limits: fc.uniqueArray(fc.constantFrom(-2_147_483_648, -7, -1, 0, 1, 12, 2_147_483_647), {
+    maxLength: 2,
+  }),
+  hasUpperLimitOnly: fc.boolean(),
 });
 
 /** Up to three collections with up to five fields each, with unique names and ids. */

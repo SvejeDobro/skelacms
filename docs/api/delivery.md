@@ -29,7 +29,7 @@ A document that is not published is answered exactly as an id that no document h
 | `limit`    | list | The size of a page, 1 to 100. Without it, 25. A greater one is refused, not lowered.                                 |
 | `after`    | list | The `nextCursor` of the page before. It belongs to that list: the same collection, locale, fallback and sort.        |
 
-The operators of a filter depend on the type of the field: `eq`, `ne`, `in`, `null`; `contains` and `startsWith` on a text (they ignore case); `lt`, `lte`, `gt`, `gte` on a date and a time. A filter nests at most 5 deep and has at most 50 conditions and 100 values in an `in`.
+The operators of a filter depend on the type of the field: `eq`, `ne`, `in`, `null`; `contains` and `startsWith` on a text (they ignore case); `lt`, `lte`, `gt`, `gte` on a date, a time and an integer. A value has the kind of its field: a number for an integer field (`{"count":{"gte":5}}`), a string for every other. Nothing is converted, so `"5"` for an integer field is refused, and so is `5.5`. A filter nests at most 5 deep and has at most 50 conditions and 100 values in an `in`.
 
 A list has no total. It ends on the page that has no `nextCursor`.
 

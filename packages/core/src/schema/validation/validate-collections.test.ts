@@ -421,7 +421,8 @@ describe('options every field type shares', () => {
       {
         path: 'fields.variants.type',
         code: 'CONFIG_UNKNOWN_FIELD_TYPE',
-        message: '"combinations" is not a field type. Field types: "text", "slug", "enum", "date".',
+        message:
+          '"combinations" is not a field type. Field types: "text", "slug", "enum", "date", "integer".',
       },
     ]);
   });
@@ -880,6 +881,58 @@ describe('date fields', () => {
     expect(
       found(withFields({ day: { id: 'fld_aaaaaaab', type: 'date', default: '2028-02-29' } })),
     ).toEqual([]);
+  });
+});
+
+describe('integer fields (ADR 0148)', () => {
+  const integer = (fieldOptions: Record<string, unknown>) =>
+    withFields({ count: untyped({ id: 'fld_aaaaaaab', type: 'integer', ...fieldOptions }) });
+
+  test.each([
+    {},
+    { min: 0 },
+    { max: 0 },
+    { min: -2_147_483_648, max: 2_147_483_647 },
+    { min: 5, max: 5, default: 5 },
+    { default: 0 },
+    { index: true },
+    { unique: true },
+    { required: 'always', default: -1 },
+  ])('%j is accepted', (fieldOptions) => {
+    expect(found(integer(fieldOptions))).toEqual([]);
+  });
+
+  test.each([
+    [{ min: 2_147_483_648 }, 'fields.count.min: CONFIG_INVALID_LIMIT'],
+    [{ max: -2_147_483_649 }, 'fields.count.max: CONFIG_INVALID_LIMIT'],
+    [{ max: 9_007_199_254_740_992 }, 'fields.count.max: CONFIG_INVALID_LIMIT'],
+    [{ min: 10, max: 1 }, 'fields.count.min: CONFIG_MIN_ABOVE_MAX'],
+    [{ default: 2_147_483_648 }, 'fields.count.default: CONFIG_INVALID_DEFAULT'],
+    [{ default: 0, min: 1 }, 'fields.count.default: CONFIG_INVALID_DEFAULT'],
+    [{ default: 11, max: 10 }, 'fields.count.default: CONFIG_INVALID_DEFAULT'],
+  ])('%j', (fieldOptions, expected) => {
+    expect(found(integer(fieldOptions))).toEqual([expected]);
+  });
+
+  test.each([
+    { min: 1.5 },
+    { max: '10' },
+    { default: '5' },
+    { default: 5.5 },
+    { default: true },
+    { maxLength: 5 },
+    { options: [{ value: 'a' }] },
+    { defaultFrom: 'now' },
+  ])('%j is not the shape of an integer field: nothing is converted', (fieldOptions) => {
+    expect(found(integer(fieldOptions))).not.toEqual([]);
+  });
+
+  test('a list can be sorted by it, and it is no field of a search', () => {
+    const sorted = collection({
+      fields: { count: { id: 'fld_aaaaaaab', type: 'integer' } },
+      defaultSort: [{ field: 'count', direction: 'desc' }],
+    });
+    expect(found(sorted)).toEqual([]);
   });
 });
 

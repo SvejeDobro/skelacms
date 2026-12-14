@@ -98,7 +98,23 @@ function constraintSql(schema: StorageSchema, constraint: StorageConstraint): st
       return `${name} CHECK (${column} <> '')`;
     case 'oneOf':
       return `${name} CHECK (${column} IN (${check.values.map((value) => escapeLiteral(value)).join(', ')}))`;
+    case 'range': {
+      const limits = [
+        check.min === undefined ? undefined : `${column} >= ${wholeNumber(check.min)}`,
+        check.max === undefined ? undefined : `${column} <= ${wholeNumber(check.max)}`,
+      ].filter((limit) => limit !== undefined);
+      if (limits.length === 0) throw new TypeError('A range in SQL has at least one limit.');
+      return `${name} CHECK (${limits.join(' AND ')})`;
+    }
   }
+}
+
+/** A whole number as SQL writes it. Digits and a sign, from a number: never text from anywhere. */
+function wholeNumber(value: number): string {
+  if (!Number.isSafeInteger(value)) {
+    throw new TypeError(`A limit in SQL is a whole number. Got ${value}.`);
+  }
+  return String(value);
 }
 
 function indexSql(schema: StorageSchema, table: string, index: StorageIndex): string {

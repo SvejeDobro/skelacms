@@ -103,6 +103,7 @@ export const hr: Texts<'hr'> = {
     format: 'Ovo nije napisano onako kako polje traži.',
     formatSlug: 'Slug ima mala slova, znamenke i po jednu crticu između njih, i ništa drugo.',
     formatDate: 'Ovo nije datum iz kalendara.',
+    typeInteger: 'Ovo nije cijeli broj.',
     min: 'Ovo je ispod onoga što polje dopušta.',
     max: 'Ovo je iznad onoga što polje dopušta.',
     generated: 'Iz naslova se nije mogao napraviti slug. Upiši ga.',

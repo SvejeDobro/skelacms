@@ -71,6 +71,7 @@ export type {
   FieldDefinition,
   FieldDefinitions,
   FieldType,
+  IntegerField,
   LocalizedText,
   Required,
   SlugField,

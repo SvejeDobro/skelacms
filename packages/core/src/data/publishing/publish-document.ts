@@ -1,7 +1,7 @@
 import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import { notFound, stored, versionConflict } from '../document-values.ts';
+import { notFound, stored, storedAs, versionConflict } from '../document-values.ts';
 import { type ReadDocument, readDocument } from '../reads/read-documents.ts';
 import type { WorkingContext } from '../request-context.ts';
 import { UUID_AS_SENT } from '../uuid.ts';
@@ -86,7 +86,7 @@ export async function publishDocument<Collection extends CollectionDefinition>(
           context.locales,
         ).execute();
         for (const { _locale: locale, ...values } of rows) {
-          localized.set(stored(locale) ?? '', textOf(values));
+          localized.set(storedAs('text', locale) ?? '', textOf(values));
         }
       }
       const main = Object.fromEntries(

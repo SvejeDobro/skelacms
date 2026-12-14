@@ -15,6 +15,13 @@ export interface SchemaPart<Type extends FieldType> {
    */
   readonly rules: (field: FieldDefinitionByType[Type]) => FieldRulesByType[Type];
   /**
+   * The shape of a value in the schema that is run on a write (ADR 0068):
+   * its JSON type and nothing else. It says the kind of the value, which
+   * the part of the type in the data layer names (ADR 0154); a test holds
+   * the two together.
+   */
+  readonly shape: JsonSchema;
+  /**
    * What the description of a write says of a value with these rules
    * (ADR 0068). Documentation: it is never compiled to check a request.
    */
