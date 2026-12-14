@@ -24,7 +24,8 @@
     "test": "pnpm build && vitest run --project unit",
     "test:integration": "pnpm build && vitest run --project integration",
     "test:watch": "vitest --project unit",
-    "build": "pnpm --filter @skelacms/admin build"
+    "build": "pnpm --filter @skelacms/admin build",
+    "dev:admin": "./scripts/dev-admin.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

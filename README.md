@@ -13,6 +13,8 @@ On Ubuntu 24.04, including WSL2, one script installs everything and runs the tes
 ./scripts/setup-dev.sh
 ```
 
+After it, `pnpm dev:admin` runs the admin on `http://127.0.0.1:3000/admin`, on a development database of its own with a few example articles.
+
 See "Development setup" in [CONTRIBUTING.md](CONTRIBUTING.md). On another system you need Node 24.7 or newer, pnpm, and PostgreSQL 18 or newer:
 
 ```sh

@@ -21,6 +21,17 @@ What the script does:
 - Switches on the pre-push hook, which runs `pnpm check` before every push.
 - Runs `pnpm install`, `pnpm check` and `pnpm test:integration`, the same checks as CI.
 
+### The admin in a browser
+
+`pnpm dev:admin`, from the root of the repository, runs the admin on `http://127.0.0.1:3000/admin` (from Windows, with the repository in WSL: `http://localhost:3000/admin`). Ctrl-C stops it. It is `scripts/dev-admin.sh`, and each of its steps does nothing when it is already done:
+
+- **Builds the admin** from the code that is checked out. After a change to the admin, stop it and run it again; there is no reloading yet.
+- **Prepares the database `skelacms_dev` as an operator would** ("The database" below): a user that deploys, `db bootstrap`, two users that log in, each a member of its one role, and the migrations of the test project. The server runs as those two users and does not migrate by itself, so it starts without the warnings a superuser gets.
+- **Writes ten articles** through the admin API when the collection is empty, three of them published.
+- **Does not touch the database of the tests.** It uses the superuser in `.env.local` once, to make the user that deploys and the database; `skelacms_dev` is not a name the tests clean up. `pnpm dev:admin --reset` drops the development database and its roles and starts from nothing.
+
+The names and the password in the script are not secrets: the database holds examples, on a cluster that listens on this machine only. The script accepts no other host.
+
 **The admin is built before it is served or checked:** `pnpm build` runs Vite in `packages/admin` and writes `packages/admin/dist`, which git ignores. `pnpm check`, `pnpm test` and `pnpm test:integration` build first. A server in development serves the admin and **does not start without the build** (`SERVER_ADMIN_NOT_BUILT`); outside development the admin does not exist. The build keeps the texts of React Aria in English and Croatian only (`@react-aria/optimize-locales-plugin`); a third language of the interface is added there too.
 
 - **With `--with-tls`, and only then,** gives the local PostgreSQL a certificate for `localhost`, signed by an authority made on your machine, and writes `DATABASE_TLS_URL` and `DATABASE_TLS_CA_FILE` to `.env.local`, so that the TLS tests run. It adds one file, `conf.d/skelacms-dev-tls.conf`, next to the configuration of the cluster and edits nothing else; the script prints how to undo it (delete the file and reload). Without the option the TLS tests are skipped on your machine. They are never skipped in CI.
