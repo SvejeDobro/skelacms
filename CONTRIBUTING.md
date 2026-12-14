@@ -6,7 +6,7 @@ A rule here is short and says what to do. Why it is so is in the ADR it names; A
 
 ## The first ten rules
 
-What to know before a first pull request. Each is one sentence here and a section below; the rest of this document is the reference.
+What to know before a first pull request. Each is one sentence here and a section below; the rest of this document is the reference. `scripts/lint/first-ten-rules.test.ts` holds every section named here to a heading that exists.
 
 1. **Find the ADR first.** A change that contradicts an ADR, or decides what no ADR covers, stops until there is one ("Decisions").
 2. **Follow the golden example of the kind of code you write,** or say in the pull request that none exists ("Golden examples").
