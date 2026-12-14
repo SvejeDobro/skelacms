@@ -211,13 +211,29 @@ scan() {
     zap-api-scan.py -t "openapi-$api.json" -f openapi -J "report-$api.json" -r "report-$api.html" -I
 }
 
+# How ZAP makes operations from the schema, said here and not left to its
+# defaults: a POST with a JSON body, the arguments in variables, a depth
+# within the limits of an operation (ADR 0122: depth 8), and only the
+# arguments an operation requires. Why the last:
+#   - with optional arguments and variables the generator of ZAP fails on
+#     this schema ("JSON keys must be strings") and sends no operation;
+#   - with optional arguments inline it writes every operator of the filter,
+#     nested: one list query is 77 000 characters, over the body limit of
+#     the delivery API (413) and far over the token limit.
+# With variables an attack replaces the value of a variable and the
+# operation still parses, so it reaches the resolver. The filter, the sort
+# and the limit are attacked through REST, where they are the same checkQuery.
+readonly GRAPHQL_OPTIONS='-config graphql.requestMethod=POST_JSON -config graphql.argsType=VARIABLES -config graphql.optionalArgs=false -config graphql.maxQueryDepth=5 -config graphql.lenientMaxQueryDepth=false'
+
 # scan_graphql <delivery|admin> <URL of the GraphQL path>
 #
 # The scanner reads the schema from a file and makes operations from it,
-# mutations too. It does not ask the server for the schema.
+# mutations too. It does not ask the server for the schema. The hook prints
+# a sample of what it sent, and what ZAP logged while it made the operations.
 scan_graphql() {
   local api="$1" url="$2"
   node "$REPO_ROOT/scripts/write-graphql-schema.ts" "$api" "$DIR/schema-$api.graphql"
+  cp "$REPO_ROOT/scripts/zap/sample-requests.py" "$DIR/sample-requests.py"
   if [[ -z "$WITH_ZAP" ]]; then
     printf 'Skipped the scan of the GraphQL path of the %s API (--without-zap).\n' "$api"
     return 0
@@ -226,6 +242,7 @@ scan_graphql() {
     --volume "$DIR:/zap/wrk:rw" \
     "$ZAP_IMAGE" \
     zap-api-scan.py -t "$url" -f graphql --schema "schema-$api.graphql" \
+    -z "$GRAPHQL_OPTIONS" --hook=/zap/wrk/sample-requests.py \
     -J "report-$api-graphql.json" -r "report-$api-graphql.html" -I
 }
 
@@ -258,6 +275,23 @@ seen() {
   fi
 }
 
+# generated <log file> <route>: the server answered 200 on the GraphQL path
+# often enough that ZAP made operations from the schema. Its two requests
+# that find out which engine answers are also 200, so one answer proves
+# nothing: with the options that made the generator fail there were two,
+# with the ones above 21 on the delivery API and 75 on the admin API. If a
+# new image of ZAP stops making operations, the scan fails here.
+readonly GENERATED_AT_LEAST='10'
+generated() {
+  local count
+  count="$(awk -v route="\"route\":\"$2\"" 'index($0, route) && index($0, "\"status\":200") { count += 1 } END { print count + 0 }' "$1")"
+  if [[ "$count" -lt "$GENERATED_AT_LEAST" ]]; then
+    printf 'The server answered 200 on %s %s times, fewer than %s: ZAP made too few operations from the schema, or none, so its report means nothing.\n' \
+      "$2" "$count" "$GENERATED_AT_LEAST" >&2
+    exit 1
+  fi
+}
+
 if [[ -n "$WITH_ZAP" ]]; then
   ZAP_IMAGE="$(image_of zap)"
   readonly ZAP_IMAGE
@@ -285,7 +319,7 @@ seen "$DIR/server-delivery.log" '/api/articles'
 if [[ -n "$WITH_ZAP" ]]; then
   seen "$DIR/server-delivery.log" '/api/articles/search'
   seen "$DIR/server-delivery.log" '/api/articles/:id'
-  seen "$DIR/server-delivery.log" '/api/graphql'
+  generated "$DIR/server-delivery.log" '/api/graphql'
   if grep --quiet --fixed-strings "$SECRET" "$DIR/report-delivery.json" "$DIR/report-delivery.html" \
     "$DIR/report-delivery-graphql.json" "$DIR/report-delivery-graphql.html"; then
     printf 'The report of the delivery API holds the value of a private field.\n' >&2
@@ -306,7 +340,7 @@ stop_server
 answers "$DIR/server-admin.log"
 seen "$DIR/server-admin.log" '/admin/api/articles'
 if [[ -n "$WITH_ZAP" ]]; then
-  seen "$DIR/server-admin.log" '/admin/api/graphql'
+  generated "$DIR/server-admin.log" '/admin/api/graphql'
 fi
 
 # --- The verdict --------------------------------------------------------------
