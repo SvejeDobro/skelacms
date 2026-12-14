@@ -1,7 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { isMigrationName, planMigration, UsageError } from '@skelacms/core';
+import { isMigrationName, planMigration } from '@skelacms/core';
+import { UsageError } from '@skelacms/core/internal';
 
 import type { CliIo } from './cli-io.ts';
 import { printProblems, printMigrationProblems } from './print-problems.ts';

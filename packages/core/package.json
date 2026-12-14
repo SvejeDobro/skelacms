@@ -11,6 +11,7 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./internal": "./src/internal.ts",
     "./testing/*": "./src/data/testing/*.ts",
     "./write-description-schema": "./src/schema/write-description-schema.ts"
   },
