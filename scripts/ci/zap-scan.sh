@@ -12,8 +12,9 @@
 #   2. starts the server in development and writes a few documents through
 #      the admin API, two of them published, each with a private field;
 #   3. scans the delivery API on the server in production mode: the real
-#      headers, no admin API;
-#   4. scans the admin API on the server in development mode;
+#      headers, no admin API. REST from its OpenAPI document, then GraphQL
+#      from its schema;
+#   4. scans the admin API on the server in development mode, both again;
 #   5. reads each report: an alert of medium risk or higher fails, unless
 #      .github/zap/exceptions.json accepts it.
 #
@@ -210,6 +211,24 @@ scan() {
     zap-api-scan.py -t "openapi-$api.json" -f openapi -J "report-$api.json" -r "report-$api.html" -I
 }
 
+# scan_graphql <delivery|admin> <URL of the GraphQL path>
+#
+# The scanner reads the schema from a file and makes operations from it,
+# mutations too. It does not ask the server for the schema.
+scan_graphql() {
+  local api="$1" url="$2"
+  node "$REPO_ROOT/scripts/write-graphql-schema.ts" "$api" "$DIR/schema-$api.graphql"
+  if [[ -z "$WITH_ZAP" ]]; then
+    printf 'Skipped the scan of the GraphQL path of the %s API (--without-zap).\n' "$api"
+    return 0
+  fi
+  docker run --rm --network host \
+    --volume "$DIR:/zap/wrk:rw" \
+    "$ZAP_IMAGE" \
+    zap-api-scan.py -t "$url" -f graphql --schema "schema-$api.graphql" \
+    -J "report-$api-graphql.json" -r "report-$api-graphql.html" -I
+}
+
 # answers <log file>: what the server answered, by route and status. The log
 # of the server holds no query string and no body, so neither does this.
 answers() {
@@ -259,13 +278,16 @@ if [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127
   exit 1
 fi
 scan delivery
+scan_graphql delivery "$DELIVERY/graphql"
 stop_server
 answers "$DIR/server-delivery.log"
 seen "$DIR/server-delivery.log" '/api/articles'
 if [[ -n "$WITH_ZAP" ]]; then
   seen "$DIR/server-delivery.log" '/api/articles/search'
   seen "$DIR/server-delivery.log" '/api/articles/:id'
-  if grep --quiet --fixed-strings "$SECRET" "$DIR/report-delivery.json" "$DIR/report-delivery.html"; then
+  seen "$DIR/server-delivery.log" '/api/graphql'
+  if grep --quiet --fixed-strings "$SECRET" "$DIR/report-delivery.json" "$DIR/report-delivery.html" \
+    "$DIR/report-delivery-graphql.json" "$DIR/report-delivery-graphql.html"; then
     printf 'The report of the delivery API holds the value of a private field.\n' >&2
     exit 1
   fi
@@ -279,9 +301,13 @@ fi
 start_server development "$ADMIN_PORT" "$DIR/server-admin.log"
 node "$REPO_ROOT/scripts/write-openapi.ts" admin "$ADMIN" "$DIR/openapi-admin.json" "$FIRST" "$(cursor_of "$ADMIN")"
 scan admin
+scan_graphql admin "$ADMIN/graphql"
 stop_server
 answers "$DIR/server-admin.log"
 seen "$DIR/server-admin.log" '/admin/api/articles'
+if [[ -n "$WITH_ZAP" ]]; then
+  seen "$DIR/server-admin.log" '/admin/api/graphql'
+fi
 
 # --- The verdict --------------------------------------------------------------
 
@@ -292,5 +318,6 @@ fi
 failed=''
 for api in delivery admin; do
   node "$REPO_ROOT/scripts/check-zap-report.ts" "$api" "$DIR/report-$api.json" "$EXCEPTIONS" || failed='yes'
+  node "$REPO_ROOT/scripts/check-zap-report.ts" "$api" "$DIR/report-$api-graphql.json" "$EXCEPTIONS" || failed='yes'
 done
 if [[ -n "$failed" ]]; then exit 1; fi
