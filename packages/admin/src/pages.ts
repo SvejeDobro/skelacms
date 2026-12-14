@@ -14,6 +14,8 @@ export const ADMIN_PAGE_PATTERNS: readonly string[] = [
   '/admin',
   '/admin/',
   '/admin/collections/:collection',
+  '/admin/collections/:collection/new',
+  '/admin/collections/:collection/:id',
 ];
 
 /** The path the application lives under, and the base of its router. */

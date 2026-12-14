@@ -41,7 +41,57 @@ export interface Texts<Language extends UiLanguage> {
   readonly emptyList: string;
   readonly emptyFiltered: string;
   readonly documentsShown: Plural<Language>;
+  readonly newDocument: string;
+  readonly backToList: string;
+  readonly save: string;
+  readonly saved: string;
+  readonly noChanges: string;
+  readonly notSaved: string;
+  readonly saveFailed: string;
+  readonly changedElsewhere: string;
+  readonly documentMissing: string;
+  readonly valueTaken: string;
+  readonly problemsElsewhere: string;
+  readonly leaveUnsaved: string;
+  /** Beside the label of a field the server requires on every save. */
+  readonly required: string;
+  /** Beside the label of a field that must have a value before the document is published. */
+  readonly requiredToPublish: string;
+  readonly notChosen: string;
+  /** Under a private field: what "private" means for the editor. */
+  readonly privateField: string;
+  readonly slugHint: string;
+  /**
+   * One sentence for each rule a write can break (ADR 0136), by the name
+   * the server gives the rule. A rule that is not here is shown with the
+   * server's own English sentence.
+   */
+  readonly problems: Readonly<Record<KnownRule, string>>;
 }
+
+/** The rules of a write the admin has a sentence for (the `WriteRule` of the core, and what the form adds). */
+export type KnownRule =
+  | 'required'
+  | 'type'
+  | 'invalidText'
+  | 'tooLarge'
+  | 'minLength'
+  | 'maxLength'
+  | 'pattern'
+  | 'option'
+  | 'format'
+  | 'formatSlug'
+  | 'formatDate'
+  | 'min'
+  | 'max'
+  | 'generated'
+  | 'readOnly'
+  | 'unknownField'
+  | 'forbiddenKey'
+  | 'notAnObject'
+  | 'locale'
+  | 'version'
+  | 'unique';
 
 const LOCALES: Readonly<Record<UiLanguage, string>> = { en: 'en-US', hr: 'hr-HR' };
 

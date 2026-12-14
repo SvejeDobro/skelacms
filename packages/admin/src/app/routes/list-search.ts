@@ -36,14 +36,12 @@ export function checkListSearch(search: Readonly<Record<string, unknown>>): List
   };
 }
 
-/** Whether the search as it was written is the search that passed the check: nothing dropped, nothing changed. */
-export function isChecked(
-  written: Readonly<Record<string, unknown>>,
-  checked: ListSearch,
-): boolean {
-  const kept: Readonly<Record<string, unknown>> = { ...checked };
-  const names = Object.keys(written);
-  return (
-    names.length === Object.keys(kept).length && names.every((name) => written[name] === kept[name])
-  );
+/**
+ * Whether the search as it was written is the search that passed the
+ * check: nothing dropped, nothing changed. For the check of any route.
+ */
+export function isChecked(written: object, checked: object): boolean {
+  const sent = Object.entries(written);
+  const kept = new Map<string, unknown>(Object.entries(checked));
+  return sent.length === kept.size && sent.every(([name, value]) => kept.get(name) === value);
 }

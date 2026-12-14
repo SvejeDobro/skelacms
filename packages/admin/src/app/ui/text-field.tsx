@@ -1,0 +1,73 @@
+import {
+  FieldError,
+  Input,
+  Label,
+  Text,
+  TextArea,
+  TextField as AriaTextField,
+} from 'react-aria-components';
+
+import styles from './field.module.css';
+
+export interface TextFieldProps {
+  /** What the field is, said to everyone: a visible label. */
+  readonly label: string;
+  readonly value: string;
+  /** Called with the whole text at every change. */
+  readonly onChange: (value: string) => void;
+  /** Several lines of text. */
+  readonly multiline?: boolean;
+  /** Said beside the label, in words. It stops nothing: the server judges a save. */
+  readonly requiredMark?: string;
+  /** Help under the field: what it is for, how long it may be. */
+  readonly description?: string;
+  /** What is wrong with the value, one sentence each. With any, the field is marked invalid. */
+  readonly problems?: readonly string[];
+}
+
+/**
+ * A field of text, of one line or of several. Its problems are sentences
+ * under it, tied to it for a screen reader.
+ */
+export function TextField({
+  label,
+  value,
+  onChange,
+  multiline = false,
+  requiredMark,
+  description,
+  problems = [],
+}: TextFieldProps) {
+  return (
+    <AriaTextField
+      className={styles['field'] ?? ''}
+      value={value}
+      onChange={onChange}
+      isInvalid={problems.length > 0}
+    >
+      <Label className={styles['label'] ?? ''}>
+        {label}
+        {requiredMark === undefined ? null : (
+          <span className={styles['required']}>{` (${requiredMark})`}</span>
+        )}
+      </Label>
+      {multiline ? (
+        <TextArea className={`${styles['input'] ?? ''} ${styles['multiline'] ?? ''}`} />
+      ) : (
+        <Input className={styles['input'] ?? ''} />
+      )}
+      {description === undefined ? null : (
+        <Text slot="description" className={styles['description'] ?? ''}>
+          {description}
+        </Text>
+      )}
+      <FieldError>
+        {problems.map((problem) => (
+          <p key={problem} className={styles['problem']}>
+            {problem}
+          </p>
+        ))}
+      </FieldError>
+    </AriaTextField>
+  );
+}

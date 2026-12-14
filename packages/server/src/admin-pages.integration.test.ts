@@ -77,6 +77,13 @@ describe('the page of the admin', () => {
       '/admin/collections/articles',
       '/admin/collections/articles?locale=en&title=tea&after=eyJ2IjoxfQ',
       '/admin/collections/no-such-collection',
+      // The form of a document, and of a new one (prototype 12d).
+      '/admin/collections/articles/018f4e9a-0000-7000-8000-000000000001',
+      '/admin/collections/articles/018f4e9a-0000-7000-8000-000000000001?locale=en',
+      '/admin/collections/articles/new',
+      // Two segments, whatever is in them: the page holds nothing of its path,
+      // and the application says what it does not know.
+      '/admin/collections/articles%2fextra/more',
     ]) {
       const response = await fetched(path);
 
@@ -92,8 +99,10 @@ describe('the page of the admin', () => {
       '/admin/collections',
       '/admin/collections/',
       '/admin/collections/articles/',
-      '/admin/collections/articles/extra',
-      '/admin/collections/articles%2fextra/more',
+      '/admin/collections/articles/new/',
+      '/admin/collections/articles/new/extra',
+      '/admin/collections//new',
+      '/admin/collections/articles%2fextra/more/deeper',
       '/admin/collection/articles',
     ]) {
       const response = await fetched(path);

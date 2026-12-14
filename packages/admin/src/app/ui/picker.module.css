@@ -21,3 +21,8 @@
   outline: var(--focus-ring);
   outline-offset: 2px;
 }
+
+.select[aria-invalid='true'] {
+  border-color: var(--color-problem);
+  border-width: 2px;
+}

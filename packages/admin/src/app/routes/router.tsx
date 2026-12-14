@@ -8,9 +8,11 @@ import {
 
 import { ADMIN_BASE_PATH } from '../../pages.ts';
 import { Home, UnknownPage } from '../screens/home.tsx';
+import { DocumentScreen, NewDocumentScreen } from '../screens/document.tsx';
 import { ListScreen } from '../screens/list.tsx';
 import { Shell } from '../screens/shell.tsx';
 
+import { checkDocumentSearch } from './document-search.ts';
 import { checkListSearch, isChecked } from './list-search.ts';
 
 // The routes of the admin, written in code (plan repository, ADR 0133):
@@ -43,7 +45,33 @@ const listRoute = createRoute({
   component: ListScreen,
 });
 
-const routeTree = rootRoute.addChildren([homeRoute, listRoute]);
+const newRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/collections/$collection/new',
+  validateSearch: checkDocumentSearch,
+  beforeLoad: ({ location, params }) => {
+    const search = checkDocumentSearch(location.search);
+    if (!isChecked(location.search, search)) {
+      redirect({ to: '/collections/$collection/new', params, search, replace: true, throw: true });
+    }
+  },
+  component: NewDocumentScreen,
+});
+
+const documentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/collections/$collection/$id',
+  validateSearch: checkDocumentSearch,
+  beforeLoad: ({ location, params }) => {
+    const search = checkDocumentSearch(location.search);
+    if (!isChecked(location.search, search)) {
+      redirect({ to: '/collections/$collection/$id', params, search, replace: true, throw: true });
+    }
+  },
+  component: DocumentScreen,
+});
+
+const routeTree = rootRoute.addChildren([homeRoute, listRoute, newRoute, documentRoute]);
 
 /** The router of the admin. A test hands in a history of its own. */
 export function createAdminRouter(history?: RouterHistory) {
