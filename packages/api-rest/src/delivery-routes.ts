@@ -12,6 +12,9 @@ import type { FastifyInstance } from 'fastify';
 import { readFromUrl, type Refuse } from './read-parameters.ts';
 import { listBody, searchRequest } from './read-routes.ts';
 
+// The golden example of a REST route: a controller that translates and
+// decides nothing (CONTRIBUTING.md, "REST").
+//
 // The delivery API (plan repository, ADR 0099): the published state,
 // always, on the delivery connection (ADR 0073). It is public and has no
 // login, so every part of a request is input from anyone.

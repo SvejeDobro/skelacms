@@ -7,6 +7,10 @@ import { isIsoDate } from '../identifiers.ts';
 
 import type { Report, ValidationPart } from './validation-part.ts';
 
+// The golden example of a field type in the validation layer (plan
+// repository, ADR 0146): everything the config validator knows of a date is
+// in this file.
+
 export const DateFieldSchema = Type.Object(
   {
     id: fieldId,

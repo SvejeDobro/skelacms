@@ -15,6 +15,9 @@ import { buildSchema, type Resolve } from './build-schema.ts';
 import { readResolvers } from './delivery-graphql.ts';
 import { type GraphqlHttpOptions, graphqlPath } from './graphql-http.ts';
 
+// The golden example of a GraphQL resolver: a translation and nothing else
+// (CONTRIBUTING.md, "GraphQL over HTTP").
+//
 // The admin schema on its path (plan repository, ADR 0118, 0121): the
 // working state, always, on the admin connection, as the admin routes of
 // REST. A resolver is a translation and nothing else: it calls the
