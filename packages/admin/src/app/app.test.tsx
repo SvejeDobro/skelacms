@@ -346,11 +346,31 @@ describe('the list of a collection', () => {
 
   test('says so when there is no document, and differently when the filter left none', async () => {
     open('/admin/collections/articles', () => done([]));
-    expect(await screen.findByText('There are no documents yet.')).toBeDefined();
+    expect((await screen.findByText('There are no documents yet.')).getAttribute('role')).toBe(
+      'status',
+    );
     cleanup();
 
     open('/admin/collections/articles?title=tea', () => done([]));
     expect(await screen.findByText('No document matches the filter.')).toBeDefined();
+  });
+
+  // ADR 0139: a change of what the filter left is announced, not only shown.
+  test('how many documents are shown is said in a live region that stays in the page', async () => {
+    open('/admin/collections/articles', (_collection, query) =>
+      done(query?.filter === undefined ? FIVE : FIVE.slice(0, 2)),
+    );
+
+    await screen.findByRole('table', { name: '5 documents shown' });
+    const region = screen.getByRole('status');
+    expect(region.textContent).toBe('5 documents shown');
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Filter by title' }), 'ka');
+    await screen.findByRole('table', { name: '2 documents shown' });
+
+    // The same element, with another text: that is what a reader announces.
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).toBe('2 documents shown');
   });
 
   test('a query the server refuses is said, and nothing of the answer is shown', async () => {

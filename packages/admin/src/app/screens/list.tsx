@@ -119,6 +119,11 @@ function Documents({
     // the history: the back button leaves the list.
     void navigate({ replace: true, search: { ...kept, ...(next === '' ? {} : { title: next }) } });
   });
+  /** How many documents the page shows; undefined while there are none to count. */
+  const shown =
+    documents.data?.ok === true && documents.data.value.documents.length > 0
+      ? documents.data.value.documents.length
+      : undefined;
   const nextCursor = documents.data?.ok === true ? documents.data.value.nextCursor : undefined;
   const titleField = collection.titleField;
 
@@ -161,7 +166,23 @@ function Documents({
         )}
       </div>
 
-      {documents.isPending ? <p role="status">{texts.loading}</p> : null}
+      {/*
+        Always in the page, so that a change of its text is announced. It says
+        that the list is loading, that it is empty, or how many documents the
+        filter left. The count is also the caption of the table, so that one is
+        for a screen reader only.
+      */}
+      <p role="status" className={shown === undefined ? undefined : styles['announcement']}>
+        {documents.isPending
+          ? texts.loading
+          : documents.data?.ok !== true
+            ? null
+            : shown === undefined
+              ? search.title === undefined
+                ? texts.emptyList
+                : texts.emptyFiltered
+              : count((all) => all.documentsShown, shown)}
+      </p>
       {documents.isError ? (
         <div role="alert">
           <p>{texts.loadFailed}</p>
@@ -172,9 +193,7 @@ function Documents({
         <p role="alert">
           {documents.data.code === 'NOT_FOUND' ? texts.unknownCollection : texts.requestRefused}
         </p>
-      ) : documents.data.value.documents.length === 0 ? (
-        <p>{search.title === undefined ? texts.emptyList : texts.emptyFiltered}</p>
-      ) : (
+      ) : documents.data.value.documents.length === 0 ? null : (
         <Table
           caption={count((all) => all.documentsShown, documents.data.value.documents.length)}
           columns={[
