@@ -4,9 +4,10 @@ import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../collection-definition.ts';
 import type { FieldDefinition, FieldType } from '../field-definition.ts';
 import { closestMatch } from './closest-match.ts';
-import { CollectionShellSchema, FIELD_SCHEMAS } from './definition-schema.ts';
+import { CollectionShellSchema } from './definition-schema.ts';
+import { VALIDATION_PARTS } from './field-types/validation-parts.ts';
 import { quoteList } from './quote-list.ts';
-import type { Report } from './validate-field.ts';
+import type { Report } from './field-types/validation-part.ts';
 
 // The shape check: is the definition built the way the types say? It runs
 // before the rules, which can then rely on the shape and never throw on a
@@ -22,10 +23,10 @@ const ajv = new Ajv({ allErrors: true, verbose: true, strict: true });
 
 const validateShell = ajv.compile(CollectionShellSchema);
 
-const FIELD_TYPES = Object.keys(FIELD_SCHEMAS);
+const FIELD_TYPES = Object.keys(VALIDATION_PARTS);
 // A Map, because it is looked up with a value from the definition.
 const fieldValidators = new Map<string, ValidateFunction>(
-  Object.entries(FIELD_SCHEMAS).map(([type, schema]) => [type, ajv.compile(schema)]),
+  Object.entries(VALIDATION_PARTS).map(([type, part]) => [type, ajv.compile(part.schema)]),
 );
 
 function isRecord(value: unknown): value is Record<string, unknown> {

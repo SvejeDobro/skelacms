@@ -81,10 +81,25 @@ export interface DateField extends FieldBase {
   readonly defaultFrom?: 'now';
 }
 
-/** Every field type the core knows. A new type is added here and nowhere else. */
-export type FieldDefinition = TextField | SlugField | EnumField | DateField;
+/**
+ * Every field type the core knows, by name (plan repository, ADR 0146).
+ *
+ * **This is the one list.** A new type gets a line here, and the compiler
+ * then names every layer that has no part for it: each layer keeps a
+ * registry of what it knows of a type (`field-types/` in that layer), and
+ * a registry that lacks a type does not compile. The golden example of a
+ * type, in every layer, is `date`.
+ */
+export interface FieldDefinitionByType {
+  readonly text: TextField;
+  readonly slug: SlugField;
+  readonly enum: EnumField;
+  readonly date: DateField;
+}
 
-export type FieldType = FieldDefinition['type'];
+export type FieldType = keyof FieldDefinitionByType;
+
+export type FieldDefinition = FieldDefinitionByType[FieldType];
 
 /** The fields of a collection, keyed by field name. Key order is the form order. */
 export type FieldDefinitions = Readonly<Record<string, FieldDefinition>>;

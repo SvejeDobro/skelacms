@@ -1,0 +1,47 @@
+import type { FieldDefinition, FieldDefinitionByType, FieldType } from '../field-definition.ts';
+
+import { dateSchema } from './date.ts';
+import { enumSchema } from './enum.ts';
+import type { SchemaPart } from './schema-part.ts';
+import { slugSchema } from './slug.ts';
+import { textSchema } from './text.ts';
+
+/**
+ * What the schema layer knows of every field type (plan repository,
+ * ADR 0146). A type that is missing here does not compile.
+ */
+export const SCHEMA_PARTS = {
+  text: textSchema,
+  slug: slugSchema,
+  enum: enumSchema,
+  date: dateSchema,
+} satisfies { readonly [Type in FieldType]: SchemaPart<Type> };
+
+/** What is done with a field and the part of its type. */
+export type WithSchemaPart<Result> = <Type extends FieldType>(
+  part: SchemaPart<Type>,
+  field: FieldDefinitionByType[Type],
+) => Result;
+
+/**
+ * Hands a field and the part of its type to `use`.
+ *
+ * The one place of this layer that pairs the two: the compiler checks that
+ * every type has a case and that each field meets the part of its own
+ * type. Nothing else in the layer asks what type a field is.
+ */
+export function withSchemaPart<Result>(
+  field: FieldDefinition,
+  use: WithSchemaPart<Result>,
+): Result {
+  switch (field.type) {
+    case 'text':
+      return use(SCHEMA_PARTS.text, field);
+    case 'slug':
+      return use(SCHEMA_PARTS.slug, field);
+    case 'enum':
+      return use(SCHEMA_PARTS.enum, field);
+    case 'date':
+      return use(SCHEMA_PARTS.date, field);
+  }
+}

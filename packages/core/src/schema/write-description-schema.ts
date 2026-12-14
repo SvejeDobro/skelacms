@@ -1,6 +1,7 @@
 import type { CollectionDefinition } from './collection-definition.ts';
-import { type JsonSchema, objectOf } from './document-schema.ts';
-import { DATE_PATTERN, type FieldRules, SLUG_PATTERN } from './field-rules.ts';
+import { objectOf } from './document-schema.ts';
+import { withSchemaPart } from './field-types/schema-parts.ts';
+import type { JsonSchema } from './json-schema.ts';
 
 /**
  * The description of a write, with every rule JSON Schema can express
@@ -20,30 +21,7 @@ import { DATE_PATTERN, type FieldRules, SLUG_PATTERN } from './field-rules.ts';
  * the operation and the locale), that a date exists, and the limits of a date.
  */
 export function writeDescriptionSchema(collection: CollectionDefinition): JsonSchema {
-  return objectOf(collection, describe);
-}
-
-function describe(rules: FieldRules): JsonSchema {
-  const type = ['string', 'null'];
-  switch (rules.kind) {
-    case 'text': {
-      const text = {
-        type,
-        ...(rules.minLength === undefined ? {} : { minLength: rules.minLength }),
-        ...(rules.maxLength === undefined ? {} : { maxLength: rules.maxLength }),
-        ...(rules.pattern === undefined ? {} : { pattern: rules.pattern }),
-      };
-      // An empty text is taken as null, whatever the rules of the field say
-      // (plan repository, ADR 0097). The description says so only where a
-      // rule would otherwise read as refusing it.
-      const refusesEmpty = (rules.minLength ?? 0) > 0 || rules.pattern !== undefined;
-      return refusesEmpty ? { anyOf: [{ const: '' }, text] } : text;
-    }
-    case 'slug':
-      return { type, maxLength: rules.maxLength, pattern: SLUG_PATTERN };
-    case 'enum':
-      return { enum: [...rules.options, null] };
-    case 'date':
-      return { type, format: 'date', pattern: DATE_PATTERN };
-  }
+  return objectOf(collection, (field) =>
+    withSchemaPart<JsonSchema>(field, (part, one) => part.describeWrite(part.rules(one))),
+  );
 }

@@ -1,0 +1,54 @@
+import type { FieldDefinition, FieldType } from '../../field-definition.ts';
+
+import { dateValidation } from './date.ts';
+import { enumValidation } from './enum.ts';
+import { slugValidation } from './slug.ts';
+import { textValidation } from './text.ts';
+import type { FieldAt, ValidationPart } from './validation-part.ts';
+
+/**
+ * What the config validator knows of every field type (plan repository,
+ * ADR 0146). A type that is missing here does not compile.
+ */
+export const VALIDATION_PARTS = {
+  text: textValidation,
+  slug: slugValidation,
+  enum: enumValidation,
+  date: dateValidation,
+} satisfies { readonly [Type in FieldType]: ValidationPart<Type> };
+
+/**
+ * Checks the rules of the options of a field, by the part of its type.
+ *
+ * The one place of this layer that pairs a field with its part: the
+ * compiler checks that every type has a case and that each field meets
+ * the part of its own type.
+ */
+export function checkByType(field: FieldDefinition, at: FieldAt): void {
+  switch (field.type) {
+    case 'text':
+      VALIDATION_PARTS.text.check(field, at);
+      break;
+    case 'slug':
+      VALIDATION_PARTS.slug.check(field, at);
+      break;
+    case 'enum':
+      VALIDATION_PARTS.enum.check(field, at);
+      break;
+    case 'date':
+      VALIDATION_PARTS.date.check(field, at);
+      break;
+  }
+}
+
+/** What a part says of its type without being handed a field of it. */
+export type ValidationFacts = Pick<
+  ValidationPart<FieldType>,
+  'isSearchable' | 'isSortableAsWritten'
+>;
+
+/** The facts of a type named by a text that may be no type at all. */
+export function validationPartOf(type: unknown): ValidationFacts | undefined {
+  const parts: Readonly<Record<string, ValidationFacts | undefined>> = VALIDATION_PARTS;
+  return typeof type === 'string' && Object.hasOwn(parts, type) ? parts[type] : undefined;
+}

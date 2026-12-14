@@ -13,104 +13,16 @@ import Type from 'typebox';
 
 import { SCHEMA_VERSION } from '../schema-version.ts';
 
-const strict = { additionalProperties: false } as const;
+import { flag, LocalizedText, strict, text } from './field-schema-options.ts';
+import { DateFieldSchema } from './field-types/date.ts';
+import { EnumFieldSchema } from './field-types/enum.ts';
+import { SlugFieldSchema } from './field-types/slug.ts';
+import { TextFieldSchema } from './field-types/text.ts';
 
-const LocalizedText = Type.Record(Type.String(), Type.String(), {
-  description: 'an object of texts keyed by locale, for example { en: "Title" }',
-});
-
-const flag = Type.Boolean({ description: 'true or false' });
-const text = Type.String({ description: 'a string' });
-const number = Type.Number({ description: 'a number' });
-const date = Type.String({ description: 'a date written as "YYYY-MM-DD"' });
-
-const baseFieldOptions = {
-  label: Type.Optional(LocalizedText),
-  description: Type.Optional(LocalizedText),
-  required: Type.Optional(
-    Type.Union([Type.Boolean(), Type.Literal('always')], {
-      description: 'true, false or "always"',
-    }),
-  ),
-  localized: Type.Optional(flag),
-  index: Type.Optional(flag),
-  unique: Type.Optional(
-    Type.Union(
-      [Type.Literal(true), Type.Object({ scope: Type.Array(Type.Literal('locale')) }, strict)],
-      {
-        description: 'true, or an object such as { scope: ["locale"] }',
-      },
-    ),
-  ),
-  live: Type.Optional(flag),
-  readOnly: Type.Optional(flag),
-  private: Type.Optional(flag),
-};
-
-const fieldId = Type.TemplateLiteral('fld_${string}', {
-  description: 'an id that starts with "fld_"',
-});
-
-const TextFieldSchema = Type.Object(
-  {
-    id: fieldId,
-    type: Type.Literal('text'),
-    ...baseFieldOptions,
-    minLength: Type.Optional(number),
-    maxLength: Type.Optional(number),
-    pattern: Type.Optional(text),
-    multiline: Type.Optional(flag),
-    default: Type.Optional(text),
-    defaultFrom: Type.Optional(Type.Literal('uuid', { description: '"uuid"' })),
-  },
-  strict,
-);
-
-const SlugFieldSchema = Type.Object(
-  {
-    id: fieldId,
-    type: Type.Literal('slug'),
-    ...baseFieldOptions,
-    from: Type.String({ description: 'the name of a text field' }),
-    maxLength: Type.Optional(number),
-  },
-  strict,
-);
-
-const EnumFieldSchema = Type.Object(
-  {
-    id: fieldId,
-    type: Type.Literal('enum'),
-    ...baseFieldOptions,
-    options: Type.Array(Type.Object({ value: text, label: Type.Optional(LocalizedText) }, strict), {
-      description: 'a list of options, each { value, label? }',
-    }),
-    default: Type.Optional(text),
-  },
-  strict,
-);
-
-const DateFieldSchema = Type.Object(
-  {
-    id: fieldId,
-    type: Type.Literal('date'),
-    ...baseFieldOptions,
-    min: Type.Optional(date),
-    max: Type.Optional(date),
-    default: Type.Optional(date),
-    defaultFrom: Type.Optional(Type.Literal('now', { description: '"now"' })),
-  },
-  strict,
-);
-
-/** One schema per field type. The shape check picks one by the field's `type`. */
-export const FIELD_SCHEMAS = {
-  text: TextFieldSchema,
-  slug: SlugFieldSchema,
-  enum: EnumFieldSchema,
-  date: DateFieldSchema,
-};
-
+/**
+ * Every field type. The schema of each is with the part of its type
+ * (`field-types/`); the type test of this file fails when one is missing here.
+ */
 export const FieldDefinitionSchema = Type.Union([
   TextFieldSchema,
   SlugFieldSchema,
