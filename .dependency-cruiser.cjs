@@ -179,13 +179,21 @@ module.exports = {
     {
       name: 'only-entry-points-across-packages',
       comment:
-        'Another package is imported by its name, never by a path into its src. The other entries are the test helpers of the core (@skelacms/core/testing/*), which only a test file may import (see the rule on "testing" directories), and the description of a write, which only the module that builds OpenAPI may import (see the rule on the description).',
+        'Another package is imported by its name, never by a path into its src. The other entries are the internal entry point of the core (@skelacms/core/internal), which only the packages of this repository may import (see the rule on it), the test helpers of the core (@skelacms/core/testing/*), which only a test file may import (see the rule on "testing" directories), and the description of a write, which only the module that builds OpenAPI may import (see the rule on the description).',
       severity: 'error',
       from: { path: '^(packages|plugins)/([^/]+)/' },
       to: {
-        path: '^(packages|plugins)/[^/]+/src/(?!index\\.ts$|data/testing/[^/]+\\.ts$|schema/write-description-schema\\.ts$)',
+        path: '^(packages|plugins)/[^/]+/src/(?!index\\.ts$|internal\\.ts$|data/testing/[^/]+\\.ts$|schema/write-description-schema\\.ts$)',
         pathNot: '^$1/$2/',
       },
+    },
+    {
+      name: 'internal-entry-point-only-for-our-packages',
+      comment:
+        'The internal entry point of the core is for the other packages of this repository. A plugin uses the public API, as a project does; and the core imports the file that defines a thing, not its own entry point.',
+      severity: 'error',
+      from: { pathNot: '^packages/(?!core/)[^/]+/' },
+      to: { path: '^packages/core/src/internal\\.ts$' },
     },
     {
       name: 'database-client-only-in-the-data-layer',

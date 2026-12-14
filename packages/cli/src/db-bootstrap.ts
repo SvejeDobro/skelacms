@@ -3,8 +3,8 @@ import {
   loginUserSql,
   OWNER_URL_VARIABLE,
   readDatabaseSettings,
-  UsageError,
 } from '@skelacms/core';
+import { UsageError } from '@skelacms/core/internal';
 
 import type { CliIo } from './cli-io.ts';
 

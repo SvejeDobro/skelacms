@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 
-import { CmsError, UsageError } from '@skelacms/core';
+import { CmsError } from '@skelacms/core';
+import { UsageError } from '@skelacms/core/internal';
 
 import type { CliIo } from './cli-io.ts';
 import { dbBootstrap } from './db-bootstrap.ts';
