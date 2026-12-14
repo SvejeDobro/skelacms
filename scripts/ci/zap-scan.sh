@@ -275,6 +275,23 @@ seen() {
   fi
 }
 
+# generated <log file> <route>: the server answered 200 on the GraphQL path
+# often enough that ZAP made operations from the schema. Its two requests
+# that find out which engine answers are also 200, so one answer proves
+# nothing: with the options that made the generator fail there were two,
+# with the ones above 21 on the delivery API and 75 on the admin API. If a
+# new image of ZAP stops making operations, the scan fails here.
+readonly GENERATED_AT_LEAST='10'
+generated() {
+  local count
+  count="$(awk -v route="\"route\":\"$2\"" 'index($0, route) && index($0, "\"status\":200") { count += 1 } END { print count + 0 }' "$1")"
+  if [[ "$count" -lt "$GENERATED_AT_LEAST" ]]; then
+    printf 'The server answered 200 on %s %s times, fewer than %s: ZAP made too few operations from the schema, or none, so its report means nothing.\n' \
+      "$2" "$count" "$GENERATED_AT_LEAST" >&2
+    exit 1
+  fi
+}
+
 if [[ -n "$WITH_ZAP" ]]; then
   ZAP_IMAGE="$(image_of zap)"
   readonly ZAP_IMAGE
@@ -302,7 +319,7 @@ seen "$DIR/server-delivery.log" '/api/articles'
 if [[ -n "$WITH_ZAP" ]]; then
   seen "$DIR/server-delivery.log" '/api/articles/search'
   seen "$DIR/server-delivery.log" '/api/articles/:id'
-  seen "$DIR/server-delivery.log" '/api/graphql'
+  generated "$DIR/server-delivery.log" '/api/graphql'
   if grep --quiet --fixed-strings "$SECRET" "$DIR/report-delivery.json" "$DIR/report-delivery.html" \
     "$DIR/report-delivery-graphql.json" "$DIR/report-delivery-graphql.html"; then
     printf 'The report of the delivery API holds the value of a private field.\n' >&2
@@ -323,7 +340,7 @@ stop_server
 answers "$DIR/server-admin.log"
 seen "$DIR/server-admin.log" '/admin/api/articles'
 if [[ -n "$WITH_ZAP" ]]; then
-  seen "$DIR/server-admin.log" '/admin/api/graphql'
+  generated "$DIR/server-admin.log" '/admin/api/graphql'
 fi
 
 # --- The verdict --------------------------------------------------------------
