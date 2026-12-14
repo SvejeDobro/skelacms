@@ -416,3 +416,108 @@ test('extensions are refused by name: the sentence says there are no persisted o
     'A request has the keys "query", "variables" and "operationName", and no other.',
   );
 });
+
+describe('introspection has a depth of its own (ADR 0126)', () => {
+  const none = (): null => null;
+  const introspect = async (query: string) => {
+    const articles = defineCollection({
+      schemaVersion: 1,
+      id: 'col_aaaaaaaa',
+      name: 'articles',
+      labels: { singular: { en: 'Article' }, plural: { en: 'Articles' } },
+      drafts: true,
+      fields: { title: { id: 'fld_aaaaaaab', type: 'text' } },
+    });
+    const app = fastify();
+    graphqlPath({
+      schema: buildSchema({
+        api: 'delivery',
+        collections: [articles],
+        resolvers: {
+          list: none,
+          byId: none,
+          create: none,
+          update: none,
+          publish: none,
+          unpublish: none,
+        },
+      }),
+      contextOf: () => undefined,
+      refuse: () => new Error('refused'),
+      outcomeOf: () => ({ code: 'INTERNAL', message: 'Something failed.' }),
+      noteOutcome: () => undefined,
+      noteError: () => undefined,
+    })(app);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/graphql',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify({ query }),
+    });
+    await app.close();
+    return {
+      status: response.statusCode,
+      body: JSON.parse(response.body) as {
+        data?: unknown;
+        errors?: { message: string; extensions: Record<string, unknown> }[];
+      },
+    };
+  };
+  /** `__schema { types { ofType { ofType { … name`: no list among them, so only the depth counts. */
+  const types = (nested: number): string =>
+    `{ __schema { types { ${'ofType { '.repeat(nested)} name ${'} '.repeat(nested)} } } }`;
+  /** `fields { type { fields { type { …`: every pair multiplies the work. */
+  const chain = (pairs: number): string =>
+    `{ __schema { types { ${'fields { type { '.repeat(pairs)} name ${'} } '.repeat(pairs)} } } }`;
+  // __schema, types, the nested ones, name.
+  const nestedAtTheLimit = GRAPHQL_LIMITS.introspectionDepth - 3;
+
+  test('the query tools send passes, with room', async () => {
+    const answer = await introspect(getIntrospectionQuery());
+
+    expect(answer.status).toBe(200);
+    expect(answer.body.errors).toBeUndefined();
+  });
+
+  test('a query at the limit runs, and one level deeper is refused before it runs', async () => {
+    const at = await introspect(types(nestedAtTheLimit));
+    const over = await introspect(types(nestedAtTheLimit + 1));
+
+    expect(at.status).toBe(200);
+    expect(at.body.errors).toBeUndefined();
+    expect(over.status).toBe(422);
+    expect('data' in over.body).toBe(false);
+    expect(over.body.errors).toEqual([
+      {
+        message: 'The introspection query is nested too deeply.',
+        extensions: {
+          code: 'VALIDATION_FAILED',
+          rule: 'introspectionDepth',
+          requestId: expect.any(String) as unknown,
+        },
+      },
+    ]);
+  });
+
+  test('a deep chain of fields and types is refused by our rule, though far within the tokens', async () => {
+    const query = chain(10);
+    const answer = await introspect(query);
+
+    expect(query.split(/\s+/).length).toBeLessThan(GRAPHQL_LIMITS.tokens / 4);
+    expect(answer.status).toBe(422);
+    expect(answer.body.errors?.map((error) => error.extensions['rule'])).toEqual([
+      'introspectionDepth',
+    ]);
+  });
+
+  test('a chain within our depth is refused too: graphql-js takes no list of an introspection nested three times', async () => {
+    const two = await introspect(chain(2));
+    const three = await introspect(chain(3));
+
+    expect(two.status).toBe(200);
+    expect(three.status).toBe(422);
+    expect(three.body.errors?.map((error) => [error.message, error.extensions['rule']])).toEqual([
+      ['Maximum introspection depth exceeded', 'document'],
+    ]);
+  });
+});

@@ -33,9 +33,15 @@ export interface DeliveryGraphqlOptions extends GraphqlHttpOptions {
 const ANONYMOUS: Actor = { kind: 'anonymous' };
 
 /**
- * An input as the data layer takes it. GraphQL writes a member that was
- * sent as `null` and one that was left out differently; clients send
- * `null` for "none", so both are no member here. A list keeps its items.
+ * The arguments of a query as the data layer takes them. GraphQL writes a
+ * member that was sent as `null` and one that was left out differently;
+ * clients send `null` for "none", so both are no member here. A list
+ * keeps its items.
+ *
+ * For the arguments of a query, a filter and a sort ONLY (ADR 0126). Never
+ * for the `data` of a mutation: there `null` deletes the value of a field
+ * and a field left out is not changed (ADR 0058), as in REST. A write is
+ * handed over as it came.
  */
 export function withoutNulls(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutNulls);

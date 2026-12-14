@@ -84,9 +84,9 @@ query {
 | 422    | The request or the document was refused before anything ran: not valid for the schema, over a limit, a mutation, wrong variables. |
 | 503    | Nothing came back, and every error says the request may be sent again. `Retry-After` says when.                                   |
 
-Every error has `extensions.code`, one of the codes of the table above, and `extensions.requestId`. A refusal before the run is `VALIDATION_FAILED` with `extensions.rule`: `request`, `syntax`, `document`, `operationType`, `operation`, or the name of a limit. An error that may be sent again has `extensions.retryAfter`, in seconds, whatever the status and the media type. A document that does not exist is `null`, not an error.
+Every error has `extensions.code`, one of the codes of the table above, and `extensions.requestId`. A refusal before the run is `VALIDATION_FAILED` with `extensions.rule`: `request`, `syntax`, `document`, `operationType`, `operation`, or the name of a limit (`tokens`, `depth`, `introspectionDepth`, `aliases`, `directives`, `cost`). An error that may be sent again has `extensions.retryAfter`, in seconds, whatever the status and the media type. A document that does not exist is `null`, not an error.
 
-**Limits of an operation:** 1000 tokens, a depth of 8, 10 aliases, 10 directives and a cost of 1000. A filter has the limits it has over REST as well. A message never suggests a name.
+**Limits of an operation:** 1000 tokens, a depth of 8 (20 for an introspection query), 10 aliases, 10 directives and a cost of 1000. A filter has the limits it has over REST as well. A message never suggests a name.
 
 ## Limits
 

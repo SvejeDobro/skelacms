@@ -28,6 +28,14 @@ export const GRAPHQL_LIMITS = {
   /** Tokens of a document. Checked while it is parsed. */
   tokens: 1000,
   depth: 8,
+  /**
+   * Of an introspection query, which `depth` leaves out, counted with its
+   * fragments written out. The query tools send (`getIntrospectionQuery` of
+   * graphql-js 16) is 15 deep counted so; a later one may nest types a
+   * little deeper. graphql-js itself refuses lists of an introspection
+   * nested three times; this bounds the rest.
+   */
+  introspectionDepth: 20,
   aliases: 10,
   directives: 10,
   /** With the default weights of the plugin. */
@@ -118,9 +126,16 @@ export function createEngine(schema: GraphQLSchema): () => Engine {
       // The plugin, as it comes, does not count an alias of `__typename`. Ours has no exception.
       maxAliasesPlugin({ n: GRAPHQL_LIMITS.aliases, allowList: [], ...refusedAs('aliases') }),
       // Depth and cost leave an introspection query out, as the plugins come: the
-      // query tools send is deeper than any of ours (ADR 0123). Its size is
-      // bound by the tokens.
+      // query tools send is deeper than any of ours (ADR 0123).
       maxDepthPlugin({ n: GRAPHQL_LIMITS.depth, ...refusedAs('depth') }),
+      // So introspection has a depth of its own (ADR 0126). This one counts
+      // every operation; one that is not introspection was refused above.
+      maxDepthPlugin({
+        n: GRAPHQL_LIMITS.introspectionDepth,
+        ignoreIntrospection: false,
+        flattenFragments: true,
+        ...refusedAs('introspectionDepth'),
+      }),
       maxDirectivesPlugin({ n: GRAPHQL_LIMITS.directives, ...refusedAs('directives') }),
       costLimitPlugin({ maxCost: GRAPHQL_LIMITS.cost, ...refusedAs('cost') }),
       // No "did you mean": a message names only what the client wrote.

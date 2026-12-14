@@ -129,6 +129,7 @@ export function readRequest(body: unknown): GraphqlRequest | string {
 const LIMIT_MESSAGES: Readonly<Record<GraphqlLimit, string>> = {
   tokens: 'The document is too large.',
   depth: 'The operation is nested too deeply.',
+  introspectionDepth: 'The introspection query is nested too deeply.',
   aliases: 'The operation has too many aliases.',
   directives: 'The operation has too many directives.',
   cost: 'The operation asks for too much at once.',
