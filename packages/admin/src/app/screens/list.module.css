@@ -1,0 +1,13 @@
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: end;
+  padding-block-end: var(--space-4);
+}
+
+.pages {
+  display: flex;
+  gap: var(--space-4);
+  padding-block-start: var(--space-4);
+}

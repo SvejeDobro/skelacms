@@ -1,0 +1,33 @@
+import type { Texts } from './texts.ts';
+
+export const hr: Texts<'hr'> = {
+  appName: 'skela cms',
+  skipToContent: 'Preskoči na sadržaj',
+  collections: 'Kolekcije',
+  language: 'Jezik',
+  languageNames: { en: 'English', hr: 'Hrvatski' },
+  contentLocale: 'Jezik sadržaja',
+  loading: 'Učitavanje…',
+  loadFailed: 'Ovo se nije moglo učitati.',
+  tryAgain: 'Pokušaj ponovno',
+  chooseCollection: 'Odaberi kolekciju.',
+  noCollections: 'Ovaj projekt nema kolekcija.',
+  unknownCollection: 'Ova kolekcija ne postoji.',
+  unknownPage: 'Ova stranica ne postoji.',
+  requestRefused: 'Poslužitelj je odbio ovu adresu. Kreni ponovno od prve stranice.',
+  columnTitle: 'Naslov',
+  columnStatus: 'Status',
+  columnUpdated: 'Zadnja izmjena',
+  statuses: { draft: 'Nacrt', published: 'Objavljeno', changed: 'Objavljeno, s izmjenama' },
+  untitled: 'Bez naslova',
+  filterByTitle: 'Filtriraj po naslovu',
+  firstPage: 'Prva stranica',
+  nextPage: 'Sljedeća stranica',
+  emptyList: 'Još nema dokumenata.',
+  emptyFiltered: 'Nijedan dokument ne odgovara filtru.',
+  documentsShown: {
+    one: 'Prikazan {count} dokument',
+    few: 'Prikazana {count} dokumenta',
+    other: 'Prikazano {count} dokumenata',
+  },
+};

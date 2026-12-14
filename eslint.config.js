@@ -215,6 +215,89 @@ const PUBLISHED_SCHEMA = [
   },
 ];
 
+/**
+ * What the markup of the admin never holds (plan repository, ADR 0140).
+ * Syntax, not meaning: an attribute that arrives through a spread is seen
+ * by review, not by these.
+ */
+const ADMIN_MARKUP = [
+  {
+    selector:
+      "JSXAttribute[name.name='dangerouslySetInnerHTML'], Property[key.name='dangerouslySetInnerHTML'], Property[key.value='dangerouslySetInnerHTML']",
+    message:
+      'The admin never sets HTML from text (ADR 0130, 0140): content is rendered as text, by React.',
+  },
+  {
+    selector:
+      "MemberExpression[property.name=/^(innerHTML|outerHTML|insertAdjacentHTML)$/], CallExpression[callee.object.name='document'][callee.property.name=/^(write|writeln)$/]",
+    message:
+      'The admin never sets HTML from text (ADR 0130, 0140): content is rendered as text, by React.',
+  },
+  {
+    selector: "JSXAttribute[name.name='href'][value.type='Literal']:not([value.value=/^#/])",
+    message:
+      'An href is a place in the page ("#…") or what safeHref() returned (ADR 0140). A page of the admin is linked with Link, by its route.',
+  },
+  {
+    selector:
+      "JSXAttribute[name.name='href'][value.type='JSXExpressionContainer']:not([value.expression.type='CallExpression'][value.expression.callee.name='safeHref'])",
+    message:
+      'An href is a place in the page ("#…") or what safeHref() returned (ADR 0140): only http and https, through that one function.',
+  },
+  {
+    selector:
+      "JSXOpeningElement:has(> JSXAttribute[name.name='target']):not(:has(> JSXAttribute[name.name='rel'][value.value='noopener noreferrer']))",
+    message: 'A link with a target has rel="noopener noreferrer", written out (ADR 0140).',
+  },
+];
+
+/**
+ * The search parameters of a URL reach a screen only through the hook that
+ * checks them (ADR 0133). The router's own hook returns what the check
+ * dropped as well, and hands a function of "the previous search" the
+ * parameters as they were written.
+ */
+const ADMIN_SEARCH = [
+  {
+    selector:
+      "CallExpression[callee.property.name='useSearch'], CallExpression[callee.name='useSearch']",
+    message:
+      'A screen reads search parameters through the hook of its route under src/app/routes (useListSearch), which runs the check again: the router returns what the check dropped as well (ADR 0133).',
+  },
+  {
+    selector:
+      "Property[key.name='search'][value.type=/^(ArrowFunctionExpression|FunctionExpression)$/], JSXAttribute[name.name='search'][value.expression.type=/^(ArrowFunctionExpression|FunctionExpression)$/]",
+    message:
+      'The search of a link or of a navigation is an object built from the checked search, never a function of the previous one: the router hands such a function the parameters as they were written (ADR 0133).',
+  },
+];
+
+/** The stores of the browser, reached through an object instead of by name (ADR 0137). */
+const ADMIN_STORAGE = [
+  {
+    selector:
+      'MemberExpression[object.name=/^(window|globalThis|self)$/][property.name=/^(localStorage|sessionStorage|indexedDB|caches|cookieStore)$/], MemberExpression[object.name=/^(window|globalThis|self)$/][property.value=/^(localStorage|sessionStorage|indexedDB|caches|cookieStore)$/]',
+    message:
+      'The admin keeps preferences only, through src/app/storage/preferences.ts (ADR 0137). No other store, and no other way to this one.',
+  },
+  {
+    selector: "MemberExpression[property.name='cookie'], MemberExpression[property.value='cookie']",
+    message:
+      'The admin keeps preferences only, through src/app/storage/preferences.ts (ADR 0137). It reads and writes no cookie.',
+  },
+];
+
+/** @param {string[]} names */
+const adminStores = (names) => [
+  'error',
+  ...names.map((name) => ({
+    name,
+    message:
+      'The admin keeps preferences only, through src/app/storage/preferences.ts (ADR 0137): no document, no part of one, no list and no token is ever stored.',
+  })),
+];
+const BROWSER_STORES = ['sessionStorage', 'indexedDB', 'caches', 'cookieStore'];
+
 /** @param {{ selector: string, message: string }[][]} parts */
 const restricted = (...parts) => ({ 'no-restricted-syntax': ['error', ...parts.flat()] });
 
@@ -461,6 +544,73 @@ export default defineConfig(
     ),
   },
 
+  {
+    // The application of the admin (plan repository, ADR 0137, 0140): what
+    // its markup never holds, and what it never keeps in the browser.
+    files: ['packages/admin/src/app/**'],
+    ignores: TESTS,
+    rules: {
+      ...restricted(
+        BARREL,
+        HASH,
+        SEARCH_PATH,
+        DATABASE_CLIENT,
+        DATABASE_URL,
+        UNPARAMETERIZED_SQL,
+        SQL_NAMES,
+        CONNECTION_CAST,
+        PUBLISHED_SCHEMA,
+        PROCESS_ENV,
+        TLS_OPTIONS,
+        ADMIN_MARKUP,
+        ADMIN_STORAGE,
+        ADMIN_SEARCH,
+      ),
+      'no-restricted-globals': adminStores(['localStorage', ...BROWSER_STORES]),
+    },
+  },
+  {
+    // The hooks that check the search of a route: the one place that calls
+    // the router's own. Each keeps every other rule.
+    files: ['packages/admin/src/app/routes/use-*-search.ts'],
+    rules: restricted(
+      BARREL,
+      HASH,
+      SEARCH_PATH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+      SQL_NAMES,
+      CONNECTION_CAST,
+      PUBLISHED_SCHEMA,
+      PROCESS_ENV,
+      TLS_OPTIONS,
+      ADMIN_MARKUP,
+      ADMIN_STORAGE,
+      ADMIN_SEARCH.slice(1),
+    ),
+  },
+  {
+    // The one module that touches localStorage. It keeps every other rule.
+    files: ['packages/admin/src/app/storage/preferences.ts'],
+    rules: { 'no-restricted-globals': adminStores(BROWSER_STORES) },
+  },
+  {
+    // A test of the admin is held to the rules of its markup, and may look
+    // into a store to show what was and what was not written.
+    files: ['packages/admin/src/app/**/*.test.ts', 'packages/admin/src/app/**/*.test.tsx'],
+    rules: restricted(
+      BARREL,
+      HASH,
+      DATABASE_CLIENT,
+      DATABASE_URL,
+      UNPARAMETERIZED_SQL,
+      SQL_NAMES,
+      PROCESS_ENV,
+      TLS_OPTIONS,
+      ADMIN_MARKUP,
+    ),
+  },
   {
     // The SDK runs in browsers and in Node (plan repository, ADR 0134): it
     // uses `fetch`, `URL` and `AbortSignal`, and nothing that only one of

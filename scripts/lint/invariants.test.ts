@@ -381,6 +381,195 @@ describe('the SDK runs in browsers and in Node (ADR 0134)', () => {
   });
 });
 
+describe('the application of the admin (ADR 0137, 0140)', () => {
+  const SCREEN = 'packages/admin/src/app/screens/home.tsx';
+  const SCREEN_TEST = 'packages/admin/src/app/ui/button.test.tsx';
+  const PREFERENCES = 'packages/admin/src/app/storage/preferences.ts';
+  const NODE_SIDE = 'packages/admin/src/index.ts';
+
+  async function stores(text: string, filePath: string): Promise<string[]> {
+    const results = await eslint.lintText(text, { filePath });
+    return results
+      .flatMap((result) => result.messages)
+      .filter((message) => message.ruleId === 'no-restricted-globals')
+      .map((message) => message.message);
+  }
+
+  test.each([
+    [
+      'dangerouslySetInnerHTML',
+      'export const A = () => <p dangerouslySetInnerHTML={{ __html: "a" }} />;\n',
+    ],
+    [
+      'dangerouslySetInnerHTML in an object of props',
+      'export const a = { dangerouslySetInnerHTML: { __html: "a" } };\n',
+    ],
+    ['innerHTML', 'export const a = (e: HTMLElement) => { e.innerHTML = "a"; };\n'],
+    [
+      'insertAdjacentHTML',
+      'export const a = (e: HTMLElement) => { e.insertAdjacentHTML("beforeend", "a"); };\n',
+    ],
+    ['document.write', 'export const a = () => { document.write("a"); };\n'],
+  ])('%s is refused: no HTML is made from text', async (_name, text) => {
+    const found = await problems(text, SCREEN);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('never sets HTML from text');
+  });
+
+  test.each([
+    ['a written address', 'export const A = () => <a href="https://example.com">a</a>;\n'],
+    [
+      'a written javascript: address',
+      'export const A = () => <a href="javascript:alert(1)">a</a>;\n',
+    ],
+    [
+      'a value',
+      'export const A = ({ address }: { address: string }) => <a href={address}>a</a>;\n',
+    ],
+    [
+      'a template',
+      'export const A = ({ id }: { id: string }) => <a href={`/admin/${id}`}>a</a>;\n',
+    ],
+    [
+      'another function',
+      'declare const other: (a: string) => string;\nexport const A = () => <a href={other("a")}>a</a>;\n',
+    ],
+  ])('an href that is %s is refused', async (_name, text) => {
+    const found = await problems(text, SCREEN);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('safeHref()');
+  });
+
+  test('an href is a place in the page, or what safeHref returned', async () => {
+    expect(
+      await problems(
+        'declare const safeHref: (a: string) => string | undefined;\nexport const A = ({ address }: { address: string }) => (\n  <>\n    <a href="#content">a</a>\n    <a href={safeHref(address)}>b</a>\n  </>\n);\n',
+        SCREEN,
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ['no rel', '<a href="#a" target="_blank">a</a>'],
+    ['half of it', '<a href="#a" target="_blank" rel="noopener">a</a>'],
+    [
+      'a rel that is computed',
+      '<a href="#a" target="_blank" rel={"noopener noreferrer".trim()}>a</a>',
+    ],
+  ])('a link with a target and %s is refused', async (_name, markup) => {
+    const found = await problems(`export const A = () => ${markup};\n`, SCREEN);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('rel="noopener noreferrer"');
+  });
+
+  test('a link with a target and the whole rel passes', async () => {
+    expect(
+      await problems(
+        'export const A = () => <a href="#a" target="_blank" rel="noopener noreferrer">a</a>;\n',
+        SCREEN,
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    "export const a = localStorage.getItem('a');\n",
+    "export const a = sessionStorage.getItem('a');\n",
+    "export const a = indexedDB.open('a');\n",
+    "export const a = caches.open('a');\n",
+  ])('%j is refused in a screen', async (text) => {
+    const found = await stores(text, SCREEN);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('keeps preferences only');
+  });
+
+  test.each([
+    "export const a = window.localStorage.getItem('a');\n",
+    "export const a = globalThis.sessionStorage.getItem('a');\n",
+    "export const a = window['localStorage'].getItem('a');\n",
+    'export const a = document.cookie;\n',
+    "export const a = () => { document.cookie = 'a=b'; };\n",
+  ])('%j is refused: a store reached through an object is the same store', async (text) => {
+    const found = await problems(text, SCREEN);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('keeps preferences only');
+  });
+
+  test('the module of the preferences may use localStorage, and no other store', async () => {
+    expect(await stores("export const a = localStorage.getItem('a');\n", PREFERENCES)).toEqual([]);
+    expect(
+      await stores("export const a = sessionStorage.getItem('a');\n", PREFERENCES),
+    ).toHaveLength(1);
+    expect(await problems('export const a = document.cookie;\n', PREFERENCES)).toHaveLength(1);
+  });
+
+  test('a test of the admin is held to the rules of its markup, and may look into a store', async () => {
+    expect(
+      await problems(
+        'export const A = () => <p dangerouslySetInnerHTML={{ __html: "a" }} />;\n',
+        SCREEN_TEST,
+      ),
+    ).toHaveLength(1);
+    expect(await stores("export const a = localStorage.getItem('a');\n", SCREEN_TEST)).toEqual([]);
+  });
+
+  test('the search of a URL is read only through the hook that checks it', async () => {
+    const HOOK = 'packages/admin/src/app/routes/use-list-search.ts';
+    const read =
+      'declare const route: { useSearch: () => object };\nexport const useA = () => route.useSearch();\n';
+
+    const found = await problems(read, SCREEN);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('runs the check again');
+    expect(await problems(read, HOOK)).toEqual([]);
+  });
+
+  test.each([
+    [
+      'a navigation',
+      'declare const navigate: (to: object) => void;\nexport const a = () => { navigate({ search: (previous: object) => ({ ...previous }) }); };\n',
+    ],
+    [
+      'a link',
+      'declare const Link: (props: { search: unknown }) => null;\nexport const A = () => <Link search={(previous: object) => ({ ...previous })} />;\n',
+    ],
+  ])('the search of %s is never a function of the previous one', async (_name, text) => {
+    const found = await problems(text, SCREEN);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('never a function of the previous one');
+  });
+
+  test('the hook that checks a search is held to that too', async () => {
+    const found = await problems(
+      'declare const navigate: (to: object) => void;\nexport const a = () => { navigate({ search: (previous: object) => ({ ...previous }) }); };\n',
+      'packages/admin/src/app/routes/use-list-search.ts',
+    );
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('never a function of the previous one');
+  });
+
+  test('the search of a link is an object', async () => {
+    expect(
+      await problems(
+        'declare const Link: (props: { search: unknown }) => null;\nexport const A = () => <Link search={{ locale: "hr" }} />;\n',
+        SCREEN,
+      ),
+    ).toEqual([]);
+  });
+
+  test('the application keeps the rules of every package, and the Node side is not held to these', async () => {
+    expect(await problems("export { a } from './a.ts';\n", SCREEN)).toHaveLength(1);
+    expect(await problems('export const a = 1 == 1;\n', SCREEN)).toHaveLength(1);
+    expect(await stores("export const a = localStorage.getItem('a');\n", NODE_SIDE)).toEqual([]);
+  });
+});
+
 describe('code made from text, and loose comparisons', () => {
   test('eval and new Function are refused', async () => {
     const found = await problems(

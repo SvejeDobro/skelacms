@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 
+import { ADMIN_PAGE_PATTERNS } from './pages.ts';
+
 /**
  * Where the built admin is, for the server that serves it (plan
  * repository, ADR 0129). **This is all a server imports from the admin:**
@@ -20,12 +22,12 @@ export const ADMIN_BUILD_PAGE = 'index.html';
 export const ADMIN_BASE = '/admin/';
 
 /**
- * The paths that are pages of the application. Each is answered with the
- * one page; a path under `/admin` that is not on this list does not exist.
- * A list, never "anything else": the routes of the admin are added here
- * when they exist, and a test holds the two together.
+ * The paths that are pages of the application, as patterns the server
+ * registers (`:name` is one segment). Each is answered with the one page;
+ * a path under `/admin` that matches none does not exist. The list is
+ * `src/pages.ts`, which a test holds to the routes of the application.
  */
-export const ADMIN_PAGES: readonly string[] = ['/admin', '/admin/'];
+export const ADMIN_PAGES: readonly string[] = ADMIN_PAGE_PATTERNS;
 
 /**
  * The styles the component library writes into a page by script, each by
