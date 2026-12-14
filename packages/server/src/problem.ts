@@ -70,7 +70,7 @@ export const NOT_FOUND: Problem = { status: 404, code: ERROR_CODES.NOT_FOUND };
  * problems of a query do; nothing the client sent is repeated.
  */
 export function refusedRequest(
-  status: 400 | 408 | 413 | 415 | 428 | 431,
+  status: 400 | 406 | 408 | 413 | 415 | 428 | 431,
   path: string,
   rule: string,
   message: string,
@@ -177,6 +177,31 @@ export function problemOf(error: unknown): Problem {
   const status = 'statusCode' in error ? error.statusCode : undefined;
   if (typeof status === 'number' && status >= 400 && status < 500) return OTHER_REFUSAL;
   return INTERNAL;
+}
+
+/**
+ * What of an error a client of GraphQL sees (ADR 0110, 0124): the same
+ * code, details and seconds as `problemOf` gives REST, without the status,
+ * and the sentence of the code. Nothing of the error itself.
+ */
+export function outcomeOf(error: unknown): {
+  readonly code: string;
+  readonly message: string;
+  readonly details?: Readonly<Record<string, unknown>>;
+  readonly retryAfter?: number;
+} {
+  const { code, details, retryAfter } = problemOf(error);
+  return {
+    code,
+    message: OUTCOMES[code]?.title ?? 'Something failed on the server.',
+    ...(details === undefined ? {} : { details }),
+    ...(retryAfter === undefined ? {} : { retryAfter }),
+  };
+}
+
+/** Whether an operator must see an error: what a client can do nothing about. */
+export function isForTheOperator(error: unknown): boolean {
+  return problemOf(error).status >= 500;
 }
 
 /** The body of a problem. `type` is "about:blank" until the documentation has an address; clients switch on `code`. */

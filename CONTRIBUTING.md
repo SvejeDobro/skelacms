@@ -369,6 +369,14 @@ Every name the GraphQL schemas make from a collection comes from one function, `
 
 The dependency tree holds one copy of graphql-js (ADR 0117). `scripts/lint/one-graphql.test.ts` fails when a new dependency brings a second.
 
+### GraphQL over HTTP
+
+- **The HTTP layer of GraphQL is ours** (`packages/api-graphql/src/graphql-http.ts`, ADR 0124, 0126). There is no GraphQL server in the tree: graphql-js parses, validates and runs, through `@envelop/core` with the armor plugins, and nothing else of that stack answers a request. Do not add a server (Yoga, Apollo, Mercurius) or a plugin that answers by itself.
+- **A limit is refused by throwing `LimitExceeded`** from the plugin's `onReject` (`engine.ts`). The words of a plugin never reach a client; a limit has one fixed sentence and its name as the rule.
+- **An error of a resolver becomes a response in the server,** through the `outcomeOf` the server gives the package (ADR 0110): the same decision as `problemOf`, so REST and GraphQL cannot differ in what a client may see. The package never reads a `CmsError` itself, apart from `NOT_FOUND` of one document, which is `null`.
+- **What is logged of a GraphQL request** is the line of the request with the code and the name of the rule. Never the document, the variables, the name of the operation or a message of graphql-js.
+- **Tests load graphql-js as Node does** (`vitest.config.ts`). Its package has two builds and compares by identity; with the other build a plugin would not know an error of ours, in tests only.
+
 ## Errors
 
 - The core throws typed errors that extend one base class, `CmsError` (ADR 0048). Each has a stable `code`, a message for developers, optional structured `details` and, where it came from another error, the standard `cause`.

@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@fastify/rate-limit": "11.3.0",
+    "@skelacms/api-graphql": "workspace:*",
     "@skelacms/api-rest": "workspace:*",
     "@skelacms/core": "workspace:*",
     "fastify": "5.12.8"

@@ -53,6 +53,8 @@ declare module 'fastify' {
   interface FastifyReply {
     /** The code of the problem the request was answered with, for its line in the log. */
     problemCode: string | null;
+    /** The rule a GraphQL request was refused by, for the same line. */
+    problemRule: string | null;
   }
 }
 
@@ -86,6 +88,7 @@ function requestLine(request: FastifyRequest, reply: FastifyReply): void {
       ? {}
       : { actor: request.actor.kind === 'user' ? request.actor.id : request.actor.kind }),
     ...(reply.problemCode === null ? {} : { code: reply.problemCode }),
+    ...(reply.problemRule === null ? {} : { rule: reply.problemRule }),
     ...headersOf(request),
   });
 }
@@ -236,6 +239,7 @@ export function createInstance(
     done();
   });
   app.decorateReply('problemCode', null);
+  app.decorateReply('problemRule', null);
   app.addHook('onResponse', (request, reply, done) => {
     requestLine(request, reply);
     done();

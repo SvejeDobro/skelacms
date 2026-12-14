@@ -12,7 +12,7 @@ import {
 } from '@skelacms/core/testing/test-installation';
 import { TEST_PROJECT } from '@skelacms/core/testing/test-project';
 
-import { restApis } from '../rest-apis.ts';
+import { apis } from '../graphql-apis.ts';
 import { runServer } from '../run-server.ts';
 import { captureLog } from './capture.ts';
 
@@ -25,6 +25,18 @@ export interface Answer {
   readonly headers: Headers;
   readonly body: {
     data?: unknown;
+    /** Of a GraphQL response. */
+    errors?: {
+      message: string;
+      path?: (string | number)[];
+      extensions: {
+        code: string;
+        rule?: string;
+        retryAfter?: number;
+        requestId?: string;
+        details?: { problems?: { path?: string; rule: string }[] };
+      };
+    }[];
     nextCursor?: string;
     title?: string;
     code?: string;
@@ -41,6 +53,8 @@ export interface RunningServer {
   readonly installation: TestInstallation;
   readonly started: StartedServer;
   readonly out: ReturnType<typeof captureLog>;
+  /** Where it listens, for a test that writes a request by hand. */
+  readonly base: string;
   readonly call: (path: string, init?: RequestInit) => Promise<Answer>;
   /** Stops the server and removes the installation; resolves to the exit code. */
   readonly stop: () => Promise<number>;
@@ -100,7 +114,7 @@ export async function startTestServer(
       },
       apis: (server) => {
         servers.push(server);
-        return restApis(server);
+        return apis(server);
       },
       onListening: () => {
         resolve();
@@ -122,6 +136,7 @@ export async function startTestServer(
     installation,
     started,
     out,
+    base,
     call: async (path, init = {}) => {
       const response = await fetch(`${base}${path}`, init);
       const text = await response.text();
