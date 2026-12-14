@@ -29,6 +29,10 @@ jobs:
       - name: Check the Node version
         run: node --version && node scripts/check-node-version.ts
       - run: pnpm install --frozen-lockfile
+      # The licence check reads what the bundle of the admin contains, and the
+      # tests of the server read the build itself.
+      - name: Build the admin
+        run: pnpm build
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck

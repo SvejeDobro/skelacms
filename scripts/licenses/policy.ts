@@ -156,3 +156,51 @@ export function canBeExcepted(license: string | undefined, scope: Scope): boolea
   if (expression === undefined) return true;
   return !familiesOf(expression).some((family) => NEVER_EXCEPTED[scope].has(family));
 }
+
+/** A package whose code is in the bundle of the admin, as the build lists it. */
+export interface BundledPackage {
+  readonly name: string;
+  readonly version: string;
+  readonly license: string | null;
+}
+
+/**
+ * What is wrong with the bundle of the admin (ADR 0039, 0129). The bundle
+ * is distributed code whatever a `package.json` says, so every package
+ * in it must have a licence allowed for distributed code, with no
+ * exception, and must be a production dependency: a development dependency
+ * that ends up in the bundle was never judged as distributed.
+ *
+ * @param bundle what `bundle-packages.json` of the build holds, as parsed
+ * @param distributed `name@version` of every production dependency of the workspace
+ */
+export function bundleProblems(bundle: unknown, distributed: ReadonlySet<string>): string[] {
+  const packages =
+    typeof bundle === 'object' && bundle !== null && 'packages' in bundle
+      ? bundle.packages
+      : undefined;
+  if (!Array.isArray(packages)) return ['The list of packages in the bundle is not a list.'];
+
+  const problems: string[] = [];
+  for (const entry of packages as unknown[]) {
+    const { name, version, license } = (entry ?? {}) as Partial<
+      Record<keyof BundledPackage, unknown>
+    >;
+    if (typeof name !== 'string' || typeof version !== 'string') {
+      problems.push('The bundle lists a package without a name or a version.');
+      continue;
+    }
+    const id = `${name}@${version}`;
+    if (!isAllowed(typeof license === 'string' ? license : undefined, 'distributed')) {
+      problems.push(
+        `${id} is in the bundle of the admin: licence "${typeof license === 'string' ? license : 'none declared'}" is not allowed for distributed code, and the bundle takes no exception.`,
+      );
+    }
+    if (!distributed.has(id)) {
+      problems.push(
+        `${id} is in the bundle of the admin and is no production dependency. Whatever is bundled is distributed: declare it under "dependencies".`,
+      );
+    }
+  }
+  return problems;
+}

@@ -223,6 +223,10 @@ export const ERROR_CODES = {
   SERVER_SETTING_WITHOUT_EFFECT: 'SERVER_SETTING_WITHOUT_EFFECT',
   /** A request carried `X-Forwarded-For` on a connection that is not from a proxy named in `SKELACMS_TRUSTED_PROXIES`: a reverse proxy probably stands in front of the server and is not named, so the rate limit counts every visitor as that proxy and all of them share one limit (ADR 0102). A warning, once a process, without the value of the header. */
   SERVER_PROXY_NOT_NAMED: 'SERVER_PROXY_NOT_NAMED',
+  /** The server is to serve the admin and its built files are not there: the admin was not built (ADR 0129). The server stops; `pnpm build` makes them. */
+  SERVER_ADMIN_NOT_BUILT: 'SERVER_ADMIN_NOT_BUILT',
+  /** The built files of the admin are there and are not what a build of ours writes: a manifest that cannot be read, a file outside `assets/` or without a hash in its name, a file of a kind the server has no content type for, or a page with an inline script or style (ADR 0129, 0130). The server stops and serves none of it. */
+  SERVER_ADMIN_BUILD_INVALID: 'SERVER_ADMIN_BUILD_INVALID',
 
   // --- Outcomes of an API call ---
   //

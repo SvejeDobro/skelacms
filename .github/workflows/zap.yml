@@ -46,6 +46,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The server in development mode serves the admin and does not start without its build.
+      - name: Build the admin
+        run: pnpm build
       # PostgreSQL and ZAP are containers pinned to a digest, in
       # .github/postgres/Dockerfile and .github/zap/Dockerfile. The script
       # prints every alert and decides.

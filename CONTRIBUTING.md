@@ -20,6 +20,9 @@ What the script does:
 - Writes `DATABASE_URL` to `.env.local`, which git ignores. The integration tests read it.
 - Switches on the pre-push hook, which runs `pnpm check` before every push.
 - Runs `pnpm install`, `pnpm check` and `pnpm test:integration`, the same checks as CI.
+
+**The admin is built before it is served or checked:** `pnpm build` runs Vite in `packages/admin` and writes `packages/admin/dist`, which git ignores. `pnpm check`, `pnpm test` and `pnpm test:integration` build first. A server in development serves the admin and **does not start without the build** (`SERVER_ADMIN_NOT_BUILT`); outside development the admin does not exist.
+
 - **With `--with-tls`, and only then,** gives the local PostgreSQL a certificate for `localhost`, signed by an authority made on your machine, and writes `DATABASE_TLS_URL` and `DATABASE_TLS_CA_FILE` to `.env.local`, so that the TLS tests run. It adds one file, `conf.d/skelacms-dev-tls.conf`, next to the configuration of the cluster and edits nothing else; the script prints how to undo it (delete the file and reload). Without the option the TLS tests are skipped on your machine. They are never skipped in CI.
 
 The script is safe to run again. It is the way to repair a setup or to pick up a new Node or pnpm version after pulling.
@@ -42,17 +45,17 @@ As soon as the code contains two ways of solving the same thing, work stops. One
 
 A pnpm workspace.
 
-| Path                     | Package                   | Contains                                                                                               | May depend on                     |
-| ------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------- |
-| `packages/core`          | `@skelacms/core`          | Schema, data layer, hooks, access control, jobs                                                        | no workspace package              |
-| `packages/schema-source` | `@skelacms/schema-source` | Source check of definition files, for the CLI and the schema builder                                   | `core`                            |
-| `packages/cli`           | `@skelacms/cli`           | The `skelacms` command line tool                                                                       | `core`, `schema-source`           |
-| `packages/api-rest`      | `@skelacms/api-rest`      | REST API                                                                                               | `core`                            |
-| `packages/server`        | `@skelacms/server`        | The HTTP server: the one Fastify instance, logging, errors as responses, the command `skelacms-server` | `core`, `api-rest`, `api-graphql` |
-| `packages/api-graphql`   | `@skelacms/api-graphql`   | GraphQL API                                                                                            | `core`                            |
-| `packages/sdk`           | `@skelacms/sdk`           | Typed clients: of the admin API today                                                                  | types from `core` only            |
-| `packages/admin`         | `@skelacms/admin`         | Admin application                                                                                      | `sdk`, types from `core`          |
-| `plugins/*`              | `@skelacms/plugin-*`      | Tier 2 plugins                                                                                         | `core`, `sdk`, `admin`            |
+| Path                     | Package                   | Contains                                                                                                                | May depend on                              |
+| ------------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `packages/core`          | `@skelacms/core`          | Schema, data layer, hooks, access control, jobs                                                                         | no workspace package                       |
+| `packages/schema-source` | `@skelacms/schema-source` | Source check of definition files, for the CLI and the schema builder                                                    | `core`                                     |
+| `packages/cli`           | `@skelacms/cli`           | The `skelacms` command line tool                                                                                        | `core`, `schema-source`                    |
+| `packages/api-rest`      | `@skelacms/api-rest`      | REST API                                                                                                                | `core`                                     |
+| `packages/server`        | `@skelacms/server`        | The HTTP server: the one Fastify instance, logging, errors as responses, the built admin, the command `skelacms-server` | `core`, `api-rest`, `api-graphql`, `admin` |
+| `packages/api-graphql`   | `@skelacms/api-graphql`   | GraphQL API                                                                                                             | `core`                                     |
+| `packages/sdk`           | `@skelacms/sdk`           | Typed clients: of the admin API today                                                                                   | types from `core` only                     |
+| `packages/admin`         | `@skelacms/admin`         | Admin application                                                                                                       | `sdk`, types from `core`                   |
+| `plugins/*`              | `@skelacms/plugin-*`      | Tier 2 plugins                                                                                                          | `core`, `sdk`, `admin`                     |
 
 Rules, enforced by `pnpm boundaries` (dependency-cruiser):
 
@@ -61,6 +64,7 @@ Rules, enforced by `pnpm boundaries` (dependency-cruiser):
 - The SDK contains no server code, because it runs in browsers. It imports types from `core` and nothing else, no module of Node, and lint holds it to `fetch`, `URL` and `AbortSignal` (ADR 0134).
 - **Only the tests of the server import the SDK.** The client is tested against the server as the command starts it, and the SDK may not depend on the server, so that test lives in `packages/server`. No other file of the server imports the SDK.
 - The admin reaches the server only through the SDK.
+- **The server imports one thing from the admin: where its built files are** (`packages/admin/src/index.ts`; ADR 0129). That file is for Node and holds nothing of the application. The application is `packages/admin/src/app`, which is for browsers, has a `tsconfig.json` of its own with the DOM types, and is what Vite builds.
 - Packages never depend on plugins. Plugins never depend on each other or on the API packages.
 - Another package is imported by its name, never by a path into its `src`.
 - **Only `packages/core/src/data` may import a database client** (ADR 0005).
@@ -134,7 +138,7 @@ Workflows run other people's code with a token of this repository, and this repo
 The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it on every installed dependency, transitive ones included.
 
 - **Distributed code** is every production dependency of a workspace package. The admin bundle ships to browsers, so its dependencies count as distributed. Allowed: MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, Apache-2.0, 0BSD, BlueOak-1.0.0, CC0-1.0, Unlicense, Python-2.0.
-- **Whatever ends up in the build output is distributed, whatever its dependency type.** A devDependency whose code is bundled, such as runtime helpers or polyfills injected by a bundler, falls under the strict list. The check goes by dependency type today; when the admin is bundled, it must also read what the bundle contains.
+- **Whatever ends up in the build output is distributed, whatever its dependency type.** The build of the admin writes `packages/admin/dist/bundle-packages.json`, the list of every package that has a module in the bundle, and the check reads it: each must have a licence from the strict list, **with no exception,** and each must be a production dependency. A devDependency whose code is bundled, such as runtime helpers injected by a bundler, fails the check until it is declared under `dependencies` and judged as distributed. Without a build the check fails; `pnpm check` builds first.
 - **Development tools** are devDependencies that are not bundled. They may also be MPL, LGPL, GPL or EUPL. AGPL and source-available licences (SSPL, BUSL, Commons Clause) are never allowed.
 - A choice such as `(MIT OR GPL-3.0)` passes if one option is allowed. A combination with `AND` passes only if every part is.
 - A package with no licence, `UNLICENSED`, or a licence the check does not know fails.
@@ -274,6 +278,7 @@ Some rules of this code base are too important to leave to memory. `pnpm lint` a
 | No `eval` and no `new Function`                                                                                                                                        | Nowhere                                                                                                                        | No code is made from text                                                                                     |
 | `===` and `!==` only                                                                                                                                                   | Nowhere                                                                                                                        | No comparison converts a type                                                                                 |
 | A digest is a literal `sha256`, `sha384` or `sha512`: in `createHash`, `createHmac`, `createSign`, `createVerify`, `crypto.sign`, `crypto.verify`, `pbkdf2` and `hkdf` | Nowhere                                                                                                                        | An allowlist shows that no weak hash is used anywhere, which a test of one function cannot                    |
+| The policy of the pages of the admin names `'self'` and nothing else                                                                                                   | Nowhere; a source is added to `ADMIN_PAGE_POLICY` by an ADR, with the test that holds it                                       | No inline code, no code from text, nothing from another origin, and no string becomes HTML (ADR 0130)         |
 | No WebCrypto (`crypto.subtle`)                                                                                                                                         | Nowhere yet; an exception is a file listed in `eslint.config.js` with its reason                                               | Its algorithms are named in objects the rule above cannot read                                                |
 
 - **A test goes through the helpers** (`createTestInstallation`) for its connections. If a test needs something the helpers lack, add it to the helpers.
@@ -321,6 +326,7 @@ OWASP ZAP scans the server as it runs (ADR 0049, 0099), in the workflow `ZAP API
 - A bug fix starts with a test that fails.
 - **The contract tests** (`packages/server/src/contract.integration.test.ts`; plan repository, ADR 0017, 0124) run one scenario through REST and through GraphQL and compare, step by step, the outcome, its code, its details and the document. Statuses are not compared with each other. What the two are meant to answer differently is the list of known differences in that file, each with its reason: the statuses, a read of a document that is not there (`NOT_FOUND` in REST, `null` in GraphQL), what the GraphQL schema refuses before an operation runs (REST names the path and the rule, GraphQL the rule only), the version (a header in REST, a required argument in GraphQL) and the limit `rows`. **A new operation, parameter or error of either API gets a step there.** A difference that is meant is added to the list in a reviewed pull request; any other difference is a defect of one of the two.
 - **The admin client of the SDK** has two kinds of test. `packages/sdk/src/admin-client.test.ts` gives it a `fetch` that answers what the test says, and holds what it sends and what it makes of every kind of answer. `packages/server/src/sdk-admin-client.integration.test.ts` runs it against the real server. **A new route of the admin API gets a call in the client and a step in both.**
+- **The built admin** is read by `readAdminBuild` (`packages/server/src/admin-build.ts`; ADR 0129): the manifest of the build names the files, each is read at startup into a map, and a request is answered from the map and never from a disk. Its tests write builds file by file, and also read the real one. `packages/server/src/admin-pages.integration.test.ts` asks the server as the command starts it for the page, its files and what must not be there.
 - **Random queries on the GraphQL paths** (`packages/server/src/graphql-random-queries.integration.test.ts`): a property test sends random filters, sorts and limits and holds every answer to a list or `VALIDATION_FAILED`. Never `INTERNAL`, never a `DB_` code, never a status of 500 or more. It is what attacks those arguments over GraphQL, because the scan of the running server sends required arguments only.
 
 ## Naming

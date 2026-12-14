@@ -91,11 +91,13 @@ module.exports = {
     {
       name: 'server-depends-only-on-core-and-the-apis',
       comment:
-        'ADR 0092: the server owns the one Fastify instance and mounts what the API packages export. It does not depend on the CLI, the source check, the SDK or the admin.',
+        'ADR 0092, 0129: the server owns the one Fastify instance, mounts what the API packages export and serves the built admin. It does not depend on the CLI or the source check.',
       severity: 'error',
       from: { path: '^packages/server/' },
       // The SDK is named in the next rule: only tests reach it.
-      to: { path: '^(packages/(?!(server|core|api-rest|api-graphql|sdk)/)|plugins/)' },
+      // The admin is named for the place of its built files (ADR 0129): its
+      // entry point says where they are, and holds nothing of the application.
+      to: { path: '^(packages/(?!(server|core|api-rest|api-graphql|sdk|admin)/)|plugins/)' },
     },
     {
       name: 'only-the-tests-of-the-server-use-the-sdk',

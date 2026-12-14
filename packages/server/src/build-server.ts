@@ -19,8 +19,10 @@ import {
 } from 'fastify';
 
 import { type LogDestination, loggedError, loggedHeader, loggerOptions, writeLine } from './log.ts';
+import type { AdminBuild } from './admin-build.ts';
 import {
   ADMIN_PREFIX,
+  adminPageHeaders,
   apiOf,
   DELIVERY_PREFIX,
   headersFor,
@@ -71,6 +73,11 @@ export interface ServerInput {
   readonly admin?: readonly ApiMount[];
   /** The routes of the delivery API. */
   readonly delivery?: readonly ApiMount[];
+  /**
+   * The built admin and the paths that are its pages (ADR 0129). Served in
+   * development only, where the admin API is; elsewhere they do not exist.
+   */
+  readonly adminPages?: { readonly build: AdminBuild; readonly paths: readonly string[] };
   /** The origins whose pages may read the delivery API from a browser (`delivery.corsOrigins`, ADR 0101). None by default. */
   readonly corsOrigins?: readonly string[];
 }
@@ -321,25 +328,53 @@ export async function buildServer(input: ServerInput): Promise<FastifyInstance> 
     done();
   });
 
+  // The admin has no login. A page the developer visits must not reach it
+  // through a name that resolves to this server, on this machine or on the
+  // network: the check is never off (ADR 0111). It holds for the admin API
+  // and for the pages of the admin alike.
+  const allowedHosts = new Set(input.environment.allowedHosts);
+  const onlyKnownHosts = (scope: FastifyInstance): void => {
+    scope.addHook('onRequest', (request, _reply, done) => {
+      done(
+        isAllowedHostHeader(request.headers.host, allowedHosts)
+          ? undefined
+          : refuse(
+              400,
+              'headers.host',
+              'host',
+              'Until it has a login the admin answers only to localhost, 127.0.0.1, [::1] and the hosts the server was told it answers to.',
+            ),
+      );
+    });
+  };
+
   if (input.environment.isDevelopment) {
+    const { adminPages } = input;
+    if (adminPages !== undefined) {
+      // The pages and the files of the built admin (ADR 0129), each a route
+      // of its own, answered from memory. A path that is neither is the
+      // 404 of any unknown path: nothing here looks a path up on a disk.
+      await app.register((scope, _options, done) => {
+        onlyKnownHosts(scope);
+        for (const path of adminPages.paths) {
+          scope.get(path, (_request, reply) =>
+            reply
+              .headers(adminPageHeaders('page'))
+              .type('text/html; charset=utf-8')
+              .send(adminPages.build.page),
+          );
+        }
+        for (const [path, file] of adminPages.build.files) {
+          scope.get(path, (_request, reply) =>
+            reply.headers(adminPageHeaders('file')).type(file.contentType).send(file.body),
+          );
+        }
+        done();
+      });
+    }
     await app.register(
       async (scope) => {
-        // The admin API has no login. A page the developer visits must not
-        // reach it through a name that resolves to this server, on this
-        // machine or on the network: the check is never off (ADR 0111).
-        const allowedHosts = new Set(input.environment.allowedHosts);
-        scope.addHook('onRequest', (request, _reply, done) => {
-          done(
-            isAllowedHostHeader(request.headers.host, allowedHosts)
-              ? undefined
-              : refuse(
-                  400,
-                  'headers.host',
-                  'host',
-                  'Until it has a login the admin API answers only to localhost, 127.0.0.1, [::1] and the hosts the server was told it answers to.',
-                ),
-          );
-        });
+        onlyKnownHosts(scope);
         scope.addHook('onRequest', (request, _reply, done) => {
           request.actor = DEVELOPMENT_USER;
           done();
