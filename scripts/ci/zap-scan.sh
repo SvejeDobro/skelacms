@@ -212,17 +212,24 @@ scan() {
 }
 
 # How ZAP makes operations from the schema, said here and not left to its
-# defaults: a POST with a JSON body, the arguments in variables, and a depth
-# within the limits of an operation (ADR 0122: depth 8). The defaults allow
-# ten levels and send every operation twice, inline and with variables.
-readonly GRAPHQL_OPTIONS_delivery='-config graphql.requestMethod=POST_JSON -config graphql.argsType=INLINE -config graphql.maxQueryDepth=5'
-readonly GRAPHQL_OPTIONS_admin='-config graphql.requestMethod=POST_JSON -config graphql.argsType=VARIABLES -config graphql.maxQueryDepth=5 -config graphql.optionalArgs=false'
+# defaults: a POST with a JSON body, the arguments in variables, a depth
+# within the limits of an operation (ADR 0122: depth 8), and only the
+# arguments an operation requires. Why the last:
+#   - with optional arguments and variables the generator of ZAP fails on
+#     this schema ("JSON keys must be strings") and sends no operation;
+#   - with optional arguments inline it writes every operator of the filter,
+#     nested: one list query is 77 000 characters, over the body limit of
+#     the delivery API (413) and far over the token limit.
+# With variables an attack replaces the value of a variable and the
+# operation still parses, so it reaches the resolver. The filter, the sort
+# and the limit are attacked through REST, where they are the same checkQuery.
+readonly GRAPHQL_OPTIONS='-config graphql.requestMethod=POST_JSON -config graphql.argsType=VARIABLES -config graphql.optionalArgs=false -config graphql.maxQueryDepth=5 -config graphql.lenientMaxQueryDepth=false'
 
 # scan_graphql <delivery|admin> <URL of the GraphQL path>
 #
 # The scanner reads the schema from a file and makes operations from it,
 # mutations too. It does not ask the server for the schema. The hook prints
-# a sample of what it sent.
+# a sample of what it sent, and what ZAP logged while it made the operations.
 scan_graphql() {
   local api="$1" url="$2"
   node "$REPO_ROOT/scripts/write-graphql-schema.ts" "$api" "$DIR/schema-$api.graphql"
@@ -235,7 +242,7 @@ scan_graphql() {
     --volume "$DIR:/zap/wrk:rw" \
     "$ZAP_IMAGE" \
     zap-api-scan.py -t "$url" -f graphql --schema "schema-$api.graphql" \
-    -z "$(eval "printf '%s' \"\$GRAPHQL_OPTIONS_$api\"")" --hook=/zap/wrk/sample-requests.py \
+    -z "$GRAPHQL_OPTIONS" --hook=/zap/wrk/sample-requests.py \
     -J "report-$api-graphql.json" -r "report-$api-graphql.html" -I
 }
 
