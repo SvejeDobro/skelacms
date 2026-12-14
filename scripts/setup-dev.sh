@@ -439,6 +439,12 @@ print_summary() {
   else
     info 'TLS         not set up; the TLS tests were skipped. Run again with --with-tls to run them.'
   fi
+  info 'Browser     not set up: the tests of the admin in a browser were skipped. To run them here:'
+  info '              pnpm --filter @skelacms/server exec playwright install --only-shell chromium'
+  info '              sudo apt-get install -y libnss3 libnspr4 libasound2t64'
+  info '              SKELACMS_TEST_BROWSER=playwright pnpm test:browser'
+  info '            The first downloads a headless Chromium (about 300 MB) into ~/.cache/ms-playwright;'
+  info '            the second installs the system libraries it needs. This script runs neither.'
   printf '\n'
   info "This script installs PostgreSQL once and never upgrades it. Keep the $PG_MAJOR.x"
   info 'minor release current with: sudo apt update && sudo apt upgrade'

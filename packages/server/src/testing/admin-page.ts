@@ -33,7 +33,11 @@ export async function openAdminPage(
   const errors: string[] = [];
   let dialogs = 0;
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    // With the path of what failed: "a resource did not load" alone names nothing.
+    if (message.type() === 'error') {
+      const { url } = message.location();
+      errors.push(url === '' ? message.text() : `${message.text()} (${new URL(url).pathname})`);
+    }
   });
   page.on('pageerror', (error) => errors.push(String(error)));
   page.on('dialog', (dialog) => {
