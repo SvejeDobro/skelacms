@@ -517,6 +517,70 @@ describe('the application of the admin (ADR 0137, 0140)', () => {
     expect(await stores("export const a = localStorage.getItem('a');\n", SCREEN_TEST)).toEqual([]);
   });
 
+  // ADR 0139, 0140: the rules of hooks and what lint sees of accessibility.
+  // `eslint-plugin-jsx-a11y` declares ESLint up to 9 and runs on ours;
+  // these fail when an upgrade of either ends that.
+  async function rules(text: string, filePath: string): Promise<string[]> {
+    const results = await eslint.lintText(text, { filePath });
+    return results
+      .flatMap((result) => result.messages)
+      .map((message) => message.ruleId ?? 'fatal')
+      .filter((rule) => rule === 'fatal' || /^(jsx-a11y|react-hooks)\//.test(rule))
+      .sort();
+  }
+
+  test.each([
+    [
+      'an image without a text',
+      'export const A = () => <img src="/a.png" />;\n',
+      ['jsx-a11y/alt-text'],
+    ],
+    [
+      'a click on what is no control',
+      'export const A = () => <div onClick={() => undefined}>a</div>;\n',
+      ['jsx-a11y/click-events-have-key-events', 'jsx-a11y/no-static-element-interactions'],
+    ],
+    [
+      'a link with nothing in it',
+      'export const A = () => <a href="#a" />;\n',
+      ['jsx-a11y/anchor-has-content'],
+    ],
+    [
+      'autoFocus',
+      'export const A = () => <input aria-label="a" autoFocus />;\n',
+      ['jsx-a11y/no-autofocus'],
+    ],
+    [
+      'a role that does not exist',
+      'export const A = () => <div role="buton">a</div>;\n',
+      ['jsx-a11y/aria-role'],
+    ],
+    [
+      'a hook called on a condition',
+      "import { useState } from 'react';\nexport function A({ on }: { on: boolean }) {\n  if (on) {\n    const [a] = useState(1);\n    return <p>{a}</p>;\n  }\n  return null;\n}\n",
+      ['react-hooks/rules-of-hooks'],
+    ],
+    [
+      'an effect that leaves out what it reads',
+      "import { useEffect } from 'react';\nexport function A({ a, b }: { a: number; b: (a: number) => void }) {\n  useEffect(() => {\n    b(a);\n  }, []);\n  return null;\n}\n",
+      ['react-hooks/exhaustive-deps'],
+    ],
+  ])('%s is refused in the application', async (_name, text, expected) => {
+    expect(await rules(text, SCREEN)).toEqual(expected);
+  });
+
+  test('markup that says what it is passes, and the rules are those of the application only', async () => {
+    expect(
+      await rules(
+        'export const A = () => (\n  <>\n    <img src="/a.png" alt="A" />\n    <button type="button" onClick={() => undefined}>a</button>\n  </>\n);\n',
+        SCREEN,
+      ),
+    ).toEqual([]);
+    expect(await rules('export const A = () => <img src="/a.png" />;\n', SCREEN_TEST)).toEqual([
+      'jsx-a11y/alt-text',
+    ]);
+  });
+
   test('the search of a URL is read only through the hook that checks it', async () => {
     const HOOK = 'packages/admin/src/app/routes/use-list-search.ts';
     const read =

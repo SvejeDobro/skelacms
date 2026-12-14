@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import {
   bundleProblems,
   canBeExcepted,
+  exceptionCovers,
+  exceptionProblem,
   isAllowed,
   type Scope,
   workspaceLicenceProblem,
@@ -107,11 +109,9 @@ const usedExceptions = new Set<Exception>();
 const problems: string[] = [];
 
 for (const exception of exceptions) {
-  if (!canBeExcepted(exception.licence, exception.scope)) {
-    problems.push(
-      `${EXCEPTIONS_FILE}: ${exception.package}@${exception.version} is ${exception.licence}, ` +
-        `which can never be excepted in ${exception.scope} code.`,
-    );
+  const problem = exceptionProblem(exception);
+  if (problem !== undefined) {
+    problems.push(`${EXCEPTIONS_FILE}: ${exception.package}@${exception.version} ${problem}.`);
   }
 }
 
@@ -122,13 +122,7 @@ for (const scope of ['distributed', 'development'] as const) {
     if (scope === 'distributed') distributed.add(`${dependency.name}@${dependency.version}`);
     if (isAllowed(dependency.license, scope)) continue;
 
-    const exception = exceptions.find(
-      (candidate) =>
-        candidate.scope === scope &&
-        candidate.package === dependency.name &&
-        candidate.version === dependency.version &&
-        candidate.licence === (dependency.license ?? ''),
-    );
+    const exception = exceptions.find((candidate) => exceptionCovers(candidate, dependency, scope));
     if (exception !== undefined && canBeExcepted(dependency.license, scope)) {
       usedExceptions.add(exception);
       continue;

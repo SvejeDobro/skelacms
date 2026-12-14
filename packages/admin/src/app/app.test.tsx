@@ -181,34 +181,109 @@ describe('the list of a collection', () => {
     expect(list.mock.calls.every(([, query]) => query?.after === undefined)).toBe(true);
   });
 
-  test('a locale the project does not have is not asked for: the default of the project is', async () => {
+  // ADR 0143: a locale that passes its pattern and that the project does
+  // not have is replaced like any other wrong parameter.
+  test('a locale the project does not have is replaced in the URL by the one the screen shows, in place', async () => {
     const list = vi.fn<List>(() => done(FIVE));
-    open('/admin/collections/articles?locale=de', list);
+    const { history } = open('/admin/collections/articles?locale=de&title=tea', list);
 
     await screen.findByRole('table');
 
+    await waitFor(() => {
+      expect(address(history)).toBe('/admin/collections/articles?locale=hr&title=tea');
+    });
+    expect(history.length).toBe(1);
     expect(list.mock.calls.every(([, query]) => query?.locale === 'hr')).toBe(true);
+    expect(
+      screen.getByRole<HTMLSelectElement>('combobox', { name: 'Content language' }).value,
+    ).toBe('hr');
   });
 
-  test('typing in the filter asks the server and writes the URL, without adding entries to the history', async () => {
+  test('it is replaced by the locale used last, when the project has that one', async () => {
+    localStorage.setItem(PREFERENCES_KEY, '{"version":1,"language":"en","contentLocale":"en"}');
+    const list = vi.fn<List>(() => done(FIVE));
+    const { history } = open('/admin/collections/articles?locale=de', list);
+
+    await screen.findByRole('table');
+
+    await waitFor(() => {
+      expect(address(history)).toBe('/admin/collections/articles?locale=en');
+    });
+    expect(list.mock.calls.every(([, query]) => query?.locale === 'en')).toBe(true);
+  });
+
+  test('the filter waits until the typing stops: one request for a word, the URL written once, no new entry in the history', async () => {
     const list = vi.fn<List>((_collection, query) =>
       done(query?.filter === undefined ? FIVE : FIVE.slice(0, 2)),
     );
     const { history } = open('/admin/collections/articles?after=eyJ2IjoxfQ', list);
     const user = userEvent.setup();
     await screen.findByRole('table', { name: '5 documents shown' });
+    const before = list.mock.calls.length;
 
-    await user.type(screen.getByRole('searchbox', { name: 'Filter by title' }), 'čaj');
+    const box = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Filter by title' });
+    await user.type(box, 'čaj');
+
+    // The field shows every letter at once; the server has not been asked yet.
+    expect(box.value).toBe('čaj');
+    expect(list.mock.calls.length).toBe(before);
 
     await screen.findByRole('table', { name: '2 documents shown' });
-    expect(list).toHaveBeenLastCalledWith(
-      'articles',
-      expect.objectContaining({ filter: { title: { contains: 'čaj' } } }),
-    );
+    const asked = list.mock.calls.slice(before).map(([, query]) => query?.filter);
+    expect(asked).toEqual([{ title: { contains: 'čaj' } }]);
     // A new filter starts at the first page.
     expect(list.mock.lastCall?.[1]).not.toHaveProperty('after');
     expect(decodeURIComponent(address(history))).toBe('/admin/collections/articles?title=čaj');
     expect(history.length).toBe(1);
+  });
+
+  test('a request the filter no longer needs is aborted', async () => {
+    const signals = new Map<string, AbortSignal | undefined>();
+    const list = vi.fn<List>((_collection, query) => {
+      const filter = query?.filter as { title: { contains: string } } | undefined;
+      if (filter === undefined) return done(FIVE);
+      signals.set(filter.title.contains, query?.signal);
+      // The first answer never arrives; the second does.
+      return filter.title.contains === 'a' ? new Promise(() => undefined) : done(FIVE.slice(0, 2));
+    });
+    open('/admin/collections/articles', list);
+    const user = userEvent.setup();
+    await screen.findByRole('table', { name: '5 documents shown' });
+    const box = screen.getByRole('searchbox', { name: 'Filter by title' });
+
+    await user.type(box, 'a');
+    await waitFor(() => {
+      expect(signals.has('a')).toBe(true);
+    });
+    expect(signals.get('a')?.aborted).toBe(false);
+
+    await user.type(box, 'b');
+
+    await screen.findByRole('table', { name: '2 documents shown' });
+    expect(signals.get('a')?.aborted).toBe(true);
+    expect(signals.get('ab')?.aborted).toBe(false);
+  });
+
+  test('the field follows the URL when a link changes it, and what was typed is not sent after that', async () => {
+    const list = vi.fn<List>(() => done(FIVE, 'Y3Vyc29yLTI'));
+    const { history } = open('/admin/collections/articles?title=tea', list);
+    const user = userEvent.setup();
+    await screen.findByRole('table');
+    const box = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Filter by title' });
+    expect(box.value).toBe('tea');
+
+    history.replace('/admin/collections/articles');
+
+    await waitFor(() => {
+      expect(box.value).toBe('');
+    });
+    await user.click(await screen.findByRole('link', { name: 'Next page' }));
+    await waitFor(() => {
+      expect(address(history)).toBe('/admin/collections/articles?after=Y3Vyc29yLTI');
+    });
+    // Longer than the delay of the filter: nothing writes the old title back.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(address(history)).toBe('/admin/collections/articles?after=Y3Vyc29yLTI');
   });
 
   test('a next page is a link that carries the cursor of the server, and the first page is a link back', async () => {

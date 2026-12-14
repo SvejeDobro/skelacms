@@ -1,7 +1,28 @@
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import reactHooks from 'eslint-plugin-react-hooks';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
+
+/**
+ * The accessibility plugin ships no types, so what is used of it is read
+ * as unknown and held to its shape. A plugin without that member stops
+ * lint: it must never mean that the rules are silently off.
+ *
+ * @param {unknown} plugin
+ * @returns {import('eslint').Linter.Config}
+ */
+function strictAccessibility(plugin) {
+  if (typeof plugin === 'object' && plugin !== null && 'flatConfigs' in plugin) {
+    const { flatConfigs } = plugin;
+    if (typeof flatConfigs === 'object' && flatConfigs !== null && 'strict' in flatConfigs) {
+      const { strict } = flatConfigs;
+      if (typeof strict === 'object' && strict !== null) return strict;
+    }
+  }
+  throw new Error('eslint-plugin-jsx-a11y has no flatConfigs.strict: its rules would be off.');
+}
 
 // Invariants of the code base, as lint rules. Each is explained in
 // CONTRIBUTING.md under "Invariants that lint enforces".
@@ -544,6 +565,13 @@ export default defineConfig(
     ),
   },
 
+  {
+    // The application of the admin (plan repository, ADR 0139, 0140): the
+    // rules of hooks, and what lint can see of accessibility. The floor,
+    // not the proof: the browser scenario with axe is the other half.
+    files: ['packages/admin/src/app/**/*.ts', 'packages/admin/src/app/**/*.tsx'],
+    extends: [reactHooks.configs.flat['recommended-latest'], strictAccessibility(jsxA11y)],
+  },
   {
     // The application of the admin (plan repository, ADR 0137, 0140): what
     // its markup never holds, and what it never keeps in the browser.

@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'vitest';
 
 import * as policy from './policy.ts';
-import { bundleProblems, canBeExcepted, isAllowed, parseExpression } from './policy.ts';
+import {
+  bundleProblems,
+  canBeExcepted,
+  exceptionCovers,
+  exceptionProblem,
+  isAllowed,
+  parseExpression,
+} from './policy.ts';
 
 describe('distributed code', () => {
   test.each([
@@ -231,5 +238,64 @@ describe('the bundle of the admin', () => {
     [{ packages: [null] }],
   ])('a list that is not what the build writes is a problem, never a pass: %j', (value) => {
     expect(bundleProblems(value, distributed).length).toBeGreaterThan(0);
+  });
+});
+
+describe('an exception for every version of a package', () => {
+  const data = {
+    package: 'caniuse-lite',
+    version: '*',
+    licence: 'CC-BY-4.0',
+    scope: 'development' as const,
+  };
+  const installed = (license: string | undefined, version = '1.0.30001832') => ({
+    name: 'caniuse-lite',
+    version,
+    license,
+  });
+
+  test('covers every version of that package with that licence, as a development tool', () => {
+    expect(exceptionProblem(data)).toBeUndefined();
+    expect(exceptionCovers(data, installed('CC-BY-4.0'), 'development')).toBe(true);
+    expect(exceptionCovers(data, installed('CC-BY-4.0', '2.0.0'), 'development')).toBe(true);
+  });
+
+  test('ends when the package changes its licence', () => {
+    expect(exceptionCovers(data, installed('CC-BY-NC-4.0'), 'development')).toBe(false);
+    expect(exceptionCovers(data, installed(undefined), 'development')).toBe(false);
+  });
+
+  test('covers no other package, and nothing in distributed code', () => {
+    expect(
+      exceptionCovers(data, { ...installed('CC-BY-4.0'), name: 'caniuse-db' }, 'development'),
+    ).toBe(false);
+    expect(exceptionCovers(data, installed('CC-BY-4.0'), 'distributed')).toBe(false);
+  });
+
+  test('cannot be written for distributed code: there an exception names its version', () => {
+    const distributedOne = { ...data, scope: 'distributed' as const };
+
+    expect(exceptionProblem(distributedOne)).toContain('name the exact version');
+    expect(exceptionCovers(distributedOne, installed('CC-BY-4.0'), 'distributed')).toBe(false);
+  });
+
+  test('cannot cover what no exception covers', () => {
+    const agpl = { ...data, licence: 'AGPL-3.0-only' };
+
+    expect(exceptionProblem(agpl)).toContain('can never be excepted');
+    expect(exceptionCovers(agpl, installed('AGPL-3.0-only'), 'development')).toBe(false);
+  });
+});
+
+describe('an exception for one version', () => {
+  const one = { package: 'a', version: '1.0.0', licence: 'Unknown', scope: 'development' as const };
+
+  test('covers that version and no other', () => {
+    expect(
+      exceptionCovers(one, { name: 'a', version: '1.0.0', license: 'Unknown' }, 'development'),
+    ).toBe(true);
+    expect(
+      exceptionCovers(one, { name: 'a', version: '1.0.1', license: 'Unknown' }, 'development'),
+    ).toBe(false);
   });
 });
