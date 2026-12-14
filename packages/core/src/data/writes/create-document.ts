@@ -20,7 +20,7 @@ import {
 
 /**
  * Creates a document in the working state, in the locale of the context
- * (plan repository, ADR 0058).
+ * (plan repository, ADR 0058). The golden example of a write operation.
  *
  * Security-critical. What it keeps:
  * - nothing reaches a query before `checkWrite` accepted the input, and what
