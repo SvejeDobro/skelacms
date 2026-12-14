@@ -32,6 +32,8 @@ What the script does:
 
 The names and the password in the script are not secrets: the database holds examples, on a cluster that listens on this machine only. The script accepts no other host.
 
+CI runs the command twice on every pull request (`.github/workflows/dev-scripts.yml`, with `scripts/ci/try-dev-admin.sh`): from nothing and again, each time asking for `/health`, the admin, the page of a collection and the list of articles. The same workflow reads every shell script with shellcheck; a finding is fixed, or switched off on its line with the reason in a comment.
+
 **The admin is built before it is served or checked:** `pnpm build` runs Vite in `packages/admin` and writes `packages/admin/dist`, which git ignores. `pnpm check`, `pnpm test` and `pnpm test:integration` build first. A server in development serves the admin and **does not start without the build** (`SERVER_ADMIN_NOT_BUILT`); outside development the admin does not exist. The build keeps the texts of React Aria in English and Croatian only (`@react-aria/optimize-locales-plugin`); a third language of the interface is added there too.
 
 - **With `--with-tls`, and only then,** gives the local PostgreSQL a certificate for `localhost`, signed by an authority made on your machine, and writes `DATABASE_TLS_URL` and `DATABASE_TLS_CA_FILE` to `.env.local`, so that the TLS tests run. It adds one file, `conf.d/skelacms-dev-tls.conf`, next to the configuration of the cluster and edits nothing else; the script prints how to undo it (delete the file and reload). Without the option the TLS tests are skipped on your machine. They are never skipped in CI.
