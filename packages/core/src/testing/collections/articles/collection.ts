@@ -16,6 +16,8 @@ export const articles = defineCollection({
     plural: { en: 'Articles', hr: 'Članci' },
   },
   drafts: true,
+  // Without it the type of one article would be "Articles" (ADR 0119).
+  graphql: { typeName: 'Article' },
   titleField: 'title',
   defaultSort: [{ field: 'publishedOn', direction: 'desc' }],
   fields: {

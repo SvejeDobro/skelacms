@@ -39,10 +39,11 @@ export const MAX_LIMIT = 100;
 
 export type Comparison = 'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte';
 export type TextMatch = 'contains' | 'startsWith';
-type Operator = Comparison | TextMatch | 'in' | 'null';
+export type FilterOperator = Comparison | TextMatch | 'in' | 'null';
+type Operator = FilterOperator;
 
 /** Which operators a type has (ADR 0075). */
-const OPERATORS: Readonly<Record<ReadableType, readonly Operator[]>> = {
+export const FILTER_OPERATORS: Readonly<Record<ReadableType, readonly FilterOperator[]>> = {
   text: ['eq', 'ne', 'in', 'contains', 'startsWith', 'null'],
   slug: ['eq', 'ne', 'in', 'startsWith', 'null'],
   enum: ['eq', 'ne', 'in', 'null'],
@@ -419,7 +420,7 @@ class FilterChecker {
       this.report(path, 'empty', 'A field takes at least one operator.');
       return undefined;
     }
-    const allowed = OPERATORS[field.type];
+    const allowed = FILTER_OPERATORS[field.type];
     const parts: Condition[] = [];
     let failed = false;
     for (const key of keys) {

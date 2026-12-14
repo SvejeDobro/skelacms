@@ -185,6 +185,12 @@ const collectionOptions = {
       { ...strict, description: 'an object { fields }' },
     ),
   ),
+  graphql: Type.Optional(
+    Type.Object(
+      { typeName: Type.String({ description: 'a name of a GraphQL type, for example "Article"' }) },
+      { ...strict, description: 'an object { typeName }' },
+    ),
+  ),
 };
 
 /** The whole definition. Its static type must equal `CollectionDefinition`. */
