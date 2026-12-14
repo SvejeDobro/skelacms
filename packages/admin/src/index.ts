@@ -26,3 +26,19 @@ export const ADMIN_BASE = '/admin/';
  * when they exist, and a test holds the two together.
  */
 export const ADMIN_PAGES: readonly string[] = ['/admin', '/admin/'];
+
+/**
+ * The styles the component library writes into a page by script, each by
+ * the SHA-256 of its exact text (plan repository, ADR 0130). React Aria
+ * adds two `style` elements: one for anything that can be pressed, one
+ * while an overlay is open on iOS. The policy of the pages allows a style
+ * that is not a file only by its hash, so these two are named there and
+ * nothing else is.
+ *
+ * `src/build/injected-styles.test.ts` computes them from the source of
+ * the installed library and fails when it changes a text or adds a third.
+ */
+export const ADMIN_STYLE_HASHES: readonly string[] = [
+  'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o=',
+  'sha256-gYiS/BvZvRcK27JIXTuwhZ3hs2+VJ1X+2gUlE+farlg=',
+];

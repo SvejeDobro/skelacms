@@ -7,7 +7,8 @@
   "files": [
     "src",
     "!src/**/testing/**",
-    "!src/**/*.test.ts"
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx"
   ],
   "exports": {
     ".": "./src/index.ts"
@@ -18,12 +19,18 @@
   "dependencies": {
     "@skelacms/sdk": "workspace:*",
     "react": "19.3.1",
+    "react-aria-components": "1.23.0",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@react-aria/optimize-locales-plugin": "2.1.1",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "jsdom": "31.2.0",
     "vite": "8.4.2"
   }
 }

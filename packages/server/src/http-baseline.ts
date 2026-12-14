@@ -1,3 +1,5 @@
+import { ADMIN_STYLE_HASHES } from '@skelacms/admin';
+
 // The HTTP baseline (plan repository, ADR 0101): what every response
 // carries, who may read across origins, and the limits of a request.
 // Closed by default: nothing here can be opened by a setting copied from a
@@ -50,6 +52,9 @@ const NO_STORE: Readonly<Record<string, string>> = { 'Cache-Control': 'no-store'
  * The policy of the pages of the admin and of the files they load (plan
  * repository, ADR 0130): a page loads and runs only files of its own
  * origin. No `'unsafe-inline'`, no `'unsafe-eval'`, no nonce, no host.
+ * The one thing that is not a file: the styles the component library writes
+ * into a page by script, each allowed by the hash of its exact text
+ * (`ADMIN_STYLE_HASHES` of the admin, held by a test there).
  * Trusted Types are enforced with no policy at all, so no code may turn a
  * string into HTML or into a script.
  *
@@ -59,7 +64,7 @@ const NO_STORE: Readonly<Record<string, string>> = { 'Cache-Control': 'no-store'
 export const ADMIN_PAGE_POLICY = [
   "default-src 'none'",
   "script-src 'self'",
-  "style-src 'self'",
+  `style-src 'self' ${ADMIN_STYLE_HASHES.map((hash) => `'${hash}'`).join(' ')}`,
   "img-src 'self'",
   "font-src 'self'",
   "connect-src 'self'",

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import optimizeLocales from '@react-aria/optimize-locales-plugin';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
@@ -16,6 +17,10 @@ export default defineConfig({
   base: '/admin/',
   plugins: [
     react(),
+    // React Aria ships its own texts in 34 languages. The admin has two
+    // (ADR 0138), so the others are left out of the bundle: the plugin
+    // resolves each of their modules to an empty one.
+    optimizeLocales.vite({ locales: ['en-US', 'hr-HR'] }),
     bundleContents({
       // Ours: the application, and the browser packages of the workspace it imports.
       directories: [join(here, 'src', 'app') + '/', join(here, '..', 'sdk', 'src') + '/'],

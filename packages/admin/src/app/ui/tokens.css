@@ -1,0 +1,21 @@
+/*
+ * The design tokens of the admin (plan repository, ADR 0131): custom
+ * properties, used by the styles of the component layer. A component
+ * names a token, never a colour or a size of its own.
+ */
+:root {
+  --color-text: #1a1a1a;
+  --color-text-muted: #5c5c5c;
+  --color-surface: #ffffff;
+  --color-border: #8a8a8a;
+  --color-accent: #1d4ed8;
+  --color-accent-text: #ffffff;
+  --color-focus: #1d4ed8;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --radius: 0.375rem;
+  --font: system-ui, sans-serif;
+  --focus-ring: 2px solid var(--color-focus);
+}

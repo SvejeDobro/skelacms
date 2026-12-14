@@ -17,22 +17,36 @@ export interface BundledPackage {
   readonly license: string | null;
 }
 
+/** A module without a file that may be in the bundle: what it is, and the licence of its code. */
+export interface VirtualModule {
+  /** What the module is and who wrote it. */
+  readonly reason: string;
+  /** The licence of its code, as an SPDX expression. The licence check judges it like that of a package. */
+  readonly license: string;
+}
+
 export type ModuleOrigin =
   | { readonly kind: 'package'; readonly package: BundledPackage }
   | { readonly kind: 'ours' }
-  | { readonly kind: 'virtual'; readonly reason: string }
+  | { readonly kind: 'virtual'; readonly id: string; readonly module: VirtualModule }
   | { readonly kind: 'unknown'; readonly why: string };
 
 /**
  * The modules without a file that may be in the bundle, each by its exact
- * id and with the reason. **A closed list.** An entry is added in a pull
- * request that says what the module is, who wrote it and under which
- * licence.
+ * id, with the reason and the licence. **A closed list.** An entry is
+ * added in a pull request that says what the module is, who wrote it and
+ * under which licence. The build writes the entries that are in the bundle
+ * next to the packages, and `pnpm licenses:check` judges their licences
+ * as it judges those of the packages: with no exception.
  */
-export const VIRTUAL_MODULES: ReadonlyMap<string, string> = new Map([
+export const VIRTUAL_MODULES: ReadonlyMap<string, VirtualModule> = new Map([
   [
     '\0rolldown/runtime.js',
-    "Rolldown's helpers for modules in CommonJS form (a few functions the bundler puts before the code of react). Part of rolldown, MIT, which Vite installs as its bundler.",
+    {
+      reason:
+        "Rolldown's helpers for modules in CommonJS form (a few functions the bundler puts before the code of react). Part of rolldown, which Vite installs as its bundler.",
+      license: 'MIT',
+    },
   ],
 ]);
 
@@ -70,8 +84,8 @@ function packageOf(path: string): BundledPackage | undefined {
  *   path of ours.
  */
 export function originOf(id: string, own: OwnCode): ModuleOrigin {
-  const reason = VIRTUAL_MODULES.get(id);
-  if (reason !== undefined) return { kind: 'virtual', reason };
+  const module = VIRTUAL_MODULES.get(id);
+  if (module !== undefined) return { kind: 'virtual', id, module };
   if (id.startsWith('\0')) {
     return { kind: 'unknown', why: 'it is a module without a file that is not on the list' };
   }
@@ -95,7 +109,8 @@ export function originOf(id: string, own: OwnCode): ModuleOrigin {
 
 /**
  * Checks every module of every chunk and writes `bundle-packages.json`
- * next to the build: every package that has a module in the bundle. That
+ * next to the build: every package that has a module in the bundle, and
+ * every named module without a file that is in it, with its licence. That
  * list is what is distributed, whatever a `package.json` says. The file
  * is not in the manifest, so the server does not serve it.
  *
@@ -106,6 +121,7 @@ export function bundleContents(own: OwnCode): Plugin {
     name: 'skelacms-bundle-contents',
     generateBundle(_options, bundle) {
       const found = new Map<string, BundledPackage>();
+      const virtual = new Map<string, VirtualModule>();
       const unknown: string[] = [];
       for (const chunk of Object.values(bundle)) {
         if (chunk.type !== 'chunk') continue;
@@ -113,6 +129,8 @@ export function bundleContents(own: OwnCode): Plugin {
           const origin = originOf(id, own);
           if (origin.kind === 'package') {
             found.set(`${origin.package.name}@${origin.package.version}`, origin.package);
+          } else if (origin.kind === 'virtual') {
+            virtual.set(origin.id, origin.module);
           } else if (origin.kind === 'unknown') {
             unknown.push(`${JSON.stringify(id)}: ${origin.why}`);
           }
@@ -129,7 +147,16 @@ export function bundleContents(own: OwnCode): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: 'bundle-packages.json',
-        source: `${JSON.stringify({ packages }, null, 2)}\n`,
+        source: `${JSON.stringify(
+          {
+            packages,
+            virtualModules: [...virtual]
+              .map(([id, module]) => ({ id, license: module.license, reason: module.reason }))
+              .sort((a, b) => a.id.localeCompare(b.id, 'en')),
+          },
+          null,
+          2,
+        )}\n`,
       });
     },
   };

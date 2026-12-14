@@ -171,6 +171,11 @@ export interface BundledPackage {
  * exception, and must be a production dependency: a development dependency
  * that ends up in the bundle was never judged as distributed.
  *
+ * The same holds for a module without a file that the build names
+ * (`virtualModules`): it has no package, so the build carries its
+ * licence, and that licence is judged here like any other. A list of the
+ * build without it is not what a build of ours writes.
+ *
  * @param bundle what `bundle-packages.json` of the build holds, as parsed
  * @param distributed `name@version` of every production dependency of the workspace
  */
@@ -181,7 +186,27 @@ export function bundleProblems(bundle: unknown, distributed: ReadonlySet<string>
       : undefined;
   if (!Array.isArray(packages)) return ['The list of packages in the bundle is not a list.'];
 
+  const virtual =
+    typeof bundle === 'object' && bundle !== null && 'virtualModules' in bundle
+      ? bundle.virtualModules
+      : undefined;
+  if (!Array.isArray(virtual)) {
+    return ['The list of modules without a file in the bundle is not a list.'];
+  }
+
   const problems: string[] = [];
+  for (const entry of virtual as unknown[]) {
+    const { id, license } = (entry ?? {}) as { id?: unknown; license?: unknown };
+    if (typeof id !== 'string' || id === '') {
+      problems.push('The bundle lists a module without a file that has no id.');
+      continue;
+    }
+    if (!isAllowed(typeof license === 'string' ? license : undefined, 'distributed')) {
+      problems.push(
+        `The module ${JSON.stringify(id)} is in the bundle of the admin: licence "${typeof license === 'string' ? license : 'none declared'}" is not allowed for distributed code, and the bundle takes no exception.`,
+      );
+    }
+  }
   for (const entry of packages as unknown[]) {
     const { name, version, license } = (entry ?? {}) as Partial<
       Record<keyof BundledPackage, unknown>
