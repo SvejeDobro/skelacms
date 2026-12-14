@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 
 import { ADMIN_STYLE_HASHES } from '../index.ts';
 
-import { injectedStyles, styleHash } from './injected-styles.ts';
+import { injectedStyles, styleHash } from './testing/injected-styles.ts';
 
 // The styles the component library writes into a page (plan repository,
 // ADR 0130): the policy of the pages allows exactly these, by hash. When

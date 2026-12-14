@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest';
 
-import { filesProblems, testCodeIn } from './policy.ts';
+import {
+  entryPointsOf,
+  filesProblems,
+  relativeImportsOf,
+  testCodeIn,
+  usedOnlyByTests,
+} from './policy.ts';
 
 describe('what a package may not publish', () => {
   test('a test file, of any flavour', () => {
@@ -58,5 +64,72 @@ describe('the "files" of a package.json', () => {
     expect(filesProblems('@skelacms/core', ['src', '!src/**/*.test.ts'])).toEqual([
       '@skelacms/core does not have "!src/**/testing/**" in the "files" of its package.json.',
     ]);
+  });
+});
+
+// A helper for tests outside a "testing" directory is published, because no
+// exclusion names it. Found once: fixtures of the lockfile tests, next to
+// the code they were for.
+describe('a file that only tests import', () => {
+  const published = [
+    'src/index.ts',
+    'src/a.ts',
+    'src/fixtures.ts',
+    'src/unused.ts',
+    'src/entry.ts',
+  ];
+
+  test('is found, wherever it is', () => {
+    const importers = new Map([
+      ['src/a.ts', ['src/index.ts', 'src/a.test.ts']],
+      ['src/fixtures.ts', ['src/a.test.ts', 'src/b.integration.test.ts', 'src/testing/x.ts']],
+    ]);
+
+    expect(usedOnlyByTests(published, importers)).toEqual(['src/fixtures.ts']);
+  });
+
+  test('a file that production code imports too is not one', () => {
+    const importers = new Map([['src/fixtures.ts', ['src/a.test.ts', 'src/a.ts']]]);
+
+    expect(usedOnlyByTests(published, importers)).toEqual([]);
+  });
+
+  test('a file nothing imports is not judged, and neither is an entry point of the package', () => {
+    const importers = new Map([['src/entry.ts', ['src/entry.test.ts']]]);
+
+    expect(usedOnlyByTests(published, importers)).toEqual(['src/entry.ts']);
+    expect(usedOnlyByTests(published, importers, ['src/entry.ts'])).toEqual([]);
+  });
+
+  test('the entry points are what "exports" and "bin" name, without the patterns', () => {
+    expect(
+      entryPointsOf({
+        exports: {
+          '.': './src/index.ts',
+          './testing/*': './src/data/testing/*.ts',
+          './x': { import: './src/x.ts' },
+        },
+        bin: { skelacms: './src/bin.ts' },
+      }),
+    ).toEqual(['src/index.ts', 'src/x.ts', 'src/bin.ts']);
+    expect(entryPointsOf({})).toEqual([]);
+    expect(entryPointsOf(null)).toEqual([]);
+  });
+
+  test('the imports of a file are read in each way they are written', () => {
+    expect(
+      relativeImportsOf(
+        [
+          "import { a } from './a.ts';",
+          "import type { B } from '../b/b.ts';",
+          'import {\n  c,\n} from "./c.ts";',
+          "export { d } from './d.ts';",
+          "import './e.css';",
+          "const f = await import('./f.ts');",
+          "import { g } from 'vitest';",
+          "import { h } from '@skelacms/core';",
+        ].join('\n'),
+      ),
+    ).toEqual(['./a.ts', '../b/b.ts', './c.ts', './d.ts', './e.css', './f.ts']);
   });
 });
