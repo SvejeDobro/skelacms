@@ -1,5 +1,5 @@
 import type { CollectionDefinition } from './collection-definition.ts';
-import type { EnumField, FieldDefinition } from './field-definition.ts';
+import type { EnumField, FieldDefinition, FieldType } from './field-definition.ts';
 
 /**
  * Which state of the content a read sees (plan repository, ADR 0019).
@@ -8,11 +8,24 @@ import type { EnumField, FieldDefinition } from './field-definition.ts';
 export type Perspective = 'published' | 'working';
 
 /** The value a field holds in a document that was read in one locale. */
-type FieldValue<Field extends FieldDefinition> = Field extends EnumField
-  ? Field['options'][number]['value']
-  : Field extends { type: 'text' | 'slug' | 'date' }
-    ? string
-    : never;
+type FieldValue<Field extends FieldDefinition> = FieldValueByType<Field>[Field['type']];
+
+/**
+ * The value of a field of each type (plan repository, ADR 0146). The part
+ * of a type that is a type and no value: `EveryFieldType` refuses a map
+ * that lacks one.
+ */
+type FieldValueByType<Field extends FieldDefinition> = EveryFieldType<{
+  text: string;
+  slug: string;
+  /** One of the values of its options, as the definition writes them. */
+  enum: Field extends EnumField ? Field['options'][number]['value'] : never;
+  /** `YYYY-MM-DD`. */
+  date: string;
+}>;
+
+/** A map that has a member for every field type. */
+type EveryFieldType<Map extends Readonly<Record<FieldType, unknown>>> = Map;
 
 /**
  * `null` when the field may be empty in this perspective, `never` otherwise.

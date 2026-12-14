@@ -3,12 +3,12 @@ import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { FieldDefinition } from '../../schema/field-definition.ts';
 import {
-  fieldRules,
   type FieldRules,
   MAX_TEXT_BYTES,
   PATTERN_FLAGS,
   SLUG_PATTERN,
 } from '../../schema/field-rules.ts';
+import { fieldRules } from '../../schema/writable-fields.ts';
 import { isIsoDate } from '../../schema/validation/identifiers.ts';
 import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
 
@@ -282,7 +282,7 @@ function checkValue(name: string, rules: FieldRules, value: string): Found | und
     return { rule: 'invalidText', message: `"${name}" contains a character that is not text.` };
   }
 
-  switch (rules.kind) {
+  switch (rules.type) {
     case 'text':
     case 'slug': {
       const length = lengthOf(value);
@@ -292,7 +292,7 @@ function checkValue(name: string, rules: FieldRules, value: string): Found | und
           message: `"${name}" is longer than ${rules.maxLength} characters.`,
         };
       }
-      if (rules.kind === 'slug') {
+      if (rules.type === 'slug') {
         // A slug that was sent is checked and never adjusted (ADR 0064).
         // An empty string is refused as well: the generator runs before
         // this check, so an empty slug here is one nothing will fill in.

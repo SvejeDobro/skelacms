@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { articles } from '../testing/collections/articles/collection.ts';
 import type { CollectionDefinition } from './collection-definition.ts';
 import { writeShapeSchema } from './document-schema.ts';
-import { fieldRules } from './field-rules.ts';
+import { fieldRules } from './writable-fields.ts';
 import { writeDescriptionSchema } from './write-description-schema.ts';
 
 const notes: CollectionDefinition = {
@@ -87,7 +87,7 @@ describe('the rules of a field', () => {
     expect(() => writeShapeSchema({ ...notes, fields: { code: text } })).toThrow(fault);
     expect(() => writeDescriptionSchema({ ...notes, fields: { code: text } })).toThrow(fault);
     expect(fieldRules({ ...text, maxLength: 1000 })).toEqual({
-      kind: 'text',
+      type: 'text',
       maxLength: 1000,
       pattern: '^(a+)+$',
     });

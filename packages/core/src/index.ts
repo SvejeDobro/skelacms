@@ -134,7 +134,7 @@ export { publishDocument } from './data/publishing/publish-document.ts';
 export { unpublishDocument } from './data/publishing/unpublish-document.ts';
 export type { DocumentVersion } from './data/writes/document-version.ts';
 export { writeShapeSchema } from './schema/document-schema.ts';
-export type { JsonSchema } from './schema/document-schema.ts';
+export type { JsonSchema } from './schema/json-schema.ts';
 export { validateCollections } from './schema/validation/validate-collections.ts';
 // What the GraphQL schemas are built from (ADR 0119, 0120): the names, the
 // fields a perspective has, what a list may be sorted by, the operators of
@@ -155,6 +155,6 @@ export type { ReadableField, ReadableType } from './data/reads/readable-fields.t
 export { isSortable } from './data/reads/sort-key.ts';
 export { DEFAULT_LIMIT, FILTER_OPERATORS } from './data/reads/check-query.ts';
 export type { FilterOperator } from './data/reads/check-query.ts';
-export { writableFields } from './schema/field-rules.ts';
+export { writableFields } from './schema/writable-fields.ts';
 export { CONFIG_PROBLEM_OWNER, validateConfig } from './schema/validation/validate-config.ts';
 export type { ValidationOptions } from './schema/validation/validate-collections.ts';

@@ -1,7 +1,6 @@
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
-import type { CollectionDefinition } from './collection-definition.ts';
-import type { FieldDefinition, SlugField } from './field-definition.ts';
+import type { FieldType, SlugField } from './field-definition.ts';
 
 /**
  * The rules a value of a field must keep, derived from its definition
@@ -82,70 +81,18 @@ export const SLUG_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$';
 /** A date as it is written. That the day exists is a rule no pattern states. */
 export const DATE_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
 
-export type FieldRules =
-  | {
-      readonly kind: 'text';
-      readonly minLength?: number;
-      readonly maxLength?: number;
-      /** Only ever beside a `maxLength` of at most `MAX_LENGTH_WITH_PATTERN`. */
-      readonly pattern?: string;
-    }
-  | { readonly kind: 'slug'; readonly maxLength: number }
-  | { readonly kind: 'enum'; readonly options: readonly string[] }
-  | { readonly kind: 'date'; readonly min?: string; readonly max?: string };
-
-/** A field as a write sees it. */
-export interface WritableField {
-  readonly name: string;
-  readonly localized: boolean;
-  readonly rules: FieldRules;
+/** The rules of a value, for each field type. */
+export interface FieldRulesByType {
+  readonly text: {
+    readonly type: 'text';
+    readonly minLength?: number;
+    readonly maxLength?: number;
+    /** Only ever beside a `maxLength` of at most `MAX_LENGTH_WITH_PATTERN`. */
+    readonly pattern?: string;
+  };
+  readonly slug: { readonly type: 'slug'; readonly maxLength: number };
+  readonly enum: { readonly type: 'enum'; readonly options: readonly string[] };
+  readonly date: { readonly type: 'date'; readonly min?: string; readonly max?: string };
 }
 
-export function fieldRules(field: FieldDefinition): FieldRules {
-  switch (field.type) {
-    case 'text': {
-      const { minLength, maxLength, pattern } = field;
-      // A pattern without a bound on its input must not run, and must not
-      // be dropped either: without it the field would accept what its
-      // definition forbids. The config validator refuses such a definition,
-      // so reaching this is a fault of the program, not of any input.
-      if (
-        pattern !== undefined &&
-        (maxLength === undefined || maxLength > MAX_LENGTH_WITH_PATTERN)
-      ) {
-        throw new CmsError(
-          ERROR_CODES.CONFIG_PATTERN_WITHOUT_MAX_LENGTH,
-          `A field with a pattern needs a maxLength of at most ${MAX_LENGTH_WITH_PATTERN}. ` +
-            'This definition did not pass the config validator, which refuses it.',
-        );
-      }
-      return {
-        kind: 'text',
-        ...(minLength === undefined ? {} : { minLength }),
-        ...(maxLength === undefined ? {} : { maxLength }),
-        ...(pattern === undefined ? {} : { pattern }),
-      };
-    }
-    case 'slug':
-      return { kind: 'slug', maxLength: slugLimit(field) };
-    case 'enum':
-      return { kind: 'enum', options: field.options.map((option) => option.value) };
-    case 'date':
-      return {
-        kind: 'date',
-        ...(field.min === undefined ? {} : { min: field.min }),
-        ...(field.max === undefined ? {} : { max: field.max }),
-      };
-  }
-}
-
-/** The fields of a collection that a write may name. A read-only field is not among them. */
-export function writableFields(collection: CollectionDefinition): readonly WritableField[] {
-  return Object.entries(collection.fields)
-    .filter(([, field]) => field.readOnly !== true)
-    .map(([name, field]) => ({
-      name,
-      localized: field.localized === true,
-      rules: fieldRules(field),
-    }));
-}
+export type FieldRules = FieldRulesByType[FieldType];

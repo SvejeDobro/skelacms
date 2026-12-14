@@ -1,5 +1,7 @@
 import type { CollectionDefinition } from './collection-definition.ts';
-import { type FieldRules, writableFields } from './field-rules.ts';
+import type { FieldDefinition } from './field-definition.ts';
+import type { JsonSchema } from './json-schema.ts';
+import { fieldRules, writableDefinitions } from './writable-fields.ts';
 
 /**
  * The JSON Schema that is run on what a write sends (plan repository,
@@ -14,7 +16,6 @@ import { type FieldRules, writableFields } from './field-rules.ts';
  * A pattern in a schema that is run would be run on a value of any length,
  * before the data layer and its length check are reached.
  */
-export type JsonSchema = Readonly<Record<string, unknown>>;
 
 /**
  * Only the shape: the keys that exist and the type of each value. No
@@ -28,13 +29,17 @@ export function writeShapeSchema(collection: CollectionDefinition): JsonSchema {
 /** The object schema of a write, with one property for each writable field. */
 export function objectOf(
   collection: CollectionDefinition,
-  property: (rules: FieldRules) => JsonSchema,
+  property: (field: FieldDefinition) => JsonSchema,
 ): JsonSchema {
   return {
     type: 'object',
     additionalProperties: false,
     properties: Object.fromEntries(
-      writableFields(collection).map(({ name, rules }) => [name, property(rules)]),
+      writableDefinitions(collection).map(([name, field]) => {
+        // A definition whose rules cannot be made is a fault, for either schema.
+        fieldRules(field);
+        return [name, property(field)];
+      }),
     ),
   };
 }

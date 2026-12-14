@@ -25,10 +25,13 @@ import {
   RESERVED_FIELD_NAMES,
 } from './identifiers.ts';
 import { quoteList } from './quote-list.ts';
-import { checkLocalizedText, type Report, validateField } from './validate-field.ts';
+import { checkLocalizedText } from './check-localized-text.ts';
+import { validationPartOf } from './field-types/validation-parts.ts';
+import type { Report } from './field-types/validation-part.ts';
+import { validateField } from './validate-field.ts';
 
-/** Field types that full-text search can index. */
-const SEARCHABLE_TYPES: readonly string[] = ['text', 'slug'];
+/** Whether full-text search can index a field of this type. A text that names no type cannot be. */
+const isSearchable = (type: unknown): boolean => validationPartOf(type)?.isSearchable === true;
 
 /** The name to report a collection under, when it may not even have one. */
 function nameOf(input: unknown, index: number): string {
@@ -214,10 +217,8 @@ export function validateCollections(
     collection.search?.fields.forEach((entry, index) => {
       checkFieldReference(entry.field, `search.fields[${index}].field`);
       const searched = fields.get(entry.field);
-      if (searched !== undefined && !SEARCHABLE_TYPES.includes(searched.type)) {
-        const searchable = fieldNames.filter((name) =>
-          SEARCHABLE_TYPES.includes(fields.get(name)?.type ?? ''),
-        );
+      if (searched !== undefined && !isSearchable(searched.type)) {
+        const searchable = fieldNames.filter((name) => isSearchable(fields.get(name)?.type));
         report(
           `search.fields[${index}].field`,
           ERROR_CODES.CONFIG_FIELD_NOT_SEARCHABLE,
@@ -282,8 +283,7 @@ export function validateCollections(
  */
 function isSortableDefinition(field: unknown): boolean {
   if (typeof field !== 'object' || field === null) return true;
-  const { type, maxLength } = field as Record<string, unknown>;
-  // An enum always is: no value of it is longer (`MAX_ENUM_VALUE_LENGTH`).
-  if (type !== 'text') return true;
-  return typeof maxLength === 'number' && maxLength <= MAX_SORTABLE_TEXT_LENGTH;
+  const written: Readonly<Record<string, unknown>> = { ...field };
+  // What is of no type is reported as that, not as a field that cannot be sorted by.
+  return validationPartOf(written['type'])?.isSortableAsWritten(written) ?? true;
 }
