@@ -2,7 +2,7 @@ import { createAdminClient, type AdminClient, type AdminDocument } from '@skelac
 import { type Browser, chromium, devices } from 'playwright';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 
-import { type AdminPage, BROWSERS_OWN_REQUEST, openAdminPage } from './testing/admin-page.ts';
+import { type AdminPage, openAdminPage } from './testing/admin-page.ts';
 import {
   descriptionOf,
   holdsFocus,
@@ -64,10 +64,7 @@ const done = async (admin: AdminPage, expectedErrors: readonly RegExp[] = []): P
   // What the application asks for when it runs: this server, and of it the admin only.
   const elsewhere = admin.requests.filter((address) => {
     const { origin, pathname } = new URL(address);
-    return !(
-      origin === server.base &&
-      (pathname === '/admin' || pathname.startsWith('/admin/') || pathname === BROWSERS_OWN_REQUEST)
-    );
+    return !(origin === server.base && (pathname === '/admin' || pathname.startsWith('/admin/')));
   });
   expect(elsewhere).toEqual([]);
   expect(admin.requests.length).toBeGreaterThan(2);

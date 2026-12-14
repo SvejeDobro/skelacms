@@ -22,9 +22,6 @@ export interface AdminPage {
   readonly close: () => Promise<void>;
 }
 
-/** What a browser asks an origin for without the page saying so. */
-export const BROWSERS_OWN_REQUEST = '/favicon.ico';
-
 /**
  * @param browser the browser of the test run
  * @param options the options of the context: a device, a locale
@@ -45,10 +42,6 @@ export async function openAdminPage(
     if (message.type() !== 'error') return;
     const { url } = message.location();
     const path = url === '' ? '' : new URL(url).pathname;
-    // Chrome asks every origin for /favicon.ico by itself, and the server has
-    // none: the admin names no icon yet. The headless shell does not ask. It
-    // is the one error that is known and left out, until the admin has an icon.
-    if (path === BROWSERS_OWN_REQUEST) return;
     errors.push(path === '' ? message.text() : `${message.text()} (${path})`);
   });
   page.on('request', (request) => requests.push(request.url()));

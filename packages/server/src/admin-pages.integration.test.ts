@@ -48,18 +48,26 @@ describe('the page of the admin', () => {
     }
   });
 
-  test('loads a script and a stylesheet, each served for good with its type and the same policy', async () => {
+  const TYPES: Record<string, string | undefined> = {
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml',
+  };
+
+  test('loads a script, a stylesheet and its icon, each served for good with its type and the same policy', async () => {
     const loaded = loadedBy(await (await fetched('/admin')).text());
 
     expect(loaded.some((address) => address.endsWith('.js'))).toBe(true);
     expect(loaded.some((address) => address.endsWith('.css'))).toBe(true);
+    // Without an icon of its own a browser asks the server for /favicon.ico, which is no path of ours.
+    expect(loaded.filter((address) => address.endsWith('.svg'))).toHaveLength(1);
     for (const address of loaded) {
       expect(address).toMatch(/^\/admin\/assets\//);
       const response = await fetched(address);
 
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toBe(
-        address.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8',
+        TYPES[address.slice(address.lastIndexOf('.'))],
       );
       expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
       expect(response.headers.get('content-security-policy')).toBe(ADMIN_PAGE_POLICY);

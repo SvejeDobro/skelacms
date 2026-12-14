@@ -386,7 +386,7 @@ OWASP ZAP scans the server as it runs (ADR 0049, 0099), in the workflow `ZAP API
   - **The step for iOS overrides `navigator.platform` and `navigator.userAgentData`.** An emulated iPhone alone does not make React Aria take its path for iOS, and a second test holds exactly that, so the first cannot pass while proving nothing.
   - **Code that runs inside the page lives in `packages/server/src/testing/in-page.ts`,** which describes the little of a page it touches. The server is checked without the types of a browser, and stays so.
   - **Which browser** is `SKELACMS_TEST_BROWSER`: `chrome` is the Chrome installed on the machine, `playwright` the headless Chromium that Playwright downloads. Without the variable the tests are skipped on a development machine; **when `CI` is set they fail instead.** CI uses `chrome`, the browser of the runner's image, and downloads nothing ("Dependencies and the supply chain").
-  - **Chrome asks for `/favicon.ico` by itself** and logs the 404. It is the one error the helper leaves out, until the admin has an icon.
+  - **The page names its icon** (`packages/admin/src/app/icon.svg`, a file of the build like any other). Without one a browser asks the server for `/favicon.ico`, gets the 404 of any unknown path and logs an error on every page; Chrome does, the headless Chromium does not.
 - **Random queries on the GraphQL paths** (`packages/server/src/graphql-random-queries.integration.test.ts`): a property test sends random filters, sorts and limits and holds every answer to a list or `VALIDATION_FAILED`. Never `INTERNAL`, never a `DB_` code, never a status of 500 or more. It is what attacks those arguments over GraphQL, because the scan of the running server sends required arguments only.
 
 ## Naming
