@@ -1,5 +1,6 @@
 import type { AdminDocument, CollectionDescription, ProjectDescription } from '@skelacms/sdk';
 import { getRouteApi, Link } from '@tanstack/react-router';
+import { useEffect, useEffectEvent, useState } from 'react';
 
 import { useDocuments, useProject } from '../data/queries.ts';
 import { useListSearch } from '../routes/use-list-search.ts';
@@ -29,7 +30,51 @@ export function contentLocaleOf(
   return project.defaultLocale;
 }
 
-/** The list of a collection (plan repository, ADR 0133): its state is the URL. */
+/** How long the filter waits after the last key before it asks the server. */
+export const FILTER_DELAY = 300;
+
+/**
+ * The text of the filter while it is typed. The URL follows it after
+ * `FILTER_DELAY` without a key, so one request is sent for a word and not
+ * one for each letter; and it follows the URL when the URL changes for
+ * another reason (the back button, a link).
+ *
+ * @param inUrl the title in the checked search, or the empty text
+ * @param commit writes a title into the URL
+ */
+function useTypedTitle(
+  inUrl: string,
+  commit: (title: string) => void,
+): readonly [string, (typed: string) => void] {
+  const [typed, setTyped] = useState(inUrl);
+  const [seen, setSeen] = useState(inUrl);
+  const [sent, setSent] = useState(inUrl);
+  if (inUrl !== seen) {
+    setSeen(inUrl);
+    // A URL that became what this field sent is its own echo: what was
+    // typed since then stays. Any other change is someone else's.
+    if (inUrl !== sent) {
+      setTyped(inUrl);
+      setSent(inUrl);
+    }
+  }
+  const onQuiet = useEffectEvent((title: string) => {
+    setSent(title);
+    commit(title);
+  });
+  useEffect(() => {
+    if (typed === inUrl) return undefined;
+    const timer = setTimeout(() => {
+      onQuiet(typed);
+    }, FILTER_DELAY);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [typed, inUrl]);
+  return [typed, setTyped];
+}
+
+/** The list of a collection (plan repository, ADR 0133, 0143): its state is the URL. */
 export function ListScreen() {
   const { collection: name } = route.useParams();
   const { texts } = useSpeech();
@@ -70,7 +115,30 @@ function Documents({
   // Every link and every change of the URL is built from the checked
   // search, never by a function of "the previous search": the router hands
   // such a function the parameters as they were written.
-  const kept = search.locale === undefined ? {} : { locale: search.locale };
+  const kept = search.locale === undefined ? {} : { locale };
+  const { title, after } = search;
+
+  // A locale that passed its pattern and that the project does not have:
+  // the address is replaced by one that names the locale the screen shows
+  // (ADR 0143), in place, so that the two always say the same.
+  const wrongLocale = search.locale !== undefined && search.locale !== locale;
+  useEffect(() => {
+    if (!wrongLocale) return;
+    void navigate({
+      replace: true,
+      search: {
+        locale,
+        ...(title === undefined ? {} : { title }),
+        ...(after === undefined ? {} : { after }),
+      },
+    });
+  }, [wrongLocale, locale, title, after, navigate]);
+
+  const [typed, setTyped] = useTypedTitle(title ?? '', (next) => {
+    // A new filter starts at the first page, and replaces the entry in
+    // the history: the back button leaves the list.
+    void navigate({ replace: true, search: { ...kept, ...(next === '' ? {} : { title: next }) } });
+  });
   const nextCursor = documents.data?.ok === true ? documents.data.value.nextCursor : undefined;
   const titleField = collection.titleField;
 
@@ -84,18 +152,7 @@ function Documents({
       <h1>{heading}</h1>
       <div className={styles['tools']}>
         {titleField === undefined ? null : (
-          <SearchField
-            label={texts.filterByTitle}
-            value={search.title ?? ''}
-            onChange={(title) => {
-              // A new filter starts at the first page, and replaces the
-              // entry in the history: the back button leaves the list.
-              void navigate({
-                replace: true,
-                search: { ...kept, ...(title === '' ? {} : { title }) },
-              });
-            }}
-          />
+          <SearchField label={texts.filterByTitle} value={typed} onChange={setTyped} />
         )}
         {project.locales.length < 2 ? null : (
           <Picker
@@ -161,7 +218,7 @@ function Documents({
           <Link
             to="/collections/$collection"
             params={{ collection: collection.name }}
-            search={{ ...search, after: nextCursor }}
+            search={{ ...kept, ...(title === undefined ? {} : { title }), after: nextCursor }}
           >
             {texts.nextPage}
           </Link>

@@ -157,6 +157,56 @@ export function canBeExcepted(license: string | undefined, scope: Scope): boolea
   return !familiesOf(expression).some((family) => NEVER_EXCEPTED[scope].has(family));
 }
 
+/** An entry of the exceptions file, as far as matching goes. */
+export interface LicenceException {
+  readonly package: string;
+  /** An exact version, or `*` for every version (development tools only). */
+  readonly version: string;
+  readonly licence: string;
+  readonly scope: Scope;
+}
+
+/** The version of an exception that stands for every version of the package. */
+export const ANY_VERSION = '*';
+
+/**
+ * Why an entry of the exceptions file is not one the policy takes, if it
+ * is not. An exception for every version exists for a development tool
+ * that is released too often to review each time (data about browsers,
+ * for one): it is held by the name, the licence and the scope, so a
+ * change of the licence ends it. Distributed code is always excepted
+ * version by version.
+ */
+export function exceptionProblem(exception: LicenceException): string | undefined {
+  if (!canBeExcepted(exception.licence, exception.scope)) {
+    return `is ${exception.licence}, which can never be excepted in ${exception.scope} code`;
+  }
+  if (exception.version === ANY_VERSION && exception.scope !== 'development') {
+    return 'is an exception for every version, which only a development tool can have: name the exact version';
+  }
+  return undefined;
+}
+
+/** Whether an exception covers an installed package: the same scope, name and licence, and the version unless the exception is for every version. */
+export function exceptionCovers(
+  exception: LicenceException,
+  dependency: {
+    readonly name: string;
+    readonly version: string;
+    readonly license: string | undefined;
+  },
+  scope: Scope,
+): boolean {
+  return (
+    exception.scope === scope &&
+    exception.package === dependency.name &&
+    exception.licence === (dependency.license ?? '') &&
+    (exception.version === dependency.version ||
+      (exception.version === ANY_VERSION && scope === 'development')) &&
+    exceptionProblem(exception) === undefined
+  );
+}
+
 /** A package whose code is in the bundle of the admin, as the build lists it. */
 export interface BundledPackage {
   readonly name: string;

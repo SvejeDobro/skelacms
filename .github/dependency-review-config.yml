@@ -33,3 +33,13 @@ allow-licenses:
   - GPL-3.0-or-later
   - EUPL-1.1
   - EUPL-1.2
+
+# Packages this check does not judge by licence, because an entry in
+# licenses.exceptions.json covers them. Each line here mirrors one entry
+# there, and `pnpm licenses:check` is what holds it: that check ties the
+# exception to the licence and the scope, and fails when either changes.
+# This one can only skip the package by name.
+allow-dependencies-licenses:
+  # caniuse-lite (CC-BY-4.0): data about browsers, a development tool
+  # brought by eslint-plugin-react-hooks through Babel. In no build output.
+  - pkg:npm/caniuse-lite
