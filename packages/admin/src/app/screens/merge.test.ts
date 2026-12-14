@@ -1,19 +1,25 @@
-import type { FieldDescription } from '@skelacms/sdk';
+import type { FieldDescription, FieldDescriptionByType } from '@skelacms/sdk';
 import { describe, expect, test } from 'vitest';
 
 import { differencesOf, mergedValues, unchosen } from './merge.ts';
 
-const field = (name: string, type: FieldDescription['type'] = 'text'): FieldDescription => ({
-  name,
-  type,
-  required: false,
-  localized: true,
-  private: false,
-  filterable: true,
-  sortable: false,
-  ...(type === 'enum' ? { options: [{ value: 'a' }, { value: 'b' }, { value: 'c' }] } : {}),
-  ...(type === 'slug' ? { from: 'title', maxLength: 200 } : {}),
-});
+const field = (name: string, type: FieldDescription['type'] = 'text'): FieldDescription => {
+  const every = {
+    name,
+    required: false,
+    localized: true,
+    private: false,
+    filterable: true,
+    sortable: false,
+  };
+  const byType: FieldDescriptionByType = {
+    text: { ...every, type: 'text' },
+    slug: { ...every, type: 'slug', from: 'title', maxLength: 200 },
+    enum: { ...every, type: 'enum', options: [{ value: 'a' }, { value: 'b' }, { value: 'c' }] },
+    date: { ...every, type: 'date' },
+  };
+  return byType[type];
+};
 
 const FIELDS = [
   field('title'),

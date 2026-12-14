@@ -13,7 +13,7 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useAdminClient } from '../data/admin-client-context.tsx';
 import { useDocument, useProject } from '../data/queries.ts';
 import type { ControlValue } from '../field-types/form-part.ts';
-import { FORM_PARTS } from '../field-types/form-parts.ts';
+import { FORM_PARTS, withFormPart } from '../field-types/form-parts.ts';
 import { DOCUMENT_ID } from '../routes/document-search.ts';
 import { useDocumentSearch, useNewDocumentSearch } from '../routes/use-document-search.ts';
 import { readPreferences, writePreferences } from '../storage/preferences.ts';
@@ -575,7 +575,9 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
           // The control of a type is in the part of the type (ADR 0146).
           return (
             <Fragment key={field.name}>
-              {FORM_PARTS[field.type].control({ field, shared, locale, texts, label })}
+              {withFormPart(field, (part, one) =>
+                part.control({ field: one, shared, locale, texts, label }),
+              )}
             </Fragment>
           );
         })}

@@ -1,6 +1,7 @@
 import { dateSchema } from '../../schema/field-types/date.ts';
 import { isIsoDate } from '../../schema/validation/identifiers.ts';
 
+import { describedAs } from './described-as.ts';
 import type { DataPart } from './data-part.ts';
 
 // The golden example of a field type in the data layer (plan repository,
@@ -26,7 +27,7 @@ export const dateData: DataPart<'date'> = {
     }
     return undefined;
   },
-  describe: () => ({}),
+  describe: (_field, every) => describedAs('date', every, {}),
   readable: () => ({}),
   read: {
     operators: ['eq', 'ne', 'in', 'lt', 'lte', 'gt', 'gte', 'null'],

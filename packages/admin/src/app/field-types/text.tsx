@@ -2,7 +2,7 @@ import { TextField } from '../ui/text-field.tsx';
 
 import type { FormPart } from './form-part.ts';
 
-export const textForm: FormPart = {
+export const textForm: FormPart<'text'> = {
   control: ({ field, shared, locale, texts }) => {
     const hints = [
       ...(field.private ? [texts.privateField] : []),
@@ -20,6 +20,7 @@ export const textForm: FormPart = {
       />
     );
   },
+  shown: (_field, value) => value,
   ruleOf: (rule) => rule,
   isLanguage: true,
 };

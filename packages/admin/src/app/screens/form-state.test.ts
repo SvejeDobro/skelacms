@@ -1,9 +1,9 @@
-import type { CollectionDescription, FieldDescription } from '@skelacms/sdk';
+import type { CollectionDescription, EveryFieldDescription, FieldDescription } from '@skelacms/sdk';
 import { describe, expect, test } from 'vitest';
 
 import { changesOf, emptyRequired, sortProblems, valuesOf } from './form-state.ts';
 
-const field = (name: string, more: Partial<FieldDescription> = {}): FieldDescription => ({
+const field = (name: string, more: Partial<EveryFieldDescription> = {}): FieldDescription => ({
   name,
   type: 'text',
   required: false,

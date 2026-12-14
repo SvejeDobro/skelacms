@@ -1,5 +1,6 @@
 import { compareText } from '../compare-text.ts';
 
+import { describedAs } from './described-as.ts';
 import type { DataPart } from './data-part.ts';
 
 export const enumData: DataPart<'enum'> = {
@@ -27,12 +28,13 @@ export const enumData: DataPart<'enum'> = {
     field.options.some((option) => option.value === value)
       ? undefined
       : { rule: 'option', message: `"${name}" is not one of the options of the field.` },
-  describe: (field) => ({
-    options: field.options.map((option) => ({
-      value: option.value,
-      ...(option.label === undefined ? {} : { label: { ...option.label } }),
-    })),
-  }),
+  describe: (field, every) =>
+    describedAs('enum', every, {
+      options: field.options.map((option) => ({
+        value: option.value,
+        ...(option.label === undefined ? {} : { label: { ...option.label } }),
+      })),
+    }),
   readable: (field) => ({ options: field.options.map((option) => option.value) }),
   read: {
     operators: ['eq', 'ne', 'in', 'null'],

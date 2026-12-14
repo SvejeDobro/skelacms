@@ -167,7 +167,7 @@ describe('the description of a project', () => {
     for (const key of Object.keys(collection ?? {})) seen.collection.add(key);
     for (const field of collection?.fields ?? []) {
       for (const key of Object.keys(field)) seen.field.add(key);
-      for (const option of field.options ?? []) {
+      for (const option of 'options' in field ? field.options : []) {
         for (const key of Object.keys(option)) seen.option.add(key);
       }
     }

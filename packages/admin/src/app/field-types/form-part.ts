@@ -1,4 +1,4 @@
-import type { FieldDescription } from '@skelacms/sdk';
+import type { FieldDescriptionByType, FieldType } from '@skelacms/sdk';
 import type { ReactNode } from 'react';
 
 import type { Speech } from '../texts/texts-context.tsx';
@@ -12,8 +12,8 @@ export interface ControlValue {
   readonly problems: readonly string[];
 }
 
-export interface ControlProps {
-  readonly field: FieldDescription;
+export interface ControlProps<Type extends FieldType> {
+  readonly field: FieldDescriptionByType[Type];
   readonly shared: ControlValue;
   /** The locale of the content being edited. */
   readonly locale: string;
@@ -26,12 +26,19 @@ export interface ControlProps {
  * type has one, in a file of its own beside this one, and `FORM_PARTS`
  * holds them all.
  *
- * It is not generic in the type and needs no pairing function: the
- * description of a field is one shape for every type.
+ * The description of a field is of its type: an enum has options, and a
+ * text has none. So a part reads what its own type has, and `withFormPart`
+ * pairs a field with the part of its type.
  */
-export interface FormPart {
+export interface FormPart<Type extends FieldType> {
   /** The control of the field in the form of a document. */
-  readonly control: (props: ControlProps) => ReactNode;
+  readonly control: (props: ControlProps<Type>) => ReactNode;
+  /** A value that is not empty, as an editor reads it where it is only shown. */
+  readonly shown: (
+    field: FieldDescriptionByType[Type],
+    value: string,
+    label: Speech['label'],
+  ) => string;
   /**
    * The rule the admin has a sentence for, from the rule a problem names.
    * A rule that reads differently for this type gets a name of its own.

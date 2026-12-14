@@ -1,7 +1,7 @@
 import type { CollectionDefinition, SortRule } from '../../schema/collection-definition.ts';
 import type { FieldDefinition, LocalizedText } from '../../schema/field-definition.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
-import type { FieldDescription } from './field-description.ts';
+import type { EveryFieldDescription, FieldDescription } from './field-description.ts';
 import { readableFields } from './readable-fields.ts';
 import { isSortable } from './sort-key.ts';
 
@@ -47,19 +47,17 @@ function describeField(
   field: FieldDefinition,
 ): FieldDescription {
   const readable = readableFields(collection, 'working').get(name);
-  const common = {
+  const every: EveryFieldDescription = {
     name,
-    type: field.type,
     ...(field.label === undefined ? {} : { label: { ...field.label } }),
     required: field.required ?? false,
     localized: field.localized === true,
     private: field.private === true,
-  };
-  const query = {
     filterable: readable !== undefined,
     sortable: readable !== undefined && isSortable(readable),
   };
-  return { ...common, ...withDataPart(field, (part, one) => part.describe(one)), ...query };
+  // What only a type says, and so the type of the description, its part gives (ADR 0146).
+  return withDataPart<FieldDescription>(field, (part, one) => part.describe(one, every));
 }
 
 /**
