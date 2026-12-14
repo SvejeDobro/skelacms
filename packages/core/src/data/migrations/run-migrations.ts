@@ -89,7 +89,7 @@ function fail(
   return new CmsError(code, message, cause === undefined ? { details } : { details, cause });
 }
 
-const listed = (items: readonly string[]): string => items.map((item) => `\n  - ${item}`).join('');
+const asLines = (items: readonly string[]): string => items.map((item) => `\n  - ${item}`).join('');
 
 /**
  * Becomes the owner role and reads the role names, checking each against
@@ -199,7 +199,7 @@ async function requireState(
 ): Promise<void> {
   const differences = compareCatalog(model, await readCatalog(client, roles));
   if (differences.length > 0) {
-    throw fail(code, `${intro}${listed(differences)}`, { differences });
+    throw fail(code, `${intro}${asLines(differences)}`, { differences });
   }
 }
 
@@ -246,7 +246,7 @@ async function step(
   if (problems.length > 0) {
     throw fail(
       ERROR_CODES.DB_MIGRATION_HISTORY_MISMATCH,
-      `The record of applied migrations in ${address.redacted} and the migration files do not agree:${listed(problems)}\nNothing was changed.`,
+      `The record of applied migrations in ${address.redacted} and the migration files do not agree:${asLines(problems)}\nNothing was changed.`,
       { problems },
     );
   }
@@ -327,7 +327,7 @@ async function step(
   if (changedInCms.length > 0) {
     throw fail(
       ERROR_CODES.DB_MIGRATION_CHANGED_CMS,
-      `${next.sqlFile} changed the schema cms. A migration never does: the bootstrap creates what is in it, and this command records the migration itself. The migration was rolled back. What changed:${listed(changedInCms)}`,
+      `${next.sqlFile} changed the schema cms. A migration never does: the bootstrap creates what is in it, and this command records the migration itself. The migration was rolled back. What changed:${asLines(changedInCms)}`,
       { file: next.sqlFile, changes: changedInCms },
     );
   }
@@ -368,15 +368,15 @@ export async function runMigrations(input: MigrateInput): Promise<MigrateResult>
   if (!Number.isInteger(lockTimeoutMs) || lockTimeoutMs < 1 || lockTimeoutMs > 3_600_000) {
     throw new RangeError('lockTimeoutMs must be a whole number of milliseconds from 1 to 3600000.');
   }
-  const { issues, migrations } = readMigrations(input.files);
-  const first = issues[0];
+  const { problems, migrations } = readMigrations(input.files);
+  const first = problems[0];
   if (first !== undefined) {
     throw fail(
       first.code,
-      issues.length === 1
+      problems.length === 1
         ? `${first.message} Nothing was changed.`
-        : `The migration files have ${issues.length} problems:${listed(issues.map((issue) => issue.message))}\nNothing was changed.`,
-      { issues },
+        : `The migration files have ${problems.length} problems:${asLines(problems.map((problem) => problem.message))}\nNothing was changed.`,
+      { problems },
     );
   }
 

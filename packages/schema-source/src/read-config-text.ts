@@ -1,6 +1,6 @@
 import {
-  CONFIG_ISSUE_OWNER,
-  type ConfigIssue,
+  CONFIG_PROBLEM_OWNER,
+  type ConfigProblem,
   ERROR_CODES,
   type SourcePosition,
 } from '@skelacms/core';
@@ -32,17 +32,17 @@ export interface ListedCollection {
 }
 
 export interface ConfigReading {
-  /** The issues of the source check. Empty when the file is valid. */
-  readonly issues: ConfigIssue[];
+  /** The problems of the source check. Empty when the file is valid. */
+  readonly problems: ConfigProblem[];
   /**
    * What the file passes to `defineConfig`, without `collections`.
-   * `undefined` when there are issues. Not trusted further: the value check
+   * `undefined` when there are problems. Not trusted further: the value check
    * comes next.
    */
   readonly settings: Readonly<Record<string, unknown>> | undefined;
   /**
    * The collections in the order the file lists them, `undefined` when the
-   * file has no `collections` or has issues.
+   * file has no `collections` or has problems.
    */
   readonly collections: readonly ListedCollection[] | undefined;
   /** Where every key and every list element is, by path, so that the value check can point at the file. */
@@ -65,7 +65,7 @@ const isRelative = (specifier: string): boolean =>
  * The file must consist of the import of `defineConfig` from
  * `@skelacms/core`, relative imports of definitions, and one
  * `export default defineConfig({ ... })` written with literals only, in
- * which `collections` lists the imported names. Every issue found is
+ * which `collections` lists the imported names. Every problem found is
  * returned, each with its position in the file.
  *
  * Nothing is read from disk, imported or executed.
@@ -75,14 +75,14 @@ const isRelative = (specifier: string): boolean =>
  */
 export function readConfigText(text: string, fileName: string): ConfigReading {
   const { sourceFile, syntaxErrors } = parseDefinitionSource(text);
-  const issues: ConfigIssue[] = [];
+  const problems: ConfigProblem[] = [];
   const positions = new Map<string, SourcePosition>();
-  const nothing = { issues, settings: undefined, collections: undefined, positions };
+  const nothing = { problems, settings: undefined, collections: undefined, positions };
 
   if (syntaxErrors.length > 0) {
     for (const diagnostic of syntaxErrors) {
-      issues.push({
-        collection: CONFIG_ISSUE_OWNER,
+      problems.push({
+        collection: CONFIG_PROBLEM_OWNER,
         path: '',
         code: ERROR_CODES.CONFIG_SOURCE_SYNTAX_ERROR,
         message: `The file is not valid TypeScript: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`,
@@ -106,8 +106,8 @@ export function readConfigText(text: string, fileName: string): ConfigReading {
   const context: Context = {
     sourceFile,
     fileName,
-    collection: CONFIG_ISSUE_OWNER,
-    issues,
+    collection: CONFIG_PROBLEM_OWNER,
+    problems,
     positions,
     // A name is read in one place only: as an element of the list that is
     // the value of the key "collections" of the configuration itself.
@@ -257,12 +257,12 @@ export function readConfigText(text: string, fileName: string): ConfigReading {
   // "collections" holds names and nothing else. A definition written out in
   // place, or a string, is not a file the tools and the builder can find.
   const collections = Object.hasOwn(value, COLLECTIONS) ? value[COLLECTIONS] : undefined;
-  if (Object.hasOwn(value, COLLECTIONS) && issues.length === 0) {
+  if (Object.hasOwn(value, COLLECTIONS) && problems.length === 0) {
     const elements = Array.isArray(collections) ? (collections as unknown[]) : undefined;
     const reportAt = (path: string, message: string): void => {
       const position = positions.get(path);
-      issues.push({
-        collection: CONFIG_ISSUE_OWNER,
+      problems.push({
+        collection: CONFIG_PROBLEM_OWNER,
         path,
         code: ERROR_CODES.CONFIG_SOURCE_NOT_AN_IMPORTED_DEFINITION,
         message,
@@ -298,11 +298,11 @@ export function readConfigText(text: string, fileName: string): ConfigReading {
     }
   }
 
-  if (issues.length > 0) return nothing;
+  if (problems.length > 0) return nothing;
 
   const settings = Object.fromEntries(Object.entries(value).filter(([key]) => key !== COLLECTIONS));
   return {
-    issues,
+    problems,
     settings,
     collections: Object.hasOwn(value, COLLECTIONS) ? listed : undefined,
     positions,

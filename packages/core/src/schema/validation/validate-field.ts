@@ -16,7 +16,7 @@ import {
 import { isIsoDate } from './identifiers.ts';
 import { quoteList } from './quote-list.ts';
 
-/** Reports one issue. The caller knows the collection; the path is relative to it. */
+/** Reports one problem. The caller knows the collection; the path is relative to it. */
 export type Report = (path: string, code: ErrorCode, message: string) => void;
 
 /** Checks that every locale in a label or description is a configured one. */

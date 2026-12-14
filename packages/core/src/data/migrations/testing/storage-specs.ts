@@ -104,12 +104,12 @@ function definitionOf(spec: CollectionSpec, noise: Noise): CollectionDefinition 
   } as unknown as CollectionDefinition;
 }
 
-export function modelOf(specs: readonly CollectionSpec[], noise: Noise): StorageModel {
+export function modelOfSpecs(specs: readonly CollectionSpec[], noise: Noise): StorageModel {
   const collections = specs.map((spec) => definitionOf(spec, noise));
-  const { model, issues } = buildStorageModel(
+  const { model, problems } = buildStorageModel(
     noise.isReversed ? collections.reverse() : collections,
   );
-  if (model === undefined) throw new Error(JSON.stringify(issues));
+  if (model === undefined) throw new Error(JSON.stringify(problems));
   return model;
 }
 

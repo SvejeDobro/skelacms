@@ -2,7 +2,7 @@ import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../collection-definition.ts';
 import { hashDefinition } from '../hash-definition.ts';
 import { checkShape } from '../validation/check-shape.ts';
-import type { ConfigIssue } from '../validation/config-issue.ts';
+import type { ConfigProblem } from '../validation/config-problem.ts';
 import { validateCollections } from '../validation/validate-collections.ts';
 import {
   type LockedCollection,
@@ -27,8 +27,8 @@ export interface SchemaLockInput {
 }
 
 export interface SchemaLockResult {
-  readonly issues: ConfigIssue[];
-  /** The new content of the lockfile. `undefined` when there are issues: nothing is to be written. */
+  readonly problems: ConfigProblem[];
+  /** The new content of the lockfile. `undefined` when there are problems: nothing is to be written. */
   readonly lockfileText: string | undefined;
 }
 
@@ -46,22 +46,25 @@ const NEVER_REUSED =
  * Computes the schema lockfile that the definitions produce (plan
  * repository, ADR 0044), from the lockfile before and the definitions now.
  *
- * It runs the value check first and stops on its issues. Then it reports:
+ * It runs the value check first and stops on its problems. Then it reports:
  *
  * - an id that the lockfile records for something else, retired or moved,
  * - a field or collection that is in the lockfile and gone from the
  *   definitions, unless its id is in `retire`. Nothing is retired silently.
  * - an id in `retire` that cannot be retired.
  *
- * The lockfile text is returned only when there are no issues. The function
+ * The lockfile text is returned only when there are no problems. The function
  * reads and writes no file. It does not run the source check, which is the
  * job of the caller that has the files (ADR 0041).
  */
 export function updateSchemaLock(input: SchemaLockInput): SchemaLockResult {
-  const failed = (issues: ConfigIssue[]): SchemaLockResult => ({ issues, lockfileText: undefined });
+  const failed = (problems: ConfigProblem[]): SchemaLockResult => ({
+    problems,
+    lockfileText: undefined,
+  });
 
   const parsed = parseLockfile(input.lockfileText);
-  if (parsed.lockfile === undefined) return failed(parsed.issues);
+  if (parsed.lockfile === undefined) return failed(parsed.problems);
   const previous = parsed.lockfile.collections;
 
   const invalid = validateCollections(input.collections, { locales: input.locales });
@@ -74,7 +77,7 @@ export function updateSchemaLock(input: SchemaLockInput): SchemaLockResult {
     if (checked !== undefined) definitions.push(checked.collection);
   }
 
-  const issues: ConfigIssue[] = [];
+  const problems: ConfigProblem[] = [];
   const retire = new Set(input.retire ?? []);
   const retired = new Set<string>();
 
@@ -109,7 +112,7 @@ export function updateSchemaLock(input: SchemaLockInput): SchemaLockResult {
     }
 
     if (before?.hash === null) {
-      issues.push({
+      problems.push({
         collection: definition.name,
         path: 'id',
         code: ERROR_CODES.CONFIG_ID_REUSED,
@@ -122,14 +125,14 @@ export function updateSchemaLock(input: SchemaLockInput): SchemaLockResult {
     for (const [name, field] of Object.entries(definition.fields)) {
       const record = recordedFields.get(field.id);
       if (record?.isRetired === true) {
-        issues.push({
+        problems.push({
           collection: definition.name,
           path: `fields.${name}.id`,
           code: ERROR_CODES.CONFIG_ID_REUSED,
           message: `The id "${field.id}" belonged to the field "${record.name}" of the collection "${record.collectionName}", which was deleted. ${NEVER_REUSED}`,
         });
       } else if (record !== undefined && record.collectionId !== definition.id) {
-        issues.push({
+        problems.push({
           collection: definition.name,
           path: `fields.${name}.id`,
           code: ERROR_CODES.CONFIG_ID_REUSED,
@@ -147,7 +150,7 @@ export function updateSchemaLock(input: SchemaLockInput): SchemaLockResult {
         retired.add(fieldId);
         continue;
       }
-      issues.push({
+      problems.push({
         collection: definition.name,
         path: `fields.${name}`,
         code: ERROR_CODES.CONFIG_RETIREMENT_NOT_CONFIRMED,
@@ -182,7 +185,7 @@ export function updateSchemaLock(input: SchemaLockInput): SchemaLockResult {
       });
       continue;
     }
-    issues.push({
+    problems.push({
       collection: before.name,
       path: '',
       code: ERROR_CODES.CONFIG_RETIREMENT_NOT_CONFIRMED,
@@ -210,7 +213,7 @@ export function updateSchemaLock(input: SchemaLockInput): SchemaLockResult {
       // What is left: a field of a collection that is gone as a whole.
       reason = `its collection "${field?.collectionName ?? ''}" is gone as a whole. Retire the collection, by the id ${field?.collectionId ?? ''}`;
     }
-    issues.push({
+    problems.push({
       collection: LOCKFILE_OWNER,
       path: '',
       code: ERROR_CODES.CONFIG_INVALID_RETIREMENT,
@@ -218,6 +221,6 @@ export function updateSchemaLock(input: SchemaLockInput): SchemaLockResult {
     });
   }
 
-  if (issues.length > 0) return failed(issues);
-  return { issues: [], lockfileText: serializeLockfile({ collections: next }) };
+  if (problems.length > 0) return failed(problems);
+  return { problems: [], lockfileText: serializeLockfile({ collections: next }) };
 }

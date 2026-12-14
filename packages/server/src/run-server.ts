@@ -18,6 +18,7 @@ import {
   type StartedServer,
   startUp,
   type StartupInput,
+  UsageError,
 } from '@skelacms/core';
 import type { FastifyInstance } from 'fastify';
 
@@ -46,16 +47,6 @@ export interface ServerProcess {
   readonly adminDirectory?: string;
   /** For tests: the startup of the core, replaced. */
   readonly start?: (input: StartupInput) => Promise<StartedServer>;
-}
-
-/** The server was started in a way it cannot be: said in a line of the log, without a stack, which would tell nothing. */
-class UsageError extends Error {
-  override readonly name = 'UsageError';
-
-  constructor(message: string) {
-    super(message);
-    delete this.stack;
-  }
 }
 
 /** The level before the environment was read, or when it cannot be: the default. */

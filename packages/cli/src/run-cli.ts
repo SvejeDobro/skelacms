@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util';
 
-import { CmsError } from '@skelacms/core';
+import { CmsError, UsageError } from '@skelacms/core';
 
 import type { CliIo } from './cli-io.ts';
 import { dbBootstrap } from './db-bootstrap.ts';
@@ -8,7 +8,6 @@ import { dbGenerate } from './db-generate.ts';
 import { dbMigrate } from './db-migrate.ts';
 import { schemaCheck } from './schema-check.ts';
 import { schemaLock } from './schema-lock.ts';
-import { UsageError } from './usage-error.ts';
 
 const HELP = `skelacms schema check   Checks the collection definitions, the schema lockfile and the
                         migration files, and that no migration is missing. Needs no

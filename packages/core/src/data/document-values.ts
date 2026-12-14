@@ -13,6 +13,18 @@ export function stored(value: unknown): string | null {
   return value;
 }
 
+/** The answer to a write or a publish that held another version than the document has (plan repository, ADR 0021, 0085). */
+export function versionConflict(
+  collection: CollectionDefinition,
+  currentVersion: unknown,
+): CmsError {
+  return new CmsError(
+    ERROR_CODES.VERSION_CONFLICT,
+    `The document of "${collection.name}" was changed since it was read.`,
+    { details: { collection: collection.name, currentVersion: Number(currentVersion) } },
+  );
+}
+
 /** The same answer for an id that could not be one and for one that names nothing. */
 export function notFound(collection: CollectionDefinition): CmsError {
   return new CmsError(ERROR_CODES.NOT_FOUND, `There is no such document of "${collection.name}".`, {

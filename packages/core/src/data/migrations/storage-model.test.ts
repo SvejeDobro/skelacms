@@ -310,9 +310,9 @@ describe('what a field means for storage', () => {
 
 describe('what the migration engine cannot express yet is refused by name', () => {
   test('a collection without drafts', () => {
-    const { model, issues } = buildStorageModel([articlesWith(ARTICLE_FIELDS, { drafts: false })]);
+    const { model, problems } = buildStorageModel([articlesWith(ARTICLE_FIELDS, { drafts: false })]);
     expect(model).toBeUndefined();
-    expect(issues).toEqual([
+    expect(problems).toEqual([
       expect.objectContaining({
         collection: 'articles',
         path: 'drafts',
@@ -344,14 +344,14 @@ describe('what the migration engine cannot express yet is refused by name', () =
     ['a localized date', { day: { id: 'fld_aaaaaaaa', type: 'date', localized: true, index: true } }, 'localized'],
     ['localized text', { code: { id: 'fld_aaaaaaaa', type: 'text', localized: true, index: true } }, 'localized'],
   ] as const)('an index on %s (ADR 0100)', (_what, fields, reason) => {
-    const { model, issues } = buildStorageModel([articlesWith(fields)]);
+    const { model, problems } = buildStorageModel([articlesWith(fields)]);
     const [name] = Object.keys(fields);
 
     expect(model).toBeUndefined();
-    expect(issues.map((issue) => [issue.path, issue.code])).toEqual([
+    expect(problems.map((problem) => [problem.path, problem.code])).toEqual([
       [`fields.${name ?? ''}.index`, ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED],
     ]);
-    expect(issues[0]?.message).toContain(reason);
+    expect(problems[0]?.message).toContain(reason);
   });
 
   test.each([
@@ -359,26 +359,26 @@ describe('what the migration engine cannot express yet is refused by name', () =
     ['versions', { versions: { keep: { count: 50 } } }],
     ['branchable', { branchable: true }],
   ] as const)('the option "%s" is refused, not ignored', (option, value) => {
-    const { model, issues } = buildStorageModel([{ ...ARTICLES, ...value }]);
+    const { model, problems } = buildStorageModel([{ ...ARTICLES, ...value }]);
     expect(model).toBeUndefined();
-    expect(issues.map((issue) => [issue.path, issue.code])).toEqual([
+    expect(problems.map((problem) => [problem.path, problem.code])).toEqual([
       [option, ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED],
     ]);
-    expect(issues[0]?.message).toContain('yet');
+    expect(problems[0]?.message).toContain('yet');
   });
 
   test('saying no to versions or branches asks for nothing, and is accepted', () => {
-    const { issues } = buildStorageModel([{ ...ARTICLES, versions: false, branchable: false }]);
-    expect(issues).toEqual([]);
+    const { problems } = buildStorageModel([{ ...ARTICLES, versions: false, branchable: false }]);
+    expect(problems).toEqual([]);
   });
 
   test('an option value PostgreSQL cannot store', () => {
-    const { issues } = buildStorageModel([
+    const { problems } = buildStorageModel([
       articlesWith({
         status: { id: 'fld_aaaaaaaa', type: 'enum', options: [{ value: 'a\0b' }] },
       }),
     ]);
-    expect(issues.map((issue) => issue.path)).toEqual(['fields.status.options']);
+    expect(problems.map((problem) => problem.path)).toEqual(['fields.status.options']);
   });
 
   test('one bad collection gives no model for any', () => {
@@ -397,30 +397,30 @@ describe('a name longer than 63 bytes is refused, never cut', () => {
   test('a table name', () => {
     // 54 characters and "__locales" are 63 bytes; one more is too many.
     const fields = { title: ARTICLE_FIELDS.title };
-    expect(buildStorageModel([articlesWith(fields, { name: long(54) })]).issues).toEqual([]);
+    expect(buildStorageModel([articlesWith(fields, { name: long(54) })]).problems).toEqual([]);
 
-    const { model, issues } = buildStorageModel([articlesWith(fields, { name: long(55) })]);
+    const { model, problems } = buildStorageModel([articlesWith(fields, { name: long(55) })]);
     expect(model).toBeUndefined();
-    expect(issues).toEqual([
+    expect(problems).toEqual([
       expect.objectContaining({ code: ERROR_CODES.DB_MIGRATION_NAME_TOO_LONG }),
     ]);
-    expect(issues[0]?.message).toContain('64 bytes');
+    expect(problems[0]?.message).toContain('64 bytes');
   });
 
   test('a column name', () => {
     const field = { id: 'fld_aaaaaaaa', type: 'text' } as const;
-    expect(buildStorageModel([articlesWith({ [long(63)]: field })]).issues).toEqual([]);
+    expect(buildStorageModel([articlesWith({ [long(63)]: field })]).problems).toEqual([]);
     expect(
-      buildStorageModel([articlesWith({ [long(64)]: field })]).issues.map((issue) => issue.code),
+      buildStorageModel([articlesWith({ [long(64)]: field })]).problems.map((problem) => problem.code),
     ).toEqual([ERROR_CODES.DB_MIGRATION_NAME_TOO_LONG]);
   });
 
   test('uppercase letters count twice: each becomes an underscore and a letter', () => {
     const name = `a${'Bc'.repeat(21)}`; // 43 characters, 64 bytes as a column
-    const { issues } = buildStorageModel([
+    const { problems } = buildStorageModel([
       articlesWith({ [name]: { id: 'fld_aaaaaaaa', type: 'text' } }),
     ]);
-    expect(issues.map((issue) => issue.code)).toEqual([ERROR_CODES.DB_MIGRATION_NAME_TOO_LONG]);
+    expect(problems.map((problem) => problem.code)).toEqual([ERROR_CODES.DB_MIGRATION_NAME_TOO_LONG]);
   });
 });
 

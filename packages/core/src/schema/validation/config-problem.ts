@@ -2,7 +2,7 @@ import type { ErrorCode } from '../../errors/error-codes.ts';
 
 /**
  * One thing that is wrong with a collection definition
- * (plan repository, ADR 0041). The validator reports every issue it finds,
+ * (plan repository, ADR 0041). The validator reports every problem it finds,
  * not only the first.
  */
 /** A place in a definition file. Lines and columns start at 1. */
@@ -12,7 +12,7 @@ export interface SourcePosition {
   readonly column: number;
 }
 
-export interface ConfigIssue {
+export interface ConfigProblem {
   /** The collection's name. */
   readonly collection: string;
   /** Path to the offending option, for example `fields.slug.from`. */

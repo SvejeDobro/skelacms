@@ -10,7 +10,7 @@ const EXPORT =
 const FILE = 'skelacms.config.ts';
 
 const read = (text: string) => readConfigText(text, FILE);
-const codes = (text: string): string[] => read(text).issues.map((issue) => issue.code);
+const codes = (text: string): string[] => read(text).problems.map((problem) => problem.code);
 
 describe('a configuration as it is written', () => {
   test('gives its settings, and its collections by the name and the module of their imports', () => {
@@ -27,7 +27,7 @@ export default defineConfig({
 });
 `);
 
-    expect(reading.issues).toEqual([]);
+    expect(reading.problems).toEqual([]);
     expect(reading.settings).toEqual({ locales: ['hr', 'en'], defaultLocale: 'hr' });
     expect(reading.collections).toEqual([
       {
@@ -70,7 +70,7 @@ export default defineConfig({
 export default defineConfig({ locales: ['hr'], delivery: { corsOrigins: ['https://shop.example'] }, collections: [] });
 `);
 
-    expect(reading.issues).toEqual([]);
+    expect(reading.problems).toEqual([]);
     expect(reading.settings).toEqual({
       locales: ['hr'],
       delivery: { corsOrigins: ['https://shop.example'] },
@@ -81,7 +81,7 @@ export default defineConfig({ locales: ['hr'], delivery: { corsOrigins: ['https:
   test('without "collections" it has none, which is not the same as an empty list', () => {
     const reading = read(`${CORE}\nexport default defineConfig({ locales: ['hr'] });\n`);
 
-    expect(reading.issues).toEqual([]);
+    expect(reading.problems).toEqual([]);
     expect(reading.collections).toBeUndefined();
   });
 });
@@ -99,7 +99,9 @@ describe('nothing in a configuration runs', () => {
   ])('%s is not a literal', (_name, body) => {
     const reading = read(`${CORE}\n${ARTICLES}\nexport default defineConfig({ ${body} });\n`);
 
-    expect(reading.issues.map((issue) => issue.code)).toContain('CONFIG_SOURCE_NOT_A_LITERAL');
+    expect(reading.problems.map((problem) => problem.code)).toContain(
+      'CONFIG_SOURCE_NOT_A_LITERAL',
+    );
     expect(reading.settings).toBeUndefined();
     expect(reading.collections).toBeUndefined();
   });
@@ -155,7 +157,7 @@ describe('nothing in a configuration runs', () => {
   ])('%s is not an import a configuration may have', (_name, imports) => {
     const reading = read(`${CORE}\n${imports}\n${EXPORT}\n`);
 
-    expect(reading.issues.map((issue) => issue.code)).toContain(
+    expect(reading.problems.map((problem) => problem.code)).toContain(
       'CONFIG_SOURCE_UNEXPECTED_STATEMENT',
     );
     expect(reading.settings).toBeUndefined();
@@ -242,8 +244,8 @@ describe('nothing in a configuration runs', () => {
     expect(codes('export default defineConfig({')).toEqual(['CONFIG_SOURCE_SYNTAX_ERROR']);
   });
 
-  test('every issue has a position in the file and is reported under the configuration', () => {
-    const { issues } = read(`${CORE}
+  test('every problem has a position in the file and is reported under the configuration', () => {
+    const { problems } = read(`${CORE}
 ${ARTICLES}
 import { readFileSync } from 'node:fs';
 export default defineConfig({
@@ -252,12 +254,12 @@ export default defineConfig({
 });
 `);
 
-    expect(issues.map(({ code, position }) => [code, position?.line, position?.column])).toEqual([
+    expect(problems.map(({ code, position }) => [code, position?.line, position?.column])).toEqual([
       ['CONFIG_SOURCE_UNEXPECTED_STATEMENT', 3, 1],
       ['CONFIG_SOURCE_NOT_A_LITERAL', 5, 13],
       ['CONFIG_SOURCE_NOT_AN_IMPORTED_DEFINITION', 6, 27],
     ]);
-    expect(new Set(issues.map((issue) => issue.collection))).toEqual(
+    expect(new Set(problems.map((problem) => problem.collection))).toEqual(
       new Set(['(skelacms.config.ts)']),
     );
   });

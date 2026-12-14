@@ -8,7 +8,7 @@ import { createTestInstallation, type TestInstallation } from '../testing/test-i
 import { compareCatalog } from './compare-catalog.ts';
 import { readCatalog } from './read-catalog.ts';
 import { fillRolePlaceholders } from './role-placeholders.ts';
-import { createSql, modelOf as modelOfSpecs, QUIET } from './testing/storage-specs.ts';
+import { createSql, modelOfSpecs, QUIET } from './testing/storage-specs.ts';
 import { collectionSpecs, noise } from './testing/storage-arbitraries.ts';
 import { ARTICLES, modelOf } from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';

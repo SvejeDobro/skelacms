@@ -81,11 +81,11 @@ export function readableFields(
   const known = cache.get(collection)?.get(perspective);
   if (known !== undefined) return known;
 
-  const { model, issues } = buildStorageModel([collection]);
+  const { model, problems } = buildStorageModel([collection]);
   if (model === undefined) {
     throw new CmsError(
       ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED,
-      `The collection "${collection.name}" cannot be read: it has no tables yet. ${issues.map((issue) => issue.message).join(' ')}`,
+      `The collection "${collection.name}" cannot be read: it has no tables yet. ${problems.map((problem) => problem.message).join(' ')}`,
     );
   }
 

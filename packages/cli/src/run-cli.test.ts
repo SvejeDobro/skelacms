@@ -419,7 +419,7 @@ describe('schema check', () => {
     expect(readLockfile()).toBe(lockfile);
   });
 
-  test('a source issue is reported with file, line and column, next to the value issues of the other files', async () => {
+  test('a source problem is reported with file, line and column, next to the value problems of the other files', async () => {
     writeCollection(
       'notes',
       notes("    title: { id: 'fld_tttttttt', type: 'text', maxLength: limit() },"),
@@ -782,8 +782,8 @@ describe('the configuration of the project (ADR 0093)', () => {
       const fromText = { ...project.settings, collections: read.collections };
       const imported = ((await import(path)) as { default: unknown }).default;
 
-      expect(project.issues).toEqual([]);
-      expect(read.issues).toEqual([]);
+      expect(project.problems).toEqual([]);
+      expect(read.problems).toEqual([]);
       expect(fromText).toEqual(imported);
       // toEqual does not look at the order of keys, and the hashes do.
       const sameOrder = (value: { collections: unknown[] }): string =>

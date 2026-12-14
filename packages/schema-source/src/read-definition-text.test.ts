@@ -6,11 +6,11 @@ const IMPORT = "import { defineCollection } from '@skelacms/core';";
 
 /** Reads a definition file whose object is the given text. */
 function read(object: string): unknown {
-  const { issues, definition } = readDefinitionText(
+  const { problems, definition } = readDefinitionText(
     `${IMPORT}\nexport const notes = defineCollection(${object});\n`,
     'notes/collection.ts',
   );
-  expect(issues).toEqual([]);
+  expect(problems).toEqual([]);
   return definition;
 }
 
@@ -143,10 +143,10 @@ describe('a file that fails the source check has no value', () => {
     ['a file that does not parse', `${IMPORT}\nexport const notes = defineCollection({`],
     ['a file without a definition', 'export const notes = {};\n'],
   ])('%s', (_name, text) => {
-    const { issues, definition } = readDefinitionText(text, 'notes/collection.ts');
+    const { problems, definition } = readDefinitionText(text, 'notes/collection.ts');
 
-    expect(issues.length).toBeGreaterThan(0);
-    expect(issues[0]?.position?.file).toBe('notes/collection.ts');
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems[0]?.position?.file).toBe('notes/collection.ts');
     expect(definition).toBeUndefined();
   });
 });
@@ -162,16 +162,16 @@ describe('what an import would not give is not read either', () => {
     ['a negative one', '-9007199254740993'],
     ['in hexadecimal', '0x20000000000001'],
   ])('a whole number that cannot be stored exactly is refused: %s', (_name, number) => {
-    const { issues, definition } = readDefinitionText(
+    const { problems, definition } = readDefinitionText(
       file(IMPORT, `{ maxLength: ${number} }`),
       'notes/collection.ts',
     );
 
-    expect(issues.map((issue) => `${issue.path}: ${issue.code}`)).toEqual([
+    expect(problems.map((problem) => `${problem.path}: ${problem.code}`)).toEqual([
       'maxLength: CONFIG_SOURCE_NOT_A_LITERAL',
     ]);
-    expect(issues[0]?.message).toContain('cannot be stored exactly');
-    expect(issues[0]?.message).toContain('9007199254740991');
+    expect(problems[0]?.message).toContain('cannot be stored exactly');
+    expect(problems[0]?.message).toContain('9007199254740991');
     expect(definition).toBeUndefined();
   });
 
@@ -183,74 +183,75 @@ describe('what an import would not give is not read either', () => {
   });
 
   test('a second import of defineCollection is refused: importing the file would be a syntax error', () => {
-    const { issues, definition } = readDefinitionText(
+    const { problems, definition } = readDefinitionText(
       file(`${IMPORT}\n${IMPORT}`, "{ name: 'notes' }"),
       'notes/collection.ts',
     );
 
     expect(
-      issues.map(
-        (issue) => `${issue.code} @${issue.position?.line ?? 0}:${issue.position?.column ?? 0}`,
+      problems.map(
+        (problem) =>
+          `${problem.code} @${problem.position?.line ?? 0}:${problem.position?.column ?? 0}`,
       ),
     ).toEqual(['CONFIG_SOURCE_UNEXPECTED_STATEMENT @2:1']);
-    expect(issues[0]?.message).toContain('exactly one import');
+    expect(problems[0]?.message).toContain('exactly one import');
     expect(definition).toBeUndefined();
   });
 
   test('a file without the import is refused: importing it would not know defineCollection', () => {
-    const { issues, definition } = readDefinitionText(
+    const { problems, definition } = readDefinitionText(
       "export const notes = defineCollection({ name: 'notes' });\n",
       'notes/collection.ts',
     );
 
-    expect(issues.map((issue) => issue.code)).toEqual(['CONFIG_SOURCE_NOT_A_DEFINITION']);
-    expect(issues[0]?.message).toContain("import { defineCollection } from '@skelacms/core'");
+    expect(problems.map((problem) => problem.code)).toEqual(['CONFIG_SOURCE_NOT_A_DEFINITION']);
+    expect(problems[0]?.message).toContain("import { defineCollection } from '@skelacms/core'");
     expect(definition).toBeUndefined();
   });
 });
 
-describe('issues name the collection', () => {
+describe('problems name the collection', () => {
   test.each([
     ['a name', "{ name: 'notes', drafts: isDraft() }"],
     ['a string', "{ 'name': 'notes', drafts: isDraft() }"],
     ['a string in double quotes', '{ "name": "notes", drafts: isDraft() }'],
   ])('when the key "name" is written as %s', (_name, object) => {
-    const { issues } = readDefinitionText(
+    const { problems } = readDefinitionText(
       `${IMPORT}\nexport const notes = defineCollection(${object});\n`,
       'notes/collection.ts',
     );
 
-    expect(issues.map((issue) => issue.collection)).toEqual(['notes']);
+    expect(problems.map((problem) => problem.collection)).toEqual(['notes']);
   });
 
   test('and the file when the collection has no name', () => {
-    const { issues } = readDefinitionText(
+    const { problems } = readDefinitionText(
       `${IMPORT}\nexport const notes = defineCollection({ drafts: isDraft() });\n`,
       'notes/collection.ts',
     );
 
-    expect(issues.map((issue) => issue.collection)).toEqual(['(notes/collection.ts)']);
+    expect(problems.map((problem) => problem.collection)).toEqual(['(notes/collection.ts)']);
   });
 });
 
 describe('the check and the reading are one traversal', () => {
   test('one bad value anywhere leaves no value at all, not a value with a hole', () => {
-    const { issues, definition } = readDefinitionText(
+    const { problems, definition } = readDefinitionText(
       `${IMPORT}\nexport const notes = defineCollection({ name: 'notes', fields: { title: { maxLength: limit() } }, list: [1, ...more] });\n`,
       'notes/collection.ts',
     );
 
-    expect(issues.map((issue) => issue.path)).toEqual(['fields.title.maxLength', 'list[1]']);
+    expect(problems.map((problem) => problem.path)).toEqual(['fields.title.maxLength', 'list[1]']);
     expect(definition).toBeUndefined();
   });
 
   test('a key written twice is reported and gives no value', () => {
-    const { issues, definition } = readDefinitionText(
+    const { problems, definition } = readDefinitionText(
       `${IMPORT}\nexport const notes = defineCollection({ name: 'a', name: 'b' });\n`,
       'notes/collection.ts',
     );
 
-    expect(issues.map((issue) => issue.code)).toEqual(['CONFIG_SOURCE_DUPLICATE_KEY']);
+    expect(problems.map((problem) => problem.code)).toEqual(['CONFIG_SOURCE_DUPLICATE_KEY']);
     expect(definition).toBeUndefined();
   });
 });
@@ -263,12 +264,12 @@ describe('nothing is resolved or run', () => {
   });
 
   test('defineCollection from another module has no value: what it returns cannot be known', () => {
-    const { issues, definition } = readDefinitionText(
+    const { problems, definition } = readDefinitionText(
       "import { defineCollection } from './my-define.ts';\nexport const notes = defineCollection({ name: 'notes' });\n",
       'notes/collection.ts',
     );
 
-    expect(issues.map((issue) => issue.code)).toEqual(['CONFIG_SOURCE_UNEXPECTED_STATEMENT']);
+    expect(problems.map((problem) => problem.code)).toEqual(['CONFIG_SOURCE_UNEXPECTED_STATEMENT']);
     expect(definition).toBeUndefined();
   });
 });

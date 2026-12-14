@@ -2,11 +2,11 @@ import { isPlainObject, shownKey } from '../../data/shown-key.ts';
 import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
 import { LOCALE_SHAPE, LOCALE_SHAPE_IN_WORDS } from '../locale.ts';
 import { CONFIG_FILE_NAME } from '../project-config.ts';
-import type { ConfigIssue } from './config-issue.ts';
+import type { ConfigProblem } from './config-problem.ts';
 import { quoteList } from './quote-list.ts';
 
-/** The name the issues of the configuration are reported under, where a collection's name stands otherwise. */
-export const CONFIG_ISSUE_OWNER = `(${CONFIG_FILE_NAME})`;
+/** The name the problems of the configuration are reported under, where a collection's name stands otherwise. */
+export const CONFIG_PROBLEM_OWNER = `(${CONFIG_FILE_NAME})`;
 
 const KNOWN_KEYS: readonly string[] = ['locales', 'defaultLocale', 'collections', 'delivery'];
 const DELIVERY_KEYS: readonly string[] = ['corsOrigins'];
@@ -61,7 +61,7 @@ const MAX_DEPTH = 16;
  * The value check of the project configuration (plan repository, ADR 0093).
  *
  * It checks the locales, the default locale, that no key is unknown and
- * that nothing in the file looks like a secret, and returns every issue it
+ * that nothing in the file looks like a secret, and returns every problem it
  * finds; an empty array means the configuration is valid. It does not look
  * inside the collections: that is `validateCollections`. Like that check
  * it does not throw, read files or touch the database, and it does not
@@ -70,10 +70,10 @@ const MAX_DEPTH = 16;
  * No message repeats a value. A value that is refused here may be a
  * secret, and the messages end up in the logs of CI.
  */
-export function validateConfig(config: unknown): ConfigIssue[] {
-  const issues: ConfigIssue[] = [];
+export function validateConfig(config: unknown): ConfigProblem[] {
+  const problems: ConfigProblem[] = [];
   const report = (path: string, code: ErrorCode, message: string): void => {
-    issues.push({ collection: CONFIG_ISSUE_OWNER, path, code, message });
+    problems.push({ collection: CONFIG_PROBLEM_OWNER, path, code, message });
   };
 
   if (!isPlainObject(config)) {
@@ -82,7 +82,7 @@ export function validateConfig(config: unknown): ConfigIssue[] {
       ERROR_CODES.CONFIG_INVALID_OPTION_VALUE,
       'The configuration is an object: defineConfig({ locales, defaultLocale, collections }).',
     );
-    return issues;
+    return problems;
   }
 
   const secretKeys = new Set<string>();
@@ -196,7 +196,7 @@ export function validateConfig(config: unknown): ConfigIssue[] {
     );
   } else {
     const seen = new Set<string>();
-    const before = issues.length;
+    const before = problems.length;
     locales.forEach((locale: unknown, index) => {
       const path = `locales[${index}]`;
       if (typeof locale !== 'string' || !LOCALE_SHAPE.test(locale)) {
@@ -216,7 +216,7 @@ export function validateConfig(config: unknown): ConfigIssue[] {
       }
     });
     // The default locale is judged only against a list that is in order.
-    if (issues.length === before) validLocales = [...seen];
+    if (problems.length === before) validLocales = [...seen];
   }
 
   if (defaultLocale === undefined) {
@@ -253,5 +253,5 @@ export function validateConfig(config: unknown): ConfigIssue[] {
     );
   }
 
-  return issues;
+  return problems;
 }

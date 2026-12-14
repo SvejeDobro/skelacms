@@ -1,13 +1,12 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { isMigrationName, planMigration } from '@skelacms/core';
+import { isMigrationName, planMigration, UsageError } from '@skelacms/core';
 
 import type { CliIo } from './cli-io.ts';
-import { printIssues, printMigrationIssues } from './print-issues.ts';
+import { printProblems, printMigrationProblems } from './print-problems.ts';
 import { readDefinitions } from './read-definitions.ts';
 import { readMigrationsFolder, readProject } from './read-project.ts';
-import { UsageError } from './usage-error.ts';
 import { writeFileAtomically } from './write-file-atomically.ts';
 
 export interface DbGenerateOptions {
@@ -36,14 +35,14 @@ export function dbGenerate(options: DbGenerateOptions, io: CliIo): number {
     );
   }
   const project = readProject(io.cwd, options.config);
-  if (project.issues.length > 0) {
-    printIssues(project.issues, io.err, new Map<string, string>(), project);
+  if (project.problems.length > 0) {
+    printProblems(project.problems, io.err, new Map<string, string>(), project);
     io.err('No migration was written.');
     return 1;
   }
   const read = readDefinitions(project.files);
-  if (read.issues.length > 0) {
-    printIssues(read.issues, io.err, read.fileOf, project);
+  if (read.problems.length > 0) {
+    printProblems(read.problems, io.err, read.fileOf, project);
     return 1;
   }
   const folder = readMigrationsFolder(project);
@@ -56,11 +55,11 @@ export function dbGenerate(options: DbGenerateOptions, io: CliIo): number {
     ...(options.name === undefined ? {} : { name: options.name }),
   });
 
-  if (plan.status === 'issues') {
-    if (plan.configIssues.length > 0) {
-      printIssues(plan.configIssues, io.err, read.fileOf, project);
+  if (plan.status === 'problems') {
+    if (plan.configProblems.length > 0) {
+      printProblems(plan.configProblems, io.err, read.fileOf, project);
     } else {
-      printMigrationIssues(plan.migrationIssues, io.err);
+      printMigrationProblems(plan.migrationProblems, io.err);
     }
     io.err('No migration was written.');
     return 1;

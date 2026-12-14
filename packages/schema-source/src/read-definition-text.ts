@@ -1,4 +1,4 @@
-import { type ConfigIssue, ERROR_CODES } from '@skelacms/core';
+import { type ConfigProblem, ERROR_CODES } from '@skelacms/core';
 import ts from 'typescript';
 
 import {
@@ -23,7 +23,7 @@ import { type Context, positionAt, readObject, report, shorten } from './read-li
 // The parser is the TypeScript compiler itself, at the version the workspace
 // pins, so the check reads a definition exactly as the type checker that
 // compiles it does. Nothing of the compiler appears in this package's public
-// API: the functions take text and return issues.
+// API: the functions take text and return problems.
 
 /** Finds the `name` of the collection in its definition, when it is a plain string. */
 function readName(argument: ts.Expression | undefined): string | undefined {
@@ -78,11 +78,11 @@ function checkImport(context: Context, statement: ts.ImportDeclaration): void {
 }
 
 export interface DefinitionReading {
-  /** The issues of the source check. Empty when the file is valid. */
-  readonly issues: ConfigIssue[];
+  /** The problems of the source check. Empty when the file is valid. */
+  readonly problems: ConfigProblem[];
   /**
    * What the file passes to `defineCollection`, which returns its argument
-   * unchanged. `undefined` when there are issues. Not trusted further: the
+   * unchanged. `undefined` when there are problems. Not trusted further: the
    * value check comes next.
    */
   readonly definition: unknown;
@@ -99,7 +99,7 @@ export interface DefinitionReading {
  *
  * The file must consist of the import of `defineCollection` from
  * `@skelacms/core` and one exported constant that is a call of it with a
- * single object, written with literals only. Every issue found is returned,
+ * single object, written with literals only. Every problem found is returned,
  * each with its position in the file.
  *
  * Nothing is read from disk, imported or executed.
@@ -110,11 +110,11 @@ export interface DefinitionReading {
 export function readDefinitionText(text: string, fileName: string): DefinitionReading {
   const { sourceFile, syntaxErrors } = parseDefinitionSource(text);
   const fallbackName = `(${fileName})`;
-  const issues: ConfigIssue[] = [];
+  const problems: ConfigProblem[] = [];
 
   if (syntaxErrors.length > 0) {
     for (const diagnostic of syntaxErrors) {
-      issues.push({
+      problems.push({
         collection: fallbackName,
         path: '',
         code: ERROR_CODES.CONFIG_SOURCE_SYNTAX_ERROR,
@@ -122,10 +122,10 @@ export function readDefinitionText(text: string, fileName: string): DefinitionRe
         position: positionAt(sourceFile, fileName, diagnostic.start ?? 0),
       });
     }
-    return { issues, definition: undefined, exportName: undefined };
+    return { problems, definition: undefined, exportName: undefined };
   }
 
-  // Find the definition first, so that every issue can name its collection.
+  // Find the definition first, so that every problem can name its collection.
   const definitions = sourceFile.statements.flatMap((statement) => definitionsIn(statement));
   const definition = definitions[0];
   const call =
@@ -140,7 +140,7 @@ export function readDefinitionText(text: string, fileName: string): DefinitionRe
     sourceFile,
     fileName,
     collection: readName(argument) ?? fallbackName,
-    issues,
+    problems,
   };
 
   let imports = 0;
@@ -207,7 +207,7 @@ export function readDefinitionText(text: string, fileName: string): DefinitionRe
       ERROR_CODES.CONFIG_SOURCE_NOT_A_DEFINITION,
       `The file has no definition. It must contain "export const name = ${DEFINE}({ ... });".`,
     );
-    return { issues, definition: undefined, exportName };
+    return { problems, definition: undefined, exportName };
   }
 
   const second = definitions[1];
@@ -233,10 +233,10 @@ export function readDefinitionText(text: string, fileName: string): DefinitionRe
       ERROR_CODES.CONFIG_SOURCE_NOT_A_DEFINITION,
       `${DEFINE} takes one argument, an object written out in place: ${DEFINE}({ ... }).`,
     );
-    return { issues, definition: undefined, exportName };
+    return { problems, definition: undefined, exportName };
   }
 
   const value = readObject(context, argument, '');
   // A value with a hole in it is no value.
-  return { issues, definition: issues.length === 0 ? value : undefined, exportName };
+  return { problems, definition: problems.length === 0 ? value : undefined, exportName };
 }

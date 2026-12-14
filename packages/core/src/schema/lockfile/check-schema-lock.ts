@@ -1,5 +1,5 @@
 import { ERROR_CODES } from '../../errors/error-codes.ts';
-import type { ConfigIssue } from '../validation/config-issue.ts';
+import type { ConfigProblem } from '../validation/config-problem.ts';
 import { LOCKFILE_NAME, LOCKFILE_OWNER } from './schema-lockfile.ts';
 import { type SchemaLockInput, updateSchemaLock } from './update-schema-lock.ts';
 
@@ -12,13 +12,13 @@ import { type SchemaLockInput, updateSchemaLock } from './update-schema-lock.ts'
  * hash, a new or renamed field and a file edited by hand. A file that
  * differs only by Windows line endings fails too, with a code of its own.
  *
- * Returns the issues of the value check, a reused id, or a field or
+ * Returns the problems of the value check, a reused id, or a field or
  * collection that waits to be retired, when there are any; otherwise at most
- * the one issue that says the lockfile is out of date.
+ * the one problem that says the lockfile is out of date.
  */
-export function checkSchemaLock(input: Omit<SchemaLockInput, 'retire'>): ConfigIssue[] {
+export function checkSchemaLock(input: Omit<SchemaLockInput, 'retire'>): ConfigProblem[] {
   const expected = updateSchemaLock(input);
-  if (expected.issues.length > 0) return expected.issues;
+  if (expected.problems.length > 0) return expected.problems;
   if (expected.lockfileText === input.lockfileText) return [];
 
   // The comparison stays byte for byte. But a file that differs only in its
