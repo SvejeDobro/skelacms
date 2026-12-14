@@ -25,6 +25,9 @@ const GRAPHQL_AS_NODE_LOADS_IT = {
 };
 
 const INTEGRATION = '**/*.integration.test.ts';
+// The admin in a real browser, on a real server and database. Needs
+// DATABASE_URL and SKELACMS_TEST_BROWSER (see packages/server/src/testing/test-browser.ts).
+const BROWSER = '**/*.browser.test.ts';
 
 export default defineConfig({
   test: {
@@ -39,7 +42,7 @@ export default defineConfig({
             'plugins/*/src/**/*.test.ts',
             'scripts/**/*.test.ts',
           ],
-          exclude: [INTEGRATION, '**/node_modules/**'],
+          exclude: [INTEGRATION, BROWSER, '**/node_modules/**'],
         },
       },
       {
@@ -50,6 +53,22 @@ export default defineConfig({
           include: [`packages/*/src/${INTEGRATION}`, `plugins/*/src/${INTEGRATION}`],
           exclude: ['**/node_modules/**'],
           fileParallelism: false,
+        },
+      },
+      {
+        resolve: GRAPHQL_AS_NODE_LOADS_IT,
+        test: {
+          name: 'browser',
+          include: [`packages/*/src/${BROWSER}`],
+          exclude: ['**/node_modules/**'],
+          fileParallelism: false,
+          testTimeout: 60_000,
+          hookTimeout: 60_000,
+          // The environment is read here and handed to the tests as values.
+          provide: {
+            testBrowser: process.env['SKELACMS_TEST_BROWSER'] ?? '',
+            inCi: (process.env['CI'] ?? '') !== '' && process.env['CI'] !== 'false',
+          },
         },
       },
     ],

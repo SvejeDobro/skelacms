@@ -23,6 +23,7 @@
     "db:generate": "node packages/cli/src/bin.ts db generate --config packages/core/src/testing/skelacms.config.ts",
     "test": "pnpm build && vitest run --project unit",
     "test:integration": "pnpm build && vitest run --project integration",
+    "test:browser": "pnpm build && vitest run --project browser",
     "test:watch": "vitest --project unit",
     "build": "pnpm --filter @skelacms/admin build",
     "dev:admin": "./scripts/dev-admin.sh"

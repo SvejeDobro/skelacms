@@ -91,3 +91,32 @@ jobs:
       - name: Start PostgreSQL with TLS
         run: ./scripts/ci/postgres-with-tls.sh "$RUNNER_TEMP/postgres-tls"
       - run: pnpm test:integration
+
+  browser:
+    name: The admin in a browser
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      DATABASE_URL: postgres://skelacms:skelacms@localhost:5432/skelacms_test
+      # The Chrome that is part of the runner's image: nothing is downloaded,
+      # from the CDN of Playwright or anywhere else. Without this variable the
+      # tests fail in CI; they are never skipped here.
+      SKELACMS_TEST_BROWSER: chrome
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Not a service container: the image is named once in this workflow,
+      # and this job reads it from .github/postgres/Dockerfile.
+      - name: Start PostgreSQL
+        run: ./scripts/ci/start-postgres.sh
+      - name: The browser of the runner
+        run: google-chrome --version
+      - run: pnpm test:browser
