@@ -275,6 +275,75 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
     });
   });
 
+  // The other snapshots are English. This one is what a Croatian reader has to
+  // work with (ADR 0138): the texts of ours and the ones the component
+  // library brings (the parts of the date) on one screen, with a problem.
+  describe('in Croatian', () => {
+    test('a browser that asks for Croatian gets the form, its refused save and the dialog in Croatian', async () => {
+      const document = await create('Bijela kava');
+      const admin = await open(`/admin/collections/articles/${document.id}?locale=hr`, {
+        locale: 'hr-HR',
+      });
+      const { page } = admin;
+      const form = page.locator('form');
+      const slug = form.getByRole('textbox').nth(1);
+      await slug.waitFor();
+
+      expect(await page.locator('html').getAttribute('lang')).toBe('hr');
+      await slug.fill('Nije Slug');
+      await form.getByRole('button', { name: 'Spremi' }).click();
+      await form.getByRole('alert').first().waitFor();
+
+      expect(await isFocused(slug)).toBe(true);
+      expect(await descriptionOf(slug)).toMatchInlineSnapshot(
+        `"Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz naslova. Slug ima mala slova, znamenke i po jednu crticu između njih, i ništa drugo."`,
+      );
+      expect(await form.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- alert:
+          - paragraph: Nije spremljeno. Pogledaj što nije u redu uz polja ispod.
+        - text: Naslov (obavezno)
+        - textbox "Naslov (obavezno)": Bijela kava
+        - text: 11 / 200 slug (obavezno za objavu)
+        - textbox "slug (obavezno za objavu)" [invalid]: Nije Slug
+        - text: Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz naslova.
+        - paragraph: Slug ima mala slova, znamenke i po jednu crticu između njih, i ništa drugo.
+        - text: Tekst
+        - textbox "Tekst"
+        - text: Status (obavezno)
+        - combobox "Status (obavezno)":
+          - option "Nije odabrano"
+          - option "Ideja" [selected]
+          - option "U pisanju"
+          - option "Spremno"
+        - text: Datum objave (obavezno za objavu)
+        - group "Datum objave (obavezno za objavu)":
+          - spinbutton "dan, Datum objave (obavezno za objavu)": "01"
+          - spinbutton "mjesec, Datum objave (obavezno za objavu)": "12"
+          - spinbutton "godina, Datum objave (obavezno za objavu)": "2026"
+        - text: Interne bilješke
+        - textbox "Interne bilješke"
+        - text: Samo za urednike. Nikad se ne objavljuje. 0 / 200
+        - button "Spremi"
+        - button "Objavi""
+      `);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await page.getByRole('main').getByRole('link').first().click();
+      const dialog = page.getByRole('alertdialog');
+      await dialog.waitFor();
+      expect(await dialog.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- alertdialog "Napustiti bez spremanja?":
+          - heading "Napustiti bez spremanja?" [level=2]
+          - paragraph: Imaš izmjene koje nisu spremljene. Ako odeš, izgubit će se.
+          - button "Ostani"
+          - button "Napusti bez spremanja""
+      `);
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      await done(admin, [/status of 400/]);
+    });
+  });
+
   describe('a save that another save got ahead of (ADR 0135)', () => {
     test('focus goes to the heading of what changed; the choice is asked for, made by keyboard, and saved', async () => {
       const document = await create('Oolong', { body: 'Prvi.' });
