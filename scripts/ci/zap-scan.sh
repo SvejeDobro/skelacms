@@ -317,7 +317,9 @@ if [[ -z "$WITH_ZAP" ]]; then
 fi
 failed=''
 for api in delivery admin; do
+  printf 'REST:\n'
   node "$REPO_ROOT/scripts/check-zap-report.ts" "$api" "$DIR/report-$api.json" "$EXCEPTIONS" || failed='yes'
+  printf 'GraphQL:\n'
   node "$REPO_ROOT/scripts/check-zap-report.ts" "$api" "$DIR/report-$api-graphql.json" "$EXCEPTIONS" || failed='yes'
 done
 if [[ -n "$failed" ]]; then exit 1; fi
