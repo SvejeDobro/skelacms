@@ -5,14 +5,28 @@ import { maxAliasesPlugin } from '@escape.tech/graphql-armor-max-aliases';
 import { maxDepthPlugin } from '@escape.tech/graphql-armor-max-depth';
 import { maxDirectivesPlugin } from '@escape.tech/graphql-armor-max-directives';
 import { maxTokensPlugin } from '@escape.tech/graphql-armor-max-tokens';
+import { DEFAULT_LIMIT } from '@skelacms/core';
 import {
   type ASTVisitor,
   type DocumentNode,
   execute,
   type ExecutionResult,
+  type FragmentDefinitionNode,
+  getArgumentValues,
+  getDirectiveValues,
+  getNamedType,
+  getVariableValues,
   GraphQLError,
+  GraphQLIncludeDirective,
   type GraphQLSchema,
+  GraphQLSkipDirective,
+  isIntrospectionType,
+  Kind,
+  type OperationDefinitionNode,
+  OperationTypeNode,
   parse,
+  type SelectionNode,
+  type SelectionSetNode,
   specifiedRules,
   subscribe,
   validate,
@@ -40,6 +54,8 @@ export const GRAPHQL_LIMITS = {
   directives: 10,
   /** With the default weights of the plugin. */
   cost: 1000,
+  /** The sum of the pages of the lists of an operation (ADR 0127). Counted by `rowsOf`, not by a plugin. */
+  rows: 200,
 } as const;
 
 export type GraphqlLimit = keyof typeof GRAPHQL_LIMITS;
@@ -92,11 +108,168 @@ export function OperationsOfTheSchemaRule(context: ValidationContext): ASTVisito
   };
 }
 
-const ourRules: Plugin = {
-  onValidate({ addValidationRule }) {
-    addValidationRule(OperationsOfTheSchemaRule);
-  },
-};
+/** What counts as a field of a mutation: everything but `__typename`, which changes nothing. */
+function mutationFields(
+  set: SelectionSetNode,
+  fragments: ReadonlyMap<string, FragmentDefinitionNode>,
+  seen: Set<string>,
+): number {
+  let count = 0;
+  for (const selection of set.selections) {
+    if (selection.kind === Kind.FIELD) {
+      if (selection.name.value !== '__typename') count += 1;
+    } else if (selection.kind === Kind.INLINE_FRAGMENT) {
+      count += mutationFields(selection.selectionSet, fragments, seen);
+    } else if (!seen.has(selection.name.value)) {
+      seen.add(selection.name.value);
+      const fragment = fragments.get(selection.name.value);
+      if (fragment !== undefined) count += mutationFields(fragment.selectionSet, fragments, seen);
+    }
+  }
+  return count;
+}
+
+/**
+ * An operation has one mutation field (ADR 0121): each mutation is one
+ * transaction of the data layer, and GraphQL would not undo the first
+ * when the second fails. Counted as written: a field behind `@skip`
+ * counts, so that what is refused does not depend on the variables.
+ */
+export function OneMutationRule(context: ValidationContext): ASTVisitor {
+  return {
+    OperationDefinition(node) {
+      if (node.operation !== OperationTypeNode.MUTATION) return;
+      const fragments = new Map(
+        context
+          .getDocument()
+          .definitions.filter((definition) => definition.kind === Kind.FRAGMENT_DEFINITION)
+          .map((fragment) => [fragment.name.value, fragment]),
+      );
+      if (mutationFields(node.selectionSet, fragments, new Set()) <= 1) return;
+      context.reportError(
+        new GraphQLError(
+          'An operation has one mutation. Send the next one in a request of its own.',
+          {
+            nodes: node,
+            extensions: { [RULE_OF_AN_ERROR]: 'oneMutation' },
+          },
+        ),
+      );
+    },
+  };
+}
+
+/**
+ * No introspection (ADR 0123), for the admin schema outside development.
+ * What graphql-js's own rule for this refuses, under a rule and a sentence
+ * of ours: a field of an introspection type, `__schema` and `__type`
+ * among them. `__typename` is of no such type and works.
+ */
+export function NoIntrospectionRule(context: ValidationContext): ASTVisitor {
+  let reported = false;
+  return {
+    Field(node) {
+      const type = context.getType();
+      if (reported || type === undefined || type === null) return;
+      if (!isIntrospectionType(getNamedType(type))) return;
+      reported = true;
+      context.reportError(
+        new GraphQLError('This API does not answer introspection.', {
+          nodes: node,
+          extensions: { [RULE_OF_AN_ERROR]: 'introspection' },
+        }),
+      );
+    },
+  };
+}
+
+/** The rules of ours an error can name in its extensions. */
+export const OUR_RULES = ['operationType', 'oneMutation', 'introspection'] as const;
+
+/** The mark, in the extensions of a field of a schema, of a field that returns a page of a list. */
+export const PAGE_OF_A_LIST = 'skelacmsPageOfAList';
+
+/** Whether a selection would run with these variables: `@skip` and `@include`, as the execution reads them. */
+function runs(selection: SelectionNode, variables: Readonly<Record<string, unknown>>): boolean {
+  if (getDirectiveValues(GraphQLSkipDirective, selection, variables)?.['if'] === true) return false;
+  return getDirectiveValues(GraphQLIncludeDirective, selection, variables)?.['if'] !== false;
+}
+
+/**
+ * The rows an operation asks for (ADR 0127): the sum of the pages of its
+ * list fields, a list without a page counting as the default one of the
+ * data layer. Needs the variables, so it is no validation rule; it is
+ * called after the validation and before anything runs.
+ *
+ * `undefined` when the operation cannot be chosen or its variables or
+ * arguments are not of their types: the execution refuses those, with the
+ * words for it.
+ *
+ * Only the fields of the root are lists today. With the first relation a
+ * list inside a list multiplies along its branch; the rule changes then.
+ */
+export function rowsOf(
+  schema: GraphQLSchema,
+  document: DocumentNode,
+  operationName: string | undefined,
+  variables: Readonly<Record<string, unknown>> | undefined,
+): number | undefined {
+  const operations = document.definitions.filter(
+    (definition): definition is OperationDefinitionNode =>
+      definition.kind === Kind.OPERATION_DEFINITION,
+  );
+  const operation =
+    operationName === undefined
+      ? operations.length === 1
+        ? operations[0]
+        : undefined
+      : operations.find((candidate) => candidate.name?.value === operationName);
+  if (operation === undefined) return undefined;
+  const root = schema.getRootType(operation.operation);
+  if (root === undefined || root === null) return undefined;
+  const read = getVariableValues(schema, operation.variableDefinitions ?? [], variables ?? {});
+  if (read.coerced === undefined) return undefined;
+  const values = read.coerced;
+  const fragments = new Map(
+    document.definitions
+      .filter((definition) => definition.kind === Kind.FRAGMENT_DEFINITION)
+      .map((fragment) => [fragment.name.value, fragment]),
+  );
+  const fields = root.getFields();
+
+  const count = (set: SelectionSetNode, open: ReadonlySet<string>): number => {
+    let rows = 0;
+    for (const selection of set.selections) {
+      if (!runs(selection, values)) continue;
+      if (selection.kind === Kind.INLINE_FRAGMENT) {
+        rows += count(selection.selectionSet, open);
+      } else if (selection.kind === Kind.FRAGMENT_SPREAD) {
+        const fragment = fragments.get(selection.name.value);
+        // A fragment inside itself is not valid, and was refused; this only keeps the walk finite.
+        if (fragment === undefined || open.has(selection.name.value)) continue;
+        rows += count(fragment.selectionSet, new Set([...open, selection.name.value]));
+      } else {
+        const field = fields[selection.name.value];
+        if (field?.extensions[PAGE_OF_A_LIST] !== true) continue;
+        const limit: unknown = getArgumentValues(field, selection, values)['limit'];
+        // A page that is no page (zero, negative) is refused by the data layer; here it must not lower the sum.
+        rows += typeof limit === 'number' && limit >= 1 ? limit : DEFAULT_LIMIT;
+      }
+    }
+    return rows;
+  };
+  try {
+    return count(operation.selectionSet, new Set());
+  } catch (error) {
+    if (error instanceof GraphQLError) return undefined;
+    throw error;
+  }
+}
+
+export interface EngineOptions {
+  /** Whether the schema answers introspection (ADR 0123). */
+  readonly introspection: boolean;
+}
 
 /** What one request needs of the engine. Typed here once: envelop gives these as functions of any shape. */
 export interface Engine {
@@ -117,7 +290,14 @@ export interface Engine {
  * request: a plugin may keep what it learned while parsing for the
  * validation, so two requests never share the three functions.
  */
-export function createEngine(schema: GraphQLSchema): () => Engine {
+export function createEngine(schema: GraphQLSchema, options: EngineOptions): () => Engine {
+  const ourRules: Plugin = {
+    onValidate({ addValidationRule }) {
+      addValidationRule(OperationsOfTheSchemaRule);
+      addValidationRule(OneMutationRule);
+      if (!options.introspection) addValidationRule(NoIntrospectionRule);
+    },
+  };
   const getEnveloped = envelop({
     plugins: [
       useEngine({ parse, validate, execute, subscribe, specifiedRules }),

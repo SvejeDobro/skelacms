@@ -156,6 +156,7 @@ describe('a response', () => {
     });
     graphqlPath({
       schema,
+      introspection: true,
       contextOf: () => ({ who: 'the context of the request' }),
       refuse: (status, path, rule) => Object.assign(new Error(rule), { statusCode: status, path }),
       outcomeOf,
@@ -387,6 +388,7 @@ test('the introspection query that tools send passes every limit, on a schema as
         unpublish: none,
       },
     }),
+    introspection: true,
     contextOf: () => undefined,
     refuse: () => new Error('refused'),
     outcomeOf: () => ({ code: 'INTERNAL', message: 'Something failed.' }),
@@ -442,6 +444,7 @@ describe('introspection has a depth of its own (ADR 0126)', () => {
           unpublish: none,
         },
       }),
+      introspection: true,
       contextOf: () => undefined,
       refuse: () => new Error('refused'),
       outcomeOf: () => ({ code: 'INTERNAL', message: 'Something failed.' }),

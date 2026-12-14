@@ -10,6 +10,8 @@ import {
   SHARED_GRAPHQL_TYPES,
   writableFields,
 } from '@skelacms/core';
+
+import { PAGE_OF_A_LIST } from './engine.ts';
 import {
   GraphQLBoolean,
   GraphQLEnumType,
@@ -236,6 +238,8 @@ export function buildSchema(options: SchemaOptions): GraphQLSchema {
         limit: { type: GraphQLInt },
         after: { type: GraphQLString },
       },
+      // What the limit of rows counts (ADR 0127).
+      extensions: { [PAGE_OF_A_LIST]: true },
       resolve: ask(resolvers.list, collection),
     });
     // A document that does not exist is null, not an error (ADR 0119).
