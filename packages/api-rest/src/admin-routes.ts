@@ -4,6 +4,7 @@ import {
   CmsError,
   type CollectionDefinition,
   createDocument,
+  describeProject,
   ERROR_CODES,
   listDocuments,
   publishDocument,
@@ -81,7 +82,26 @@ export function adminRoutes(options: AdminRoutesOptions): (scope: FastifyInstanc
       defaultLocale,
     });
 
+  // What the admin builds its screens from (ADR 0128): written out member
+  // by member in the core, and the same for every request until access
+  // control says who may see what. **Made here, when the routes are
+  // mounted:** a definition that cannot be described stops the server at
+  // startup, not an editor who opens the admin.
+  const description = describeProject({
+    locales,
+    defaultLocale,
+    collections: options.collections,
+  });
+
   return (scope) => {
+    // "collections" is a reserved name, so no collection has this path.
+    scope.get('/collections', (request, reply) => {
+      if (Object.keys(request.query as object).length > 0) {
+        throw refuse(400, 'query', 'unknown', 'This request takes no parameter.');
+      }
+      void reply.send({ data: description });
+    });
+
     for (const collection of options.collections) {
       const path = `/${collection.name}`;
 

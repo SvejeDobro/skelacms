@@ -23,6 +23,7 @@
     "fastify": "5.12.8"
   },
   "devDependencies": {
+    "@skelacms/sdk": "workspace:*",
     "fast-check": "4.11.0"
   }
 }

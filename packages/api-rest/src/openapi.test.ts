@@ -12,7 +12,10 @@ import { openApiDocument } from './openapi.ts';
 // tests hold it to the routes, so it cannot fall behind them.
 
 const articles = {
+  schemaVersion: 1,
+  id: 'col_aaaaaaaa',
   name: 'articles',
+  labels: { singular: { en: 'Article' }, plural: { en: 'Articles' } },
   drafts: true,
   fields: {
     headline: { id: 'fld_aaaaaaaa', type: 'text', maxLength: 200 },
@@ -32,7 +35,10 @@ const articles = {
   },
 } as unknown as CollectionDefinition;
 const settings = {
+  schemaVersion: 1,
+  id: 'col_aaaaaaab',
   name: 'settings',
+  labels: { singular: { en: 'Settings' }, plural: { en: 'Settings' } },
   drafts: false,
   fields: { siteName: { id: 'fld_aaaaaaae', type: 'text' } },
 } as unknown as CollectionDefinition;
@@ -43,12 +49,18 @@ type Operations = Record<
   string,
   { parameters?: { name: string; in: string }[]; requestBody?: unknown }
 >;
-const pathsOf = (api: 'delivery' | 'admin'): Record<string, Operations> =>
-  openApiDocument({ api, server: 'http://127.0.0.1:3000/x', locales, collections })[
+const pathsOf = (
+  api: 'delivery' | 'admin',
+  of: readonly CollectionDefinition[] = collections,
+): Record<string, Operations> =>
+  openApiDocument({ api, server: 'http://127.0.0.1:3000/x', locales, collections: of })[
     'paths'
   ] as Record<string, Operations>;
-const operationsOf = (api: 'delivery' | 'admin'): string[] =>
-  Object.entries(pathsOf(api))
+const operationsOf = (
+  api: 'delivery' | 'admin',
+  of: readonly CollectionDefinition[] = collections,
+): string[] =>
+  Object.entries(pathsOf(api, of))
     .flatMap(([path, operations]) =>
       Object.keys(operations).map((method) => `${method.toUpperCase()} ${path}`),
     )
@@ -80,15 +92,37 @@ describe('the OpenAPI document has the routes of the API, and no other', () => {
 
   test('of the admin API', () => {
     const routes = routesOf(
+      // Only what a server can start with: the routes describe their
+      // collections when they are mounted (ADR 0128), and a collection
+      // without drafts cannot be stored yet.
       adminRoutes({
         ...common,
+        collections: [articles],
         database: undefined as unknown as AdminHandle,
         actorOf: () => ({ kind: 'system' }),
       }),
     );
 
-    expect(operationsOf('admin')).toEqual(routes);
-    expect(routes).toHaveLength(14);
+    // What the admin is told about the collections is an internal contract
+    // of one version of the admin and its server (ADR 0128): a route, and
+    // in no document.
+    expect(routes).toContain('GET /collections');
+    expect(operationsOf('admin', [articles])).toEqual(
+      routes.filter((route) => route !== 'GET /collections'),
+    );
+    expect(routes).toHaveLength(8);
+  });
+
+  test('routes of a collection that cannot be stored yet are not mounted: the server stops', () => {
+    expect(() =>
+      routesOf(
+        adminRoutes({
+          ...common,
+          database: undefined as unknown as AdminHandle,
+          actorOf: () => ({ kind: 'system' }),
+        }),
+      ),
+    ).toThrow(/"settings" cannot be read/);
   });
 });
 

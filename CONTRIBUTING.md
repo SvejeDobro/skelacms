@@ -50,7 +50,7 @@ A pnpm workspace.
 | `packages/api-rest`      | `@skelacms/api-rest`      | REST API                                                                                               | `core`                            |
 | `packages/server`        | `@skelacms/server`        | The HTTP server: the one Fastify instance, logging, errors as responses, the command `skelacms-server` | `core`, `api-rest`, `api-graphql` |
 | `packages/api-graphql`   | `@skelacms/api-graphql`   | GraphQL API                                                                                            | `core`                            |
-| `packages/sdk`           | `@skelacms/sdk`           | Typed client for frontends                                                                             | types from `core` only            |
+| `packages/sdk`           | `@skelacms/sdk`           | Typed clients: of the admin API today                                                                  | types from `core` only            |
 | `packages/admin`         | `@skelacms/admin`         | Admin application                                                                                      | `sdk`, types from `core`          |
 | `plugins/*`              | `@skelacms/plugin-*`      | Tier 2 plugins                                                                                         | `core`, `sdk`, `admin`            |
 
@@ -58,7 +58,8 @@ Rules, enforced by `pnpm boundaries` (dependency-cruiser):
 
 - No circular dependencies.
 - The two API packages do not know about each other. A rule both need belongs in the core.
-- The SDK contains no server code, because it runs in browsers.
+- The SDK contains no server code, because it runs in browsers. It imports types from `core` and nothing else, no module of Node, and lint holds it to `fetch`, `URL` and `AbortSignal` (ADR 0134).
+- **Only the tests of the server import the SDK.** The client is tested against the server as the command starts it, and the SDK may not depend on the server, so that test lives in `packages/server`. No other file of the server imports the SDK.
 - The admin reaches the server only through the SDK.
 - Packages never depend on plugins. Plugins never depend on each other or on the API packages.
 - Another package is imported by its name, never by a path into its `src`.
@@ -319,6 +320,7 @@ OWASP ZAP scans the server as it runs (ADR 0049, 0099), in the workflow `ZAP API
 - A test name states behaviour in plain words: `'a rolled back transaction leaves nothing behind'`.
 - A bug fix starts with a test that fails.
 - **The contract tests** (`packages/server/src/contract.integration.test.ts`; plan repository, ADR 0017, 0124) run one scenario through REST and through GraphQL and compare, step by step, the outcome, its code, its details and the document. Statuses are not compared with each other. What the two are meant to answer differently is the list of known differences in that file, each with its reason: the statuses, a read of a document that is not there (`NOT_FOUND` in REST, `null` in GraphQL), what the GraphQL schema refuses before an operation runs (REST names the path and the rule, GraphQL the rule only), the version (a header in REST, a required argument in GraphQL) and the limit `rows`. **A new operation, parameter or error of either API gets a step there.** A difference that is meant is added to the list in a reviewed pull request; any other difference is a defect of one of the two.
+- **The admin client of the SDK** has two kinds of test. `packages/sdk/src/admin-client.test.ts` gives it a `fetch` that answers what the test says, and holds what it sends and what it makes of every kind of answer. `packages/server/src/sdk-admin-client.integration.test.ts` runs it against the real server. **A new route of the admin API gets a call in the client and a step in both.**
 - **Random queries on the GraphQL paths** (`packages/server/src/graphql-random-queries.integration.test.ts`): a property test sends random filters, sorts and limits and holds every answer to a list or `VALIDATION_FAILED`. Never `INTERNAL`, never a `DB_` code, never a status of 500 or more. It is what attacks those arguments over GraphQL, because the scan of the running server sends required arguments only.
 
 ## Naming
@@ -456,6 +458,8 @@ Input is validated where it enters the system, once. Inside the core, types are 
 - **Every pattern of a definition is compiled with `PATTERN_FLAGS`,** the flags Ajv uses, so a pattern means the same in the config validator, in the check and in the published schema.
 - **A field with a `pattern` has a `maxLength` of at most 1000,** or the config validator refuses it. `fieldRules` throws for such a definition if one ever reaches it: a pattern is neither run without a bound nor dropped. Node has no regular expression engine that runs in linear time; the bound on the input is the control.
 - **A problem of a write names the field, the locale and the rule, and never the value that was sent.** A key that a client wrote is cut to 64 characters and cleaned of control characters before it is shown.
+- **What the admin is told about the collections is written out member by member,** in `describeProject` (`packages/core/src/data/reads/describe-project.ts`; ADR 0128). It is not a definition with members removed: a new member of a definition reaches a browser only when it is added there and to the list in its test. It holds no id.
+- **The SDK checks every response before it returns it** (`packages/sdk/src/read-response.ts`; ADR 0134), by hand: no schema compiler runs in a browser. A public outcome (`VALIDATION_FAILED`, `VERSION_CONFLICT`, `NOT_FOUND`, `UNIQUE_VIOLATION`) is returned as a value; everything else is thrown as an `SdkError`, which never holds a body.
 - A type assertion (`as`) on outside data is not validation.
 - Data read back from the database is trusted.
 

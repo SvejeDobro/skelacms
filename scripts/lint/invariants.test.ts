@@ -338,6 +338,49 @@ describe('the TLS options of a connection (ADR 0104)', () => {
   });
 });
 
+describe('the SDK runs in browsers and in Node (ADR 0134)', () => {
+  const SDK = 'packages/sdk/src/admin-client.ts';
+  const SDK_TEST = 'packages/sdk/src/admin-client.test.ts';
+
+  async function globals(text: string, filePath: string): Promise<string[]> {
+    const results = await eslint.lintText(text, { filePath });
+    return results
+      .flatMap((result) => result.messages)
+      .filter((message) => message.ruleId === 'no-restricted-globals')
+      .map((message) => message.message);
+  }
+
+  test.each([
+    'export const a = process.pid;\n',
+    "export const a = Buffer.from('a');\n",
+    'export const a = window.origin;\n',
+    'export const a = document.title;\n',
+    "export const a = localStorage.getItem('a');\n",
+    "export const a = sessionStorage.getItem('a');\n",
+    'export const a = location.href;\n',
+    'export const a = navigator.language;\n',
+  ])('%j is refused in the SDK', async (text) => {
+    const found = await globals(text, SDK);
+
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain('only fetch, URL and AbortSignal');
+  });
+
+  test('fetch, URL and AbortSignal are what it may use', async () => {
+    expect(
+      await globals(
+        "export const a = (signal: AbortSignal) => fetch(new URL('http://a.test'), { signal });\n",
+        SDK,
+      ),
+    ).toEqual([]);
+  });
+
+  test('its tests, and every other package, are not held to it', async () => {
+    expect(await globals('export const a = process.pid;\n', SDK_TEST)).toEqual([]);
+    expect(await globals('export const a = process.pid;\n', PRODUCT)).toEqual([]);
+  });
+});
+
 describe('code made from text, and loose comparisons', () => {
   test('eval and new Function are refused', async () => {
     const found = await problems(

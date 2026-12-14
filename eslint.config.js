@@ -462,6 +462,41 @@ export default defineConfig(
   },
 
   {
+    // The SDK runs in browsers and in Node (plan repository, ADR 0134): it
+    // uses `fetch`, `URL` and `AbortSignal`, and nothing that only one of
+    // the two has. The modules of Node are refused by `pnpm boundaries`.
+    files: ['packages/sdk/src/**'],
+    ignores: TESTS,
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...[
+          'process',
+          'Buffer',
+          'global',
+          'require',
+          '__dirname',
+          '__filename',
+          'setImmediate',
+          'clearImmediate',
+          'window',
+          'document',
+          'navigator',
+          'location',
+          'localStorage',
+          'sessionStorage',
+          'indexedDB',
+          'caches',
+        ].map((name) => ({
+          name,
+          message:
+            'The SDK runs in browsers and in Node: only fetch, URL and AbortSignal, and what the language has (ADR 0134).',
+        })),
+      ],
+    },
+  },
+
+  {
     // Tool configuration files must use a default export. The configuration
     // of a skela cms project is one: the tools and the server look for its
     // default export (plan repository, ADR 0093).

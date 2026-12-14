@@ -79,6 +79,8 @@ export const RESERVED_COLLECTION_NAMES: readonly string[] = [
   'admin',
   'api',
   'auth',
+  // The route of the admin API that describes the collections (ADR 0128).
+  'collections',
   'files',
   'graphql',
   'media',
