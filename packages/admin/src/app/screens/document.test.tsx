@@ -113,13 +113,21 @@ const TEA: AdminDocument = {
 type Update = AdminClient['update'];
 type Create = AdminClient['create'];
 type Read = AdminClient['read'];
+type Publish = AdminClient['publish'];
+type Unpublish = AdminClient['unpublish'];
 
 const ok = (value: AdminDocument) => Promise.resolve({ ok: true as const, value });
 const never = () => Promise.reject(new Error('This test does not call this.'));
 
 function open(
   address: string,
-  calls: { read?: Read; update?: Update; create?: Create } = {},
+  calls: {
+    read?: Read;
+    update?: Update;
+    create?: Create;
+    publish?: Publish;
+    unpublish?: Unpublish;
+  } = {},
 ): { history: RouterHistory } {
   const history = createMemoryHistory({ initialEntries: [address] });
   const client: AdminClient = {
@@ -128,8 +136,8 @@ function open(
     read: calls.read ?? (() => ok(TEA)),
     create: calls.create ?? never,
     update: calls.update ?? never,
-    publish: never,
-    unpublish: never,
+    publish: calls.publish ?? never,
+    unpublish: calls.unpublish ?? never,
   };
   render(<App client={client} queryClient={createQueryClient()} history={history} />);
   return { history };
@@ -328,23 +336,6 @@ describe('a save (ADR 0058, 0097, 0135)', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  test('a save that another save got ahead of is said, nothing typed is lost, and nothing is read behind the editor', async () => {
-    const read = vi.fn<Read>(() => ok(TEA));
-    const update = vi.fn<Update>(() =>
-      Promise.resolve({ ok: false, code: 'VERSION_CONFLICT', currentVersion: 5 }),
-    );
-    open(PATH, { read, update });
-
-    await userEvent.type(await field('Body'), ' Moje.');
-    await save();
-
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/someone else saved this document/);
-    expect((await field('Body')).value).toBe('Lišće. Moje.');
-    expect(read).toHaveBeenCalledTimes(1);
-    expect(document.activeElement).toBe(alert);
-  });
-
   test('a save that fails on the way is said, is not repeated by itself, and nothing typed is lost', async () => {
     const update = vi.fn<Update>(() => Promise.reject(new SdkError('network', {})));
     open(PATH, { update });
@@ -438,7 +429,9 @@ describe('the problems of a refused save (ADR 0136, 0139)', () => {
     await save();
 
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/for reasons outside the fields of this form/);
+    expect(alert.textContent).toMatch(
+      /Not saved\. See what is wrong[\s\S]*Outside the fields of this form:/,
+    );
     expect(alert.textContent).toMatch(/ghost: The server does not know this field\./);
     expect(alert.textContent).toMatch(/title: \(en\) This field must have a value\./);
     expect(alert.textContent).toMatch(/The server could not read what was sent\./);
@@ -708,5 +701,497 @@ describe('unsaved changes (ADR 0137)', () => {
     expect(localStorage.getItem(PREFERENCES_KEY)).not.toMatch(/Tajna|Zeleni/);
     expect(sessionStorage.length).toBe(0);
     expect(document.cookie).toBe('');
+  });
+});
+
+const conflictOnce = (then: AdminDocument) =>
+  vi
+    .fn<Update>()
+    .mockResolvedValueOnce({ ok: false, code: 'VERSION_CONFLICT', currentVersion: 4 })
+    .mockResolvedValueOnce({ ok: true, value: then });
+
+/** The document as the form loads it, and then as another save left it. */
+const readTwice = (theirs: AdminDocument) =>
+  vi.fn<Read>().mockResolvedValueOnce({ ok: true, value: TEA }).mockResolvedValue({
+    ok: true,
+    value: theirs,
+  });
+
+describe('a save that another save got ahead of (ADR 0135)', () => {
+  const THEIRS: AdminDocument = {
+    ...TEA,
+    _version: 4,
+    title: 'Njihov naslov',
+    body: 'Njihov tekst.',
+  };
+
+  test('reads the document again, saves nothing, and shows who changed what; focus goes to the screen', async () => {
+    const read = readTwice(THEIRS);
+    const update = conflictOnce({ ...THEIRS, _version: 5 });
+    open(PATH, { read, update });
+
+    await userEvent.type(await field(/^Slug/), '-moj');
+    await save();
+
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: 'Someone else saved this document',
+    });
+    expect(document.activeElement).toBe(heading);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(1);
+    const region = screen.getByRole('region', { name: 'Someone else saved this document' });
+    // Only the other save changed the title and the body; only the editor changed the slug.
+    expect(region.textContent).toMatch(/Title.*Only the other save changed this.*Njihov naslov/);
+    expect(region.textContent).toMatch(/Slug.*Only you changed this.*zeleni-caj-moj/);
+    expect(region.textContent).toMatch(/It was.*Lišće\..*The other.*Njihov tekst\./);
+    // A field nobody changed is not shown.
+    expect(region.textContent).not.toMatch(/Category|Published on|Internal notes/);
+    expect(screen.queryByRole('radio')).toBeNull();
+    // The form is out of the way, and what was typed is still in it.
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  test('confirming saves the merge on the new version: mine where only I changed, nothing of theirs sent back', async () => {
+    const update = conflictOnce({ ...THEIRS, _version: 5, slug: 'zeleni-caj-moj' });
+    open(PATH, { read: readTwice(THEIRS), update });
+
+    await userEvent.type(await field(/^Slug/), '-moj');
+    await save();
+    await userEvent.click(await screen.findByRole('button', { name: 'Save with these values' }));
+
+    expect(await screen.findByText('Saved.')).toBeDefined();
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update.mock.calls[1]?.[1]).toEqual({ id: ID, version: 4 });
+    expect(update.mock.calls[1]?.[2]).toEqual({ slug: 'zeleni-caj-moj' });
+    // The form shows the merged document.
+    expect((await field(/^Title/)).value).toBe('Njihov naslov');
+    expect((await field(/^Slug/)).value).toBe('zeleni-caj-moj');
+    expect(screen.queryByRole('region', { name: 'Someone else saved this document' })).toBeNull();
+  });
+
+  test('a field both changed is a choice between the two values, with the value it had', async () => {
+    const update = conflictOnce({ ...THEIRS, _version: 5, body: 'Moj tekst.' });
+    open(PATH, { read: readTwice(THEIRS), update });
+
+    const body = await field('Body');
+    await userEvent.clear(body);
+    await userEvent.type(body, 'Moj tekst.');
+    await save();
+
+    const group = await screen.findByRole('group', {
+      name: 'Body',
+      description: 'Both of you changed this. Choose which value to keep. It was: Lišće.',
+    });
+    expect(group).toBeDefined();
+    expect(
+      screen.getByRole<HTMLInputElement>('radio', { name: 'Keep mine: Moj tekst.' }).checked,
+    ).toBe(false);
+    expect(
+      screen.getByRole<HTMLInputElement>('radio', { name: 'Take the other: Njihov tekst.' })
+        .checked,
+    ).toBe(false);
+  });
+
+  test('without a choice nothing is saved, the screen says so at the field, and focus goes to what it says', async () => {
+    const update = conflictOnce({ ...THEIRS, _version: 5 });
+    open(PATH, { read: readTwice(THEIRS), update });
+
+    await userEvent.type(await field('Body'), ' Moje.');
+    await save();
+    await userEvent.click(await screen.findByRole('button', { name: 'Save with these values' }));
+
+    const alert = await screen.findByText(
+      'Not saved: choose a value for each field both of you changed.',
+    );
+    expect(document.activeElement).toBe(alert);
+    expect(
+      screen.getByRole('group', { name: 'Body', description: /Choose one of the two\./ }),
+    ).toBeDefined();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  test('the chosen value is what is saved: mine is sent, the other is not', async () => {
+    const update = conflictOnce({ ...THEIRS, _version: 5, body: 'Lišće. Moje.' });
+    open(PATH, { read: readTwice(THEIRS), update });
+
+    await userEvent.type(await field('Body'), ' Moje.');
+    await save();
+    await userEvent.click(await screen.findByRole('radio', { name: /^Keep mine/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save with these values' }));
+
+    await screen.findByText('Saved.');
+    expect(update.mock.calls[1]?.[2]).toEqual({ body: 'Lišće. Moje.' });
+  });
+
+  test('when every choice is the other value, nothing is left to save: the form shows the current version and says so', async () => {
+    const update = conflictOnce({ ...THEIRS, _version: 5 });
+    open(PATH, { read: readTwice(THEIRS), update });
+
+    await userEvent.type(await field('Body'), ' Moje.');
+    await save();
+    await userEvent.click(await screen.findByRole('radio', { name: /^Take the other/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save with these values' }));
+
+    const said = await screen.findByText(
+      'You now see the current version. Nothing of yours had to be saved.',
+    );
+    expect(update).toHaveBeenCalledTimes(1);
+    expect((await field('Body')).value).toBe('Njihov tekst.');
+    // The button that was pressed is gone: focus goes to what the form says.
+    expect(document.activeElement).toBe(said.parentElement);
+  });
+
+  test('when the other save changed nothing in this locale, the screen says so and one confirmation saves', async () => {
+    const elsewhere = { ...TEA, _version: 4 };
+    const update = conflictOnce({ ...TEA, _version: 5, body: 'Lišće. Moje.' });
+    open(PATH, { read: readTwice(elsewhere), update });
+
+    await userEvent.type(await field('Body'), ' Moje.');
+    await save();
+
+    expect(
+      await screen.findByText(
+        'The other save changed nothing in this language. Your changes can be saved as they are.',
+      ),
+    ).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Save with these values' }));
+
+    await screen.findByText('Saved.');
+    expect(update.mock.calls[1]?.[1]).toEqual({ id: ID, version: 4 });
+    expect(update.mock.calls[1]?.[2]).toEqual({ body: 'Lišće. Moje.' });
+  });
+
+  test('a conflict again shows the screen again, against the version the editor saw last', async () => {
+    const later: AdminDocument = { ...THEIRS, _version: 5, title: 'Još noviji naslov' };
+    const read = vi
+      .fn<Read>()
+      .mockResolvedValueOnce({ ok: true, value: TEA })
+      .mockResolvedValueOnce({ ok: true, value: THEIRS })
+      .mockResolvedValue({ ok: true, value: later });
+    const update = vi
+      .fn<Update>()
+      .mockResolvedValueOnce({ ok: false, code: 'VERSION_CONFLICT', currentVersion: 4 })
+      .mockResolvedValueOnce({ ok: false, code: 'VERSION_CONFLICT', currentVersion: 5 })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: { ...later, _version: 6, slug: 'zeleni-caj-moj' },
+      });
+    open(PATH, { read, update });
+
+    await userEvent.type(await field(/^Slug/), '-moj');
+    await save();
+    await userEvent.click(await screen.findByRole('button', { name: 'Save with these values' }));
+
+    // The second screen: only the title changed since the first, and the slug is still mine.
+    await waitFor(() => {
+      expect(read).toHaveBeenCalledTimes(3);
+    });
+    const region = await screen.findByRole('region', { name: 'Someone else saved this document' });
+    await waitFor(() => {
+      expect(region.textContent).toMatch(/Njihov naslov.*Još noviji naslov/);
+    });
+    expect(region.textContent).not.toMatch(/Njihov tekst/);
+    await userEvent.click(screen.getByRole('button', { name: 'Save with these values' }));
+
+    await screen.findByText('Saved.');
+    expect(update.mock.calls[2]?.[1]).toEqual({ id: ID, version: 5 });
+    expect(update.mock.calls[2]?.[2]).toEqual({ slug: 'zeleni-caj-moj' });
+  });
+
+  test('going back keeps what was typed and saves nothing', async () => {
+    const update = conflictOnce({ ...THEIRS, _version: 5 });
+    open(PATH, { read: readTwice(THEIRS), update });
+
+    await userEvent.type(await field('Body'), ' Moje.');
+    await save();
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to my changes' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/Nothing was saved\. Your changes are still here/);
+    expect(document.activeElement).toBe(alert);
+    expect((await field('Body')).value).toBe('Lišće. Moje.');
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  test('a document that was deleted meanwhile is said plainly, and what was typed stays to be copied', async () => {
+    const read = vi
+      .fn<Read>()
+      .mockResolvedValueOnce({ ok: true, value: TEA })
+      .mockResolvedValue({ ok: false, code: 'NOT_FOUND' });
+    open(PATH, { read, update: conflictOnce(TEA) });
+
+    await userEvent.type(await field('Body'), ' Moje.');
+    await save();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/was deleted, or can no longer be read/);
+    expect((await field('Body')).value).toBe('Lišće. Moje.');
+    expect(screen.queryByRole('region', { name: 'Someone else saved this document' })).toBeNull();
+  });
+
+  test('when the current version cannot be read, that is said, and what was typed stays', async () => {
+    const read = vi
+      .fn<Read>()
+      .mockResolvedValueOnce({ ok: true, value: TEA })
+      .mockRejectedValue(new SdkError('network', {}));
+    open(PATH, { read, update: conflictOnce(TEA) });
+
+    await userEvent.type(await field('Body'), ' Moje.');
+    await save();
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /the current version could not be read/,
+    );
+    expect((await field('Body')).value).toBe('Lišće. Moje.');
+  });
+
+  test('a choice shows the label of an option, and words for an emptied value', async () => {
+    const theirs: AdminDocument = { ...TEA, _version: 4, category: 'guide', body: null };
+    open(PATH, { read: readTwice(theirs), update: conflictOnce(theirs) });
+
+    await field(/^Title/);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Category' }), '');
+    await userEvent.type(await field('Body'), '!');
+    await save();
+
+    expect(
+      await screen.findByRole('group', { name: 'Category', description: /It was: News$/ }),
+    ).toBeDefined();
+    expect(screen.getByRole('radio', { name: 'Keep mine: (empty)' })).toBeDefined();
+    expect(screen.getByRole('radio', { name: 'Take the other: Guide' })).toBeDefined();
+    expect(screen.getByRole('radio', { name: 'Take the other: (empty)' })).toBeDefined();
+  });
+
+  test('the screen is in the language of the interface', async () => {
+    localStorage.setItem(PREFERENCES_KEY, '{"version":1,"language":"hr"}');
+    open(PATH, { read: readTwice(THEIRS), update: conflictOnce(THEIRS) });
+
+    await userEvent.type(await field('Body'), ' Moje.');
+    await userEvent.click(screen.getByRole('button', { name: 'Spremi' }));
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: 'Netko drugi je spremio ovaj dokument',
+      }),
+    ).toBeDefined();
+    expect(screen.getByRole('radio', { name: /^Zadrži moje: / })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Natrag na moje izmjene' })).toBeDefined();
+  });
+});
+
+describe('publish and unpublish (ADR 0083, 0085, 0088)', () => {
+  const PUBLISHED: AdminDocument = {
+    ...TEA,
+    _status: 'published',
+    _publishedAt: '2026-12-12T10:00:00.000Z',
+  };
+
+  test('the form says the status of the document, and when it was published', async () => {
+    open(PATH, { read: () => ok(PUBLISHED) });
+
+    await field(/^Title/);
+    const status = screen.getByText('Status').closest('dl');
+    expect(status?.textContent).toMatch(/Status\s*Published\s*Published at\s*Dec 12, 2026/);
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Unpublish' })).toBeDefined();
+  });
+
+  test('a draft has nothing to unpublish, and a new document nothing to publish', async () => {
+    open(PATH);
+    await field(/^Title/);
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Unpublish' })).toBeNull();
+    cleanup();
+
+    open('/admin/collections/articles/new');
+    await field(/^Title/);
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+  });
+
+  test('publish names the version the form holds, and the form then says the new status', async () => {
+    const publish = vi.fn<Publish>(() => ok(PUBLISHED));
+    open(`${PATH}?locale=hr`, { publish });
+
+    await field(/^Title/);
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+
+    expect((await screen.findByRole('status')).textContent).toBe('Published.');
+    expect(publish).toHaveBeenCalledWith('articles', { id: ID, version: 3 }, { locale: 'hr' });
+    expect(screen.getByText('Status').closest('dl')?.textContent).toMatch(/Published/);
+    expect(screen.getByRole('button', { name: 'Unpublish' })).toBeDefined();
+  });
+
+  test('with unsaved changes nothing is published: what is published is what is saved', async () => {
+    const publish = vi.fn<Publish>(never);
+    open(PATH, { publish });
+
+    await userEvent.type(await field('Body'), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/save your changes first/);
+    expect(document.activeElement).toBe(alert);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  test('a publish the server refuses names every field and locale that blocks it', async () => {
+    const publish = vi.fn<Publish>(() =>
+      Promise.resolve({
+        ok: false,
+        code: 'VALIDATION_FAILED',
+        problems: [
+          { field: 'slug', locale: 'hr', rule: 'required', message: 's' },
+          { field: 'slug', locale: 'en', rule: 'required', message: 's' },
+          { field: 'body', locale: 'en', rule: 'required', message: 's' },
+        ],
+      }),
+    );
+    open(`${PATH}?locale=hr`, { publish });
+
+    await field(/^Title/);
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+
+    const slug = await screen.findByRole('textbox', {
+      name: /^Slug/,
+      description: /This field must have a value\./,
+    });
+    expect(document.activeElement).toBe(slug);
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toMatch(/Not published\. See what is missing below\./);
+    expect(alert.textContent).toMatch(/slug: \(en\) This field must have a value\./);
+    expect(alert.textContent).toMatch(/body: \(en\) This field must have a value\./);
+  });
+
+  test('a publish that another save got ahead of shows what changed, and saves nothing', async () => {
+    const theirs: AdminDocument = { ...TEA, _version: 4, title: 'Njihov naslov' };
+    const publish = vi.fn<Publish>(() =>
+      Promise.resolve({ ok: false, code: 'VERSION_CONFLICT', currentVersion: 4 }),
+    );
+    const update = vi.fn<Update>(never);
+    open(PATH, { read: readTwice(theirs), publish, update });
+
+    await field(/^Title/);
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+
+    expect(
+      await screen.findByText(
+        'You changed nothing in this language. Continue to see the current version.',
+      ),
+    ).toBeDefined();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Continue with the current version' }),
+    );
+
+    expect((await field(/^Title/)).value).toBe('Njihov naslov');
+    expect(update).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenCalledTimes(1);
+    // The next publish names the version the editor has now seen.
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => {
+      expect(publish).toHaveBeenCalledTimes(2);
+    });
+    expect(publish.mock.calls[1]?.[1]).toEqual({ id: ID, version: 4 });
+  });
+
+  test('a slug another published document has is said at its field', async () => {
+    const publish = vi.fn<Publish>(() =>
+      Promise.resolve({ ok: false, code: 'UNIQUE_VIOLATION', field: 'slug', locale: 'hr' }),
+    );
+    open(PATH, { publish });
+
+    await field(/^Title/);
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+
+    expect(
+      await screen.findByRole('textbox', {
+        name: /^Slug/,
+        description: /Another document already has this value\./,
+      }),
+    ).toBeDefined();
+    expect(screen.getByRole('alert').textContent).toMatch(/Not published/);
+  });
+
+  test('a publish that fails on the way is said and not repeated', async () => {
+    const publish = vi.fn<Publish>(() => Promise.reject(new SdkError('network', {})));
+    open(PATH, { publish });
+
+    await field(/^Title/);
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /Nothing was changed; try again/,
+    );
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  test('unpublish asks first, and without a yes nothing is asked of the server', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const unpublish = vi.fn<Unpublish>(never);
+    open(PATH, { read: () => ok(PUBLISHED), unpublish });
+
+    await field(/^Title/);
+    await userEvent.click(screen.getByRole('button', { name: 'Unpublish' }));
+
+    expect(confirm).toHaveBeenCalledWith(
+      'Unpublish this document? It will no longer be public, in any language.',
+    );
+    expect(unpublish).not.toHaveBeenCalled();
+  });
+
+  test('unpublish names no version, keeps what is typed, and the form then says the document is a draft', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    // The server has a newer version by now; the form must not take it as its base.
+    const unpublish = vi.fn<Unpublish>(() =>
+      ok({ ...TEA, _version: 9, title: 'Tuđi naslov', _status: 'draft', _publishedAt: null }),
+    );
+    const update = vi.fn<Update>(() => ok({ ...TEA, _version: 4, body: 'Lišće.!' }));
+    open(`${PATH}?locale=hr`, { read: () => ok(PUBLISHED), unpublish, update });
+
+    await userEvent.type(await field('Body'), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Unpublish' }));
+
+    const said = await screen.findByText('Unpublished. The document is no longer public.');
+    expect(unpublish).toHaveBeenCalledWith('articles', ID, { locale: 'hr' });
+    expect(screen.getByText('Status').closest('dl')?.textContent).toMatch(/Status\s*Draft$/);
+    expect(screen.queryByRole('button', { name: 'Unpublish' })).toBeNull();
+    // The button that was pressed is gone: focus goes to what the form says.
+    expect(document.activeElement).toBe(said.parentElement);
+    expect((await field('Body')).value).toBe('Lišće.!');
+    expect((await field(/^Title/)).value).toBe('Zeleni čaj');
+    // A save after it is still based on the version the form was loaded with.
+    await save();
+    await screen.findByText('Saved.');
+    expect(update.mock.calls[0]?.[1]).toEqual({ id: ID, version: 3 });
+  });
+
+  test('a collection without drafts has no status and nothing to publish', async () => {
+    const history = createMemoryHistory({ initialEntries: [PATH] });
+    const first = PROJECT.collections[0];
+    if (first === undefined) throw new Error('The project of this test has a collection.');
+    const client: AdminClient = {
+      collections: () =>
+        Promise.resolve({ ...PROJECT, collections: [{ ...first, drafts: false }] }),
+      list: () => Promise.resolve({ ok: true, value: { documents: [] } }),
+      read: () =>
+        ok({
+          id: ID,
+          _version: 3,
+          _createdAt: TEA._createdAt,
+          _updatedAt: TEA._updatedAt,
+          title: 'Zeleni čaj',
+        }),
+      create: never,
+      update: never,
+      publish: never,
+      unpublish: never,
+    };
+    render(<App client={client} queryClient={createQueryClient()} history={history} />);
+
+    await field(/^Title/);
+    expect(screen.queryByText('Status')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDefined();
   });
 });

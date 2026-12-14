@@ -4,6 +4,11 @@
   max-width: 40rem;
 }
 
+/* A rule of ours for `display` would otherwise show a form that is hidden. */
+.form[hidden] {
+  display: none;
+}
+
 .tools {
   display: flex;
   flex-wrap: wrap;
@@ -28,4 +33,25 @@
 .notice ul {
   margin: 0;
   padding-inline-start: var(--space-4);
+}
+
+.status {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
+.status dt {
+  color: var(--color-text-muted);
+}
+
+.status dd {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }

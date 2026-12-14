@@ -1,0 +1,143 @@
+import type { CollectionDescription, FieldDescription } from '@skelacms/sdk';
+import { useEffect, useRef, useState } from 'react';
+
+import { useSpeech } from '../texts/texts-context.tsx';
+import { Button } from '../ui/button.tsx';
+import { Choice } from '../ui/choice.tsx';
+
+import type { FormValues } from './form-state.ts';
+import styles from './merge-screen.module.css';
+import { type Choices, differencesOf, mergedValues, unchosen } from './merge.ts';
+
+export interface MergeScreenProps {
+  readonly collection: CollectionDescription;
+  /** The values the form was loaded with. */
+  readonly base: FormValues;
+  /** The values the server has now. */
+  readonly theirs: FormValues;
+  /** The values in the form. */
+  readonly mine: FormValues;
+  /** Called with the values to go on with, once the editor confirmed. Nothing was saved yet. */
+  readonly onConfirm: (merged: FormValues) => void;
+  /** Called when the editor goes back to the form as it was. */
+  readonly onBack: () => void;
+}
+
+/**
+ * What the admin proposes after a save that another save got ahead of
+ * (plan repository, ADR 0135): each field that differs, who changed it,
+ * and a choice where both did. It saves nothing; the editor confirms.
+ */
+export function MergeScreen({
+  collection,
+  base,
+  theirs,
+  mine,
+  onConfirm,
+  onBack,
+}: MergeScreenProps) {
+  const { texts, label } = useSpeech();
+  const [choices, setChoices] = useState<Choices>({});
+  const [missing, setMissing] = useState<readonly string[]>([]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
+
+  const differences = differencesOf(base, theirs, mine, collection.fields);
+  const mineChanged = differences.some(({ by }) => by !== 'theirs');
+  const theirsChanged = differences.some(({ by }) => by !== 'mine');
+
+  // The screen takes the place of the form: focus goes to what it is (ADR 0139).
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
+  /** A value as the editor reads it: the label of an option, and words for no value. */
+  const shown = (field: FieldDescription, value: string): string => {
+    if (value === '') return texts.emptyValue;
+    const option = field.options?.find((one) => one.value === value);
+    return option === undefined ? value : label(option.label, option.value);
+  };
+
+  const confirm = (): void => {
+    const open = unchosen(differences, choices);
+    setMissing(open);
+    if (open.length > 0) {
+      alert.current?.focus();
+      return;
+    }
+    onConfirm(mergedValues(theirs, differences, choices));
+  };
+
+  return (
+    <section className={styles['merge']} aria-labelledby="merge-heading">
+      <h2 id="merge-heading" ref={heading} tabIndex={-1} className={styles['heading']}>
+        {texts.mergeHeading}
+      </h2>
+      <p>
+        {!theirsChanged
+          ? texts.mergeNothingTheirs
+          : !mineChanged
+            ? texts.mergeOnlyTheirs
+            : texts.mergeIntro}
+      </p>
+      <p ref={alert} tabIndex={-1} role="alert">
+        {missing.length === 0 ? null : texts.mergeNotChosen}
+      </p>
+
+      {differences.map((difference) => {
+        const field = collection.fields.find((one) => one.name === difference.name);
+        if (field === undefined) return null;
+        const name = label(field.label, field.name);
+        if (difference.by === 'both') {
+          return (
+            <Choice
+              key={field.name}
+              label={name}
+              description={`${texts.mergeByBoth} ${texts.mergeWas}: ${shown(field, difference.base)}`}
+              value={Object.hasOwn(choices, field.name) ? choices[field.name] : undefined}
+              options={[
+                {
+                  value: 'mine',
+                  label: texts.mergeKeepMine,
+                  text: shown(field, difference.mine),
+                },
+                {
+                  value: 'theirs',
+                  label: texts.mergeTakeTheirs,
+                  text: shown(field, difference.theirs),
+                },
+              ]}
+              onChange={(choice) => {
+                setChoices((current) => ({
+                  ...current,
+                  [field.name]: choice === 'mine' ? 'mine' : 'theirs',
+                }));
+              }}
+              problems={missing.includes(field.name) ? [texts.mergeChoose] : []}
+            />
+          );
+        }
+        const byMe = difference.by === 'mine';
+        return (
+          <div key={field.name} className={styles['difference']}>
+            <h3>{name}</h3>
+            <p>{byMe ? texts.mergeByMe : texts.mergeByThem}</p>
+            <dl>
+              <dt>{texts.mergeWas}</dt>
+              <dd>{shown(field, difference.base)}</dd>
+              <dt>{byMe ? texts.mergeMine : texts.mergeTheirs}</dt>
+              <dd>{shown(field, byMe ? difference.mine : difference.theirs)}</dd>
+            </dl>
+          </div>
+        );
+      })}
+
+      <div className={styles['actions']}>
+        <Button variant="primary" onPress={confirm}>
+          {mineChanged ? texts.mergeSave : texts.mergeContinue}
+        </Button>
+        <Button onPress={onBack}>{texts.mergeBack}</Button>
+      </div>
+    </section>
+  );
+}

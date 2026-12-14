@@ -6,7 +6,7 @@ import {
   type RequestProblem,
   SdkError,
 } from '@skelacms/sdk';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
@@ -24,6 +24,7 @@ import { TextField } from '../ui/text-field.tsx';
 
 import { useContentLocale } from './content-locale.ts';
 import styles from './document.module.css';
+import { MergeScreen } from './merge-screen.tsx';
 import {
   changesOf,
   emptyRequired,
@@ -36,15 +37,26 @@ import {
 const editRoute = getRouteApi('/collections/$collection/$id');
 const newRoute = getRouteApi('/collections/$collection/new');
 
-/** What the form says after a save, above its fields. */
+/** What the form says after an action, above its fields. */
 type Notice =
   | 'saved'
   | 'noChanges'
   | 'notSaved'
   | 'saveFailed'
-  | 'changedElsewhere'
   | 'documentMissing'
-  | 'valueTaken';
+  | 'valueTaken'
+  | 'published'
+  | 'unpublished'
+  | 'notPublished'
+  | 'publishFailed'
+  | 'saveBeforePublish'
+  | 'conflictUnread'
+  | 'documentGone'
+  | 'takenOver'
+  | 'mergeLeft';
+
+/** The notices that say something went as asked: said politely, and focus stays where it is. */
+const DONE: ReadonlySet<Notice> = new Set(['saved', 'published', 'unpublished', 'takenOver']);
 
 /** The form of an existing document (plan repository, ADR 0135, 0136). */
 export function DocumentScreen() {
@@ -193,9 +205,14 @@ interface FormProps {
  *   default locale.
  * - What was typed lives in memory only (ADR 0137), and leaving with
  *   unsaved changes asks first.
+ * - Publish publishes the version the form holds, and only what is saved
+ *   (ADR 0085); unpublish asks first, because it takes public content away.
+ * - After `VERSION_CONFLICT`, of a save or of a publish, the document is
+ *   read again and `MergeScreen` proposes; nothing is saved until the
+ *   editor confirms (ADR 0135).
  */
 function DocumentForm({ project, collection, locale, loaded, toLocale }: FormProps) {
-  const { texts, label } = useSpeech();
+  const { texts, label, moment } = useSpeech();
   const client = useAdminClient();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -203,16 +220,19 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
   const [values, setValues] = useState<FormValues>(() => valuesOf(loaded, collection.fields));
   const [problems, setProblems] = useState<readonly RequestProblem[]>([]);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
+  /** The document as the server has it now, while the editor looks at what changed. */
+  const [theirs, setTheirs] = useState<AdminDocument | undefined>(undefined);
   // Counts the answers that need the editor's eyes, so that focus moves once for each.
   const [answers, setAnswers] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const leaving = useRef(false);
+  const busy = useRef(false);
 
-  const baseValues = valuesOf(base, collection.fields);
-  const changes = changesOf(baseValues, values);
-  const dirty = Object.keys(changes).length > 0;
-  const sorted = sortProblems(problems, collection.fields, locale);
+  const { fields } = collection;
+  const baseValues = valuesOf(base, fields);
+  const dirty = Object.keys(changesOf(baseValues, values)).length > 0;
+  const sorted = sortProblems(problems, fields, locale);
   const kept = { locale };
 
   useBlocker({
@@ -221,7 +241,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
     enableBeforeUnload: () => dirty && !leaving.current,
   });
 
-  // After an answer that is not "saved", focus goes to the first field
+  // After an answer that needs the editor, focus goes to the first field
   // with a problem, or to what the form says at its top (ADR 0139).
   useEffect(() => {
     if (answers === 0) return;
@@ -231,29 +251,78 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
     (invalid ?? top.current)?.focus();
   }, [answers]);
 
-  const save = useMutation({
-    mutationFn: () =>
-      base === undefined
-        ? client.create(collection.name, changes, { locale })
-        : client.update(collection.name, { id: base.id, version: base._version }, changes, {
-            locale,
-          }),
-  });
-
-  const answer = (next: Notice, found: readonly RequestProblem[] = []): void => {
+  /**
+   * Says how an action ended. Focus moves to it unless it went as asked
+   * and the control that was pressed is still there (`toTop` says it is not).
+   */
+  const answer = (next: Notice, found: readonly RequestProblem[] = [], toTop = false): void => {
     setNotice(next);
     setProblems(found);
-    if (next !== 'saved') setAnswers((count) => count + 1);
+    if (toTop || !DONE.has(next)) setAnswers((count) => count + 1);
   };
 
-  const submit = async (): Promise<void> => {
-    if (save.isPending) return;
-    if (base !== undefined) {
-      if (!dirty) {
+  /** One request at a time. A failure on the way is said; nothing is repeated (ADR 0132). */
+  const run = async <Answer,>(
+    request: () => Promise<Answer>,
+    failed: Notice,
+  ): Promise<Answer | undefined> => {
+    if (busy.current) return undefined;
+    busy.current = true;
+    try {
+      return await request();
+    } catch (error) {
+      if (!(error instanceof SdkError)) throw error;
+      answer(failed);
+      return undefined;
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  /** A value another document holds: at its field when the server names it. */
+  const taken = (
+    refused: Notice,
+    outcome: { readonly field?: string; readonly locale?: string },
+  ): void => {
+    if (outcome.field === undefined) {
+      answer('valueTaken');
+      return;
+    }
+    answer(refused, [
+      {
+        field: outcome.field,
+        ...(outcome.locale === undefined ? {} : { locale: outcome.locale }),
+        rule: 'unique',
+        message: texts.problems.unique,
+      },
+    ]);
+  };
+
+  /** Reads the document as it is now and shows what changed (ADR 0135). Saves nothing. */
+  const conflict = async (from: AdminDocument): Promise<void> => {
+    const read = await run(
+      () => client.read(collection.name, from.id, { locale }),
+      'conflictUnread',
+    );
+    if (read === undefined) return;
+    if (!read.ok) {
+      answer('documentGone');
+      return;
+    }
+    setNotice(undefined);
+    setProblems([]);
+    setTheirs(read.value);
+  };
+
+  /** Saves the typed values over the document they are based on. */
+  const send = async (from: AdminDocument | undefined, typed: FormValues): Promise<void> => {
+    const changes = changesOf(valuesOf(from, fields), typed);
+    if (from !== undefined) {
+      if (Object.keys(changes).length === 0) {
         answer('noChanges');
         return;
       }
-      const empty = emptyRequired(collection, values, locale, project.defaultLocale);
+      const empty = emptyRequired(collection, typed, locale, project.defaultLocale);
       if (empty.length > 0) {
         answer(
           'notSaved',
@@ -262,17 +331,19 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
         return;
       }
     }
-    let outcome;
-    try {
-      outcome = await save.mutateAsync();
-    } catch (error) {
-      if (!(error instanceof SdkError)) throw error;
-      answer('saveFailed');
-      return;
-    }
+    const outcome = await run(
+      () =>
+        from === undefined
+          ? client.create(collection.name, changes, { locale })
+          : client.update(collection.name, { id: from.id, version: from._version }, changes, {
+              locale,
+            }),
+      'saveFailed',
+    );
+    if (outcome === undefined) return;
     if (outcome.ok) {
       void queryClient.invalidateQueries({ queryKey: ['documents'] });
-      if (base === undefined) {
+      if (from === undefined) {
         // The new document has an address of its own: the form moves there.
         leaving.current = true;
         void navigate({
@@ -284,7 +355,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
         return;
       }
       setBase(outcome.value);
-      setValues(valuesOf(outcome.value, collection.fields));
+      setValues(valuesOf(outcome.value, fields));
       answer('saved');
       return;
     }
@@ -293,26 +364,76 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
         answer('notSaved', outcome.problems);
         return;
       case 'VERSION_CONFLICT':
-        answer('changedElsewhere');
+        // Only an update names a version.
+        if (from !== undefined) await conflict(from);
         return;
       case 'NOT_FOUND':
         answer('documentMissing');
         return;
       case 'UNIQUE_VIOLATION':
-        if (outcome.field === undefined) {
-          answer('valueTaken');
-        } else {
-          answer('notSaved', [
-            {
-              field: outcome.field,
-              ...(outcome.locale === undefined ? {} : { locale: outcome.locale }),
-              rule: 'unique',
-              message: texts.problems.unique,
-            },
-          ]);
-        }
+        taken('notSaved', outcome);
         return;
     }
+  };
+
+  /** Publishes the version the form holds. What is typed and not saved is not published. */
+  const publish = async (): Promise<void> => {
+    if (base === undefined) return;
+    if (dirty) {
+      answer('saveBeforePublish');
+      return;
+    }
+    const outcome = await run(
+      () => client.publish(collection.name, { id: base.id, version: base._version }, { locale }),
+      'publishFailed',
+    );
+    if (outcome === undefined) return;
+    if (outcome.ok) {
+      void queryClient.invalidateQueries({ queryKey: ['documents'] });
+      setBase(outcome.value);
+      setValues(valuesOf(outcome.value, fields));
+      answer('published');
+      return;
+    }
+    switch (outcome.code) {
+      case 'VALIDATION_FAILED':
+        answer('notPublished', outcome.problems);
+        return;
+      case 'VERSION_CONFLICT':
+        await conflict(base);
+        return;
+      case 'NOT_FOUND':
+        answer('documentMissing');
+        return;
+      case 'UNIQUE_VIOLATION':
+        taken('notPublished', outcome);
+        return;
+    }
+  };
+
+  /** Takes away what is published. It names no version, and what is typed stays as it is. */
+  const unpublish = async (): Promise<void> => {
+    if (base === undefined || !window.confirm(texts.unpublishConfirm)) return;
+    const outcome = await run(
+      () => client.unpublish(collection.name, base.id, { locale }),
+      'publishFailed',
+    );
+    if (outcome === undefined) return;
+    if (!outcome.ok) {
+      if (outcome.code === 'NOT_FOUND') answer('documentMissing');
+      else answer('publishFailed', outcome.problems);
+      return;
+    }
+    void queryClient.invalidateQueries({ queryKey: ['documents'] });
+    // Only the status is taken from the answer: the base of the form stays
+    // the version it was loaded with, whatever the server has by now.
+    const { _status: status, _publishedAt: publishedAt } = outcome.value;
+    setBase({
+      ...base,
+      ...(status === undefined ? {} : { _status: status }),
+      ...(publishedAt === undefined ? {} : { _publishedAt: publishedAt }),
+    });
+    answer('unpublished', [], true);
   };
 
   /** The sentence for a problem: ours by the name of the rule, else the server's own (ADR 0136). */
@@ -334,6 +455,8 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
 
   const title =
     collection.titleField === undefined ? '' : (baseValues[collection.titleField] ?? '');
+  const status = collection.drafts ? base?._status : undefined;
+  const publishedAt = base?._publishedAt ?? undefined;
 
   return (
     <>
@@ -354,25 +477,63 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
           />
         )}
       </div>
+      {status === undefined ? null : (
+        <dl className={styles['status']}>
+          <dt>{texts.status}</dt>
+          <dd>{texts.statuses[status]}</dd>
+          {publishedAt === undefined ? null : (
+            <>
+              <dt>{texts.publishedAt}</dt>
+              <dd>
+                <time dateTime={publishedAt}>{moment(publishedAt)}</time>
+              </dd>
+            </>
+          )}
+        </dl>
+      )}
+
+      {theirs === undefined || base === undefined ? null : (
+        <MergeScreen
+          collection={collection}
+          base={baseValues}
+          theirs={valuesOf(theirs, fields)}
+          mine={values}
+          onConfirm={(merged) => {
+            // The editor has seen the current version: it is the base from here on.
+            setTheirs(undefined);
+            setBase(theirs);
+            setValues(merged);
+            if (Object.keys(changesOf(valuesOf(theirs, fields), merged)).length === 0) {
+              answer('takenOver', [], true);
+              return;
+            }
+            void send(theirs, merged);
+          }}
+          onBack={() => {
+            setTheirs(undefined);
+            answer('mergeLeft');
+          }}
+        />
+      )}
 
       <form
         ref={form}
         className={styles['form']}
+        hidden={theirs !== undefined}
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          void submit();
+          void send(base, values);
         }}
       >
         <div
           ref={top}
           tabIndex={-1}
-          role={notice === undefined || notice === 'saved' ? 'status' : 'alert'}
+          role={notice === undefined || DONE.has(notice) ? 'status' : 'alert'}
           className={notice === undefined ? undefined : styles['notice']}
         >
-          {notice === undefined ? null : sorted.elsewhere.length === 0 ? (
-            <p>{texts[notice]}</p>
-          ) : (
+          {notice === undefined ? null : <p>{texts[notice]}</p>}
+          {sorted.elsewhere.length === 0 ? null : (
             <>
               <p>{texts.problemsElsewhere}</p>
               <ul>
@@ -391,7 +552,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
           )}
         </div>
 
-        {collection.fields.map((field) => {
+        {fields.map((field) => {
           const shared = {
             label: label(field.label, field.name),
             value: values[field.name] ?? '',
@@ -443,10 +604,16 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
           }
         })}
 
-        <div>
+        <div className={styles['actions']}>
           <Button type="submit" variant="primary">
             {texts.save}
           </Button>
+          {status === undefined ? null : (
+            <Button onPress={() => void publish()}>{texts.publish}</Button>
+          )}
+          {status === undefined || status === 'draft' ? null : (
+            <Button onPress={() => void unpublish()}>{texts.unpublish}</Button>
+          )}
         </div>
       </form>
     </>
