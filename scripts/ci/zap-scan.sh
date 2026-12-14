@@ -222,7 +222,8 @@ scan() {
 #     the delivery API (413) and far over the token limit.
 # With variables an attack replaces the value of a variable and the
 # operation still parses, so it reaches the resolver. The filter, the sort
-# and the limit are attacked through REST, where they are the same checkQuery.
+# and the limit are attacked through REST, where they are the same checkQuery,
+# and over GraphQL by packages/server/src/graphql-random-queries.integration.test.ts.
 readonly GRAPHQL_OPTIONS='-config graphql.requestMethod=POST_JSON -config graphql.argsType=VARIABLES -config graphql.optionalArgs=false -config graphql.maxQueryDepth=5 -config graphql.lenientMaxQueryDepth=false'
 
 # scan_graphql <delivery|admin> <URL of the GraphQL path>

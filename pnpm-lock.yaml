@@ -328,6 +328,10 @@ importers:
       fastify:
         specifier: 5.12.8
         version: 5.12.8
+    devDependencies:
+      fast-check:
+        specifier: 4.11.0
+        version: 4.11.0
 
 packages:
 
