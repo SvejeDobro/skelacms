@@ -40,6 +40,19 @@ export interface FormPart<Type extends FieldType> {
     label: Speech['label'],
   ) => string;
   /**
+   * The value a document holds, as the text the form keeps for it. The
+   * form holds every value as text: what the editor typed (ADR 0154).
+   * Called with a value that is not empty.
+   */
+  readonly asTyped: (value: unknown) => string;
+  /**
+   * The text of the form, as the value a save sends. What cannot be read
+   * as a value of the type is sent as it was typed, and the server says
+   * what is wrong with it: the browser helps, the server judges (ADR 0136).
+   * Called with a text that is not empty.
+   */
+  readonly asSent: (typed: string) => string | number;
+  /**
    * The rule the admin has a sentence for, from the rule a problem names.
    * A rule that reads differently for this type gets a name of its own.
    */

@@ -1,0 +1,70 @@
+import { defineCollection } from '@skelacms/core';
+
+/**
+ * One field of every field type, and nothing else (plan repository, ADR
+ * 0154). The test that takes every type of the registry through a write, a
+ * read, a filter, a sort, a cursor and a publish runs on this collection:
+ * a new field type gets a field here in the pull request that adds it.
+ *
+ * `articles` stays the readable example; this one is the complete one.
+ */
+export const samples = defineCollection({
+  schemaVersion: 1,
+  id: 'col_m67jtviq',
+  name: 'samples',
+  labels: {
+    singular: { en: 'Sample', hr: 'Uzorak' },
+    plural: { en: 'Samples', hr: 'Uzorci' },
+  },
+  drafts: true,
+  graphql: { typeName: 'Sample' },
+  titleField: 'name',
+  fields: {
+    name: {
+      id: 'fld_znrdikhe',
+      type: 'text',
+      label: { en: 'Name', hr: 'Ime' },
+      required: 'always',
+      maxLength: 200,
+    },
+    code: {
+      id: 'fld_u5gevden',
+      type: 'slug',
+      label: { en: 'Code', hr: 'Kod' },
+      from: 'name',
+      unique: true,
+    },
+    kind: {
+      id: 'fld_a4jqez3g',
+      type: 'enum',
+      label: { en: 'Kind', hr: 'Vrsta' },
+      index: true,
+      options: [
+        { value: 'small', label: { en: 'Small', hr: 'Malo' } },
+        { value: 'medium', label: { en: 'Medium', hr: 'Srednje' } },
+        { value: 'large', label: { en: 'Large', hr: 'Veliko' } },
+      ],
+    },
+    day: {
+      id: 'fld_caphf56d',
+      type: 'date',
+      label: { en: 'Day', hr: 'Dan' },
+      index: true,
+    },
+    // With limits, one of them below zero: PostgreSQL writes such a limit back in another form.
+    count: {
+      id: 'fld_b26qdnni',
+      type: 'integer',
+      label: { en: 'Count', hr: 'Broj' },
+      min: -10,
+      max: 1000,
+      index: true,
+    },
+    // Without limits: the whole range of 32 bits.
+    rank: {
+      id: 'fld_8pybsq72',
+      type: 'integer',
+      label: { en: 'Rank', hr: 'Poredak' },
+    },
+  },
+});

@@ -10,7 +10,7 @@ import { readCatalog } from './read-catalog.ts';
 import { fillRolePlaceholders } from './role-placeholders.ts';
 import { createSql, modelOfSpecs, QUIET } from './testing/storage-specs.ts';
 import { collectionSpecs, noise } from './testing/storage-arbitraries.ts';
-import { ARTICLES, modelOf } from './testing/storage-fixtures.ts';
+import { ARTICLES, articlesWith, modelOf } from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
 
 // The comparison of a real database with a storage model (plan repository,
@@ -73,6 +73,71 @@ describe('a database that is what the model says', () => {
 
   test('after the first migration of articles there is no difference', async () => {
     expect(await afterChange('')).toEqual([]);
+  });
+
+  test('the limits of a number, as PostgreSQL gives them back, are read as the model has them', async () => {
+    const model = modelOf(
+      articlesWith({
+        both: { id: 'fld_aaaaaaaa', type: 'integer', min: -10, max: 1000 },
+        lower: { id: 'fld_aaaaaaab', type: 'integer', min: 0 },
+        upper: { id: 'fld_aaaaaaac', type: 'integer', max: -1 },
+        ends: { id: 'fld_aaaaaaad', type: 'integer', min: -2_147_483_648, max: 2_147_483_647 },
+        free: { id: 'fld_aaaaaaae', type: 'integer' },
+      }),
+    );
+    const relations = await rolledBack(async () => {
+      await create(model);
+      return readCatalog(deploy, roles);
+    });
+    const main = relations.find(
+      (relation) => relation.schema === 'published' && relation.name === 'articles',
+    );
+
+    expect(
+      main?.constraints
+        .filter((constraint) => constraint.kind === 'c')
+        .map((constraint) => constraint.definition),
+    ).toEqual([
+      // "both" is a reserved word, so PostgreSQL quotes it: a quoted name is read too.
+      'CHECK ((("both" >= \'-10\'::integer) AND ("both" <= 1000)))',
+      'CHECK ((lower >= 0))',
+      "CHECK ((upper <= '-1'::integer))",
+      "CHECK (((ends >= '-2147483648'::integer) AND (ends <= 2147483647)))",
+    ]);
+    expect(
+      main?.columns
+        .filter((column) => ['both', 'free'].includes(column.name))
+        .map((column) => [column.name, column.type, column.isNullable]),
+    ).toEqual([
+      ['both', 'integer', true],
+      ['free', 'integer', true],
+    ]);
+    expect(compareCatalog(model, relations)).toEqual([]);
+  });
+
+  test.each([
+    ['a wider upper limit', 'check (count >= -10 and count <= 1001)'],
+    ['a lower limit that is gone', 'check (count <= 1000)'],
+    ['the limits of another column', 'check (lower >= -10 and lower <= 1000)'],
+    ['limits that are always true', 'check (count >= -10 and count <= 1000 or true)'],
+  ])('a range changed by hand is a difference: %s', async (_what, check) => {
+    const model = modelOf(
+      articlesWith({
+        count: { id: 'fld_aaaaaaaa', type: 'integer', min: -10, max: 1000 },
+        lower: { id: 'fld_aaaaaaab', type: 'integer', min: 0 },
+      }),
+    );
+    const name = 'col_7d5ycgx6_fld_aaaaaaaa_range_check';
+    const differences = await rolledBack(async () => {
+      await create(model);
+      await deploy.query(
+        `alter table content.articles drop constraint ${name}, add constraint ${name} ${check}`,
+      );
+      return compareCatalog(model, await readCatalog(deploy, roles));
+    });
+    expect(differences).toHaveLength(1);
+    expect(differences[0]).toContain(name);
+    expect(differences[0]).toContain('a check that count is at least -10 and at most 1000');
   });
 
   test('what PostgreSQL gives back for the SQL we generate, word for word', async () => {

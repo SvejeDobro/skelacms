@@ -3,6 +3,7 @@ import type { FieldDescription, FieldDescriptionByType, FieldType } from '@skela
 import { dateForm } from './date.tsx';
 import { enumForm } from './enum.tsx';
 import type { FormPart } from './form-part.ts';
+import { integerForm } from './integer.tsx';
 import { slugForm } from './slug.tsx';
 import { textForm } from './text.tsx';
 
@@ -15,6 +16,7 @@ export const FORM_PARTS = {
   slug: slugForm,
   enum: enumForm,
   date: dateForm,
+  integer: integerForm,
 } satisfies { readonly [Type in FieldType]: FormPart<Type> };
 
 /** What is done with a field and the part of its type. */
@@ -43,5 +45,7 @@ export function withFormPart<Result>(
       return handle(FORM_PARTS.enum, field);
     case 'date':
       return handle(FORM_PARTS.date, field);
+    case 'integer':
+      return handle(FORM_PARTS.integer, field);
   }
 }

@@ -1,15 +1,35 @@
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
 import type { CollectionDefinition } from '../schema/collection-definition.ts';
+import { type FieldValue, hasKind, type ValueByKind, type ValueKind } from './value-kind.ts';
 
 /**
- * The value of a field as a row holds it. Every field of the prototype is
- * read as text: a date is formatted by the database (see CONTRIBUTING.md).
+ * The value of a column as a row holds it, where the field it belongs to
+ * is not at hand: of one of the kinds (plan repository, ADR 0154), or
+ * nothing. Whoever knows the field holds the value to its kind
+ * (`storedAs`, `checkStored`).
  */
-export function stored(value: unknown): string | null {
+export function stored(value: unknown): FieldValue | null {
   if (value === undefined || value === null) return null;
-  if (typeof value !== 'string')
-    throw new TypeError('The database returned a value of a field that is not text.');
+  if (hasKind('text', value) || hasKind('number', value)) return value;
+  throw new TypeError('The database returned a value of a field that is of no kind a field has.');
+}
+
+/**
+ * The value of a field as a row holds it, of the kind the field has. The
+ * statement asks for it in a form that needs no conversion here: a date is
+ * formatted by the database (see CONTRIBUTING.md), a number comes as one.
+ *
+ * @throws TypeError when the row holds another kind: a fault of the program, never passed on
+ */
+export function storedAs<Kind extends ValueKind>(
+  kind: Kind,
+  value: unknown,
+): ValueByKind[Kind] | null {
+  if (value === undefined || value === null) return null;
+  if (!hasKind(kind, value)) {
+    throw new TypeError('The database returned a value of another kind than its field has.');
+  }
   return value;
 }
 

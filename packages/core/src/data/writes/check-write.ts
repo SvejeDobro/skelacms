@@ -6,6 +6,7 @@ import { MAX_TEXT_BYTES } from '../../schema/field-rules.ts';
 import { fieldRules } from '../../schema/writable-fields.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
 import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
+import { type FieldValue, hasKind, KIND_IN_WORDS } from '../value-kind.ts';
 import type { Found, WriteRule } from './write-rule.ts';
 
 /**
@@ -16,15 +17,17 @@ import type { Found, WriteRule } from './write-rule.ts';
  * each field come from one list (`fieldRules`, ADR 0068), which is also
  * what the JSON Schemas of a document are made from.
  *
- * The order of the checks of one value is fixed: the type, the size in
- * bytes, NUL characters and lone surrogates, the length, the options and
- * formats, and the pattern last. A check that fails ends the checks of that
- * value.
+ * The order of the checks of one value is fixed (ADR 0061, 0154): the kind
+ * of the value; for a text the size in bytes, then NUL characters and lone
+ * surrogates; then the part of the field type, with lengths, ranges,
+ * options and formats, and a pattern last. A check that fails ends the
+ * checks of that value.
  *
  * Security-critical. The rules it keeps:
  * - only writable fields of the definition are accepted, and an unknown key
  *   is a problem, never ignored;
- * - a value has exactly the type of its field, and nothing is converted;
+ * - a value has exactly the kind and the type of its field, and nothing is
+ *   converted: the string "5" is no number;
  * - every text has an upper limit in bytes, checked before anything else
  *   looks at the text;
  * - a pattern runs last, and only on a value that passed the length check;
@@ -54,8 +57,8 @@ export interface WriteToCheck {
   readonly input: unknown;
 }
 
-/** A value as it will be stored. `null` clears the field. */
-export type WriteValue = string | null;
+/** A value as it will be stored, of the kind of its field. `null` clears the field. */
+export type WriteValue = FieldValue | null;
 
 export type CheckedWrite =
   | {
@@ -140,18 +143,13 @@ export function checkWrite(write: WriteToCheck): CheckedWrite {
         // An empty text is no value (ADR 0097): it is stored as null, and
         // clears as null does. Only the empty string; nothing is trimmed.
         value = null;
-      } else if (typeof raw !== 'string') {
-        // Nothing is converted: a number or an object would otherwise be
-        // turned into text by the database driver, without a word.
-        problem('type', `"${name}" takes a string or null.`);
-        continue;
       } else {
-        const found = checkValue(name, field, raw);
-        if (found !== undefined) {
-          problem(found.rule, found.message);
+        const result = checkValue(name, field, raw);
+        if ('rule' in result) {
+          problem(result.rule, result.message);
           continue;
         }
-        value = raw;
+        value = result.value;
       }
     } else if (write.operation === 'create' && 'default' in field) {
       value = field.default;
@@ -225,12 +223,44 @@ function checkRequired(
 export function checkStored(
   name: string,
   field: FieldDefinition,
-  value: string,
+  value: FieldValue,
 ): Found | undefined {
-  return checkValue(name, field, value);
+  // What a row holds has the kind of its field, or the program is at fault:
+  // that is no problem of the document, and is not reported as one.
+  if (!withDataPart(field, (part) => hasKind(part.kind, value))) {
+    throw new TypeError('The database returned a value of another kind than its field has.');
+  }
+  const result = checkValue(name, field, value);
+  return 'rule' in result ? result : undefined;
 }
 
-function checkValue(name: string, field: FieldDefinition, value: string): Found | undefined {
+/**
+ * One value against its field, in the fixed order. `raw` is what was sent:
+ * nothing about it is known. What comes back is the problem, or the value
+ * with the kind of the field.
+ */
+function checkValue(
+  name: string,
+  field: FieldDefinition,
+  raw: unknown,
+): Found | { readonly value: FieldValue } {
+  return withDataPart<Found | { readonly value: FieldValue }>(field, (part, one) => {
+    // The kind first. Nothing is converted: a value of another kind would
+    // otherwise be turned into the type of the column by the database
+    // driver, without a word.
+    if (!hasKind(part.kind, raw)) {
+      return { rule: 'type', message: `"${name}" takes ${KIND_IN_WORDS[part.kind]} or null.` };
+    }
+    if (hasKind('text', raw)) {
+      const found = checkText(name, raw);
+      if (found !== undefined) return found;
+    }
+    return part.checkWrite(name, one, raw) ?? { value: raw };
+  });
+}
+
+/** What every text is held to before the part of its type sees it. */
+function checkText(name: string, value: string): Found | undefined {
   // The size comes first: nothing below may look at a text of any size.
   // A UTF-16 code unit is at least one byte in UTF-8, so a longer string
   // is too large without being measured.
@@ -241,6 +271,5 @@ function checkValue(name: string, field: FieldDefinition, value: string): Found 
   if (value.includes('\0') || !value.isWellFormed()) {
     return { rule: 'invalidText', message: `"${name}" contains a character that is not text.` };
   }
-
-  return withDataPart(field, (part, one) => part.checkWrite(name, one, value));
+  return undefined;
 }

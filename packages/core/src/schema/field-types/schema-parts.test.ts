@@ -69,6 +69,7 @@ describe('the pairing of a field with the part of its type', () => {
     { id: 'fld_aaaaaaab', type: 'slug', from: 'title' },
     { id: 'fld_aaaaaaac', type: 'enum', options: [{ value: 'a' }] },
     { id: 'fld_aaaaaaad', type: 'date', min: '2026-01-01' },
+    { id: 'fld_aaaaaaae', type: 'integer', min: 1 },
   ];
 
   test('hands each field the part of its own type', () => {

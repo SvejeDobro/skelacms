@@ -11,7 +11,7 @@ import { buildStorageModel, EMPTY_STORAGE_MODEL, type StorageModel } from '../st
 export interface FieldSpec {
   readonly id: number;
   readonly name: string;
-  readonly type: 'text' | 'slug' | 'enum' | 'date';
+  readonly type: 'text' | 'slug' | 'enum' | 'date' | 'integer';
   readonly isLocalized: boolean;
   readonly isPrivate: boolean;
   readonly unique: 'no' | 'yes' | 'locale';
@@ -19,6 +19,9 @@ export interface FieldSpec {
   readonly isIndexed: boolean;
   readonly maxLength: number | null;
   readonly options: readonly string[];
+  /** The limits of a number: both, in any order, or one, which `hasUpperLimitOnly` makes the upper one. */
+  readonly limits: readonly number[];
+  readonly hasUpperLimitOnly: boolean;
 }
 
 export interface CollectionSpec {
@@ -92,6 +95,18 @@ function definitionOf(spec: CollectionSpec, noise: Noise): CollectionDefinition 
       }
       case 'date':
         return [field.name, { ...shared, type: 'date', min: '2020-01-01' }];
+      case 'integer': {
+        const [first, second] = field.limits;
+        const limits =
+          first === undefined
+            ? {}
+            : second === undefined
+              ? field.hasUpperLimitOnly
+                ? { max: first }
+                : { min: first }
+              : { min: Math.min(first, second), max: Math.max(first, second) };
+        return [field.name, { ...shared, type: 'integer', ...limits, default: limits.min }];
+      }
     }
   });
   return {

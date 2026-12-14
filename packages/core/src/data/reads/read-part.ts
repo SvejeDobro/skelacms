@@ -1,5 +1,6 @@
 import type { FilterOperator } from './filter-operator.ts';
 import type { ReadableField } from './readable-field.ts';
+import type { ValueByKind, ValueKind } from '../value-kind.ts';
 import type { ValueCheck } from './value-check.ts';
 
 /**
@@ -7,14 +8,20 @@ import type { ValueCheck } from './value-check.ts';
  * type (plan repository, ADR 0146), and of the two types of a system column
  * (`system-read-parts.ts`). `READ_PARTS` holds them all.
  */
-export interface ReadPart {
+export interface ReadPart<Kind extends ValueKind> {
+  /**
+   * The kind of its value (ADR 0154). `checkValue` of a query checks it
+   * first, for a value of a filter and for a value of a cursor alike.
+   */
+  readonly kind: Kind;
   /** Which operators a filter has for it (ADR 0075). */
   readonly operators: readonly FilterOperator[];
   /**
    * Holds a value a query compares the field with to the type. The value
-   * is a string that is text and not too long: `checkValue` saw to it.
+   * is of the kind, and a text is text and not too long: `checkValue` saw
+   * to it.
    */
-  readonly checkValue: (field: ReadableField, input: string) => ValueCheck;
+  readonly checkValue: (field: ReadableField, input: ValueByKind[Kind]) => ValueCheck;
   /** Whether a list may be sorted by the field (ADR 0081). */
   readonly isSortable: (field: ReadableField) => boolean;
   /** Whether the empty string counts as no value, as it does for text (ADR 0079). */
@@ -26,3 +33,6 @@ export interface ReadPart {
   /** Whether a row can be without a value of it. */
   readonly canBeEmpty: boolean;
 }
+
+/** The read part of a type of any kind. Its `kind` tells which. */
+export type AnyReadPart = { readonly [Kind in ValueKind]: ReadPart<Kind> }[ValueKind];

@@ -5,7 +5,8 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import type { Tables } from '../database.ts';
 import { runBeforeWrite } from '../hooks/before-write.ts';
 import { columnName, localeTableName, mainTableName } from '../migrations/database-names.ts';
-import { notFound, stored, versionConflict } from '../document-values.ts';
+import { notFound, storedAs, versionConflict } from '../document-values.ts';
+import { withDataPart } from '../field-types/data-parts.ts';
 import type { WorkingContext } from '../request-context.ts';
 import { checkWrite, type WriteProblem, writeRefused } from './check-write.ts';
 import { type DocumentVersion, versionProblem } from './document-version.ts';
@@ -158,7 +159,9 @@ export async function updateDocument<Collection extends CollectionDefinition>(
   const values = Object.fromEntries(
     fields.map(([name, field]) => [
       name,
-      stored((field.localized === true ? rows.locale : rows.main)[columnName(name)]),
+      withDataPart(field, (part) =>
+        storedAs(part.kind, (field.localized === true ? rows.locale : rows.main)[columnName(name)]),
+      ),
     ]),
   );
   // The shape is the collection's by construction: one entry for each field

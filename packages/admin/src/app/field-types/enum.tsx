@@ -1,6 +1,7 @@
 import { Picker } from '../ui/picker.tsx';
 
 import type { FormPart } from './form-part.ts';
+import { textAsTyped } from './text-as-typed.ts';
 
 export const enumForm: FormPart<'enum'> = {
   control: ({ field, shared, texts, label }) => (
@@ -20,6 +21,8 @@ export const enumForm: FormPart<'enum'> = {
     const option = field.options.find((one) => one.value === value);
     return option === undefined ? value : label(option.label, option.value);
   },
+  asTyped: textAsTyped,
+  asSent: (typed) => typed,
   ruleOf: (rule) => rule,
   isLanguage: false,
 };

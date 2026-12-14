@@ -209,6 +209,8 @@ function checkName(collectionId: string, fieldId: string, check: CheckRule): str
       return OBJECT_NAMES.slugFormat(collectionId, fieldId);
     case 'oneOf':
       return OBJECT_NAMES.enumOptions(collectionId, fieldId);
+    case 'range':
+      return OBJECT_NAMES.range(collectionId, fieldId);
   }
 }
 
@@ -504,7 +506,14 @@ function normalizeConstraint(constraint: StorageConstraint): StorageConstraint {
           ? { rule: check.rule, column: check.column, max: check.max }
           : check.rule === 'oneOf'
             ? { rule: check.rule, column: check.column, values: [...check.values] }
-            : { rule: check.rule, column: check.column };
+            : check.rule === 'range'
+              ? {
+                  rule: check.rule,
+                  column: check.column,
+                  ...(check.min === undefined ? {} : { min: check.min }),
+                  ...(check.max === undefined ? {} : { max: check.max }),
+                }
+              : { rule: check.rule, column: check.column };
       return { kind: constraint.kind, name: constraint.name, check: rule };
     }
   }

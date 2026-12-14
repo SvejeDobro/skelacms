@@ -1,14 +1,15 @@
 import { defineConfig } from '@skelacms/core';
 
 import { articles } from './collections/articles/collection.ts';
+import { samples } from './collections/samples/collection.ts';
 
 // The project the tests of this repository are run on (plan repository,
-// ADR 0093): the test collection, its lockfile and its migrations sit next
+// ADR 0093): the test collections, their lockfile and their migrations sit next
 // to this file, as they do in a project of its own.
 export default defineConfig({
   locales: ['hr', 'en'],
   defaultLocale: 'hr',
-  collections: [articles],
+  collections: [articles, samples],
   // One origin whose pages may read the delivery API from a browser (ADR 0101).
   delivery: { corsOrigins: ['https://shop.example'] },
 });

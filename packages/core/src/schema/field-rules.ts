@@ -81,6 +81,28 @@ export const SLUG_PATTERN = '^[a-z0-9]+(?:-[a-z0-9]+)*$';
 /** A date as it is written. That the day exists is a rule no pattern states. */
 export const DATE_PATTERN = '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
 
+/**
+ * The range of an `integer` field: 32 bits with a sign (plan repository,
+ * ADR 0148). It is the range of the column, of GraphQL `Int` and of what a
+ * write takes, so that one value means the same in all three.
+ */
+export const MIN_INTEGER = -2_147_483_648;
+export const MAX_INTEGER = 2_147_483_647;
+
+/**
+ * Whether a value is a whole number an `integer` field can hold. Nothing
+ * is converted: a string is not one. 5.0 is: after JSON is parsed it is
+ * the number 5 (ADR 0154).
+ */
+export function isInteger32(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MIN_INTEGER &&
+    value <= MAX_INTEGER
+  );
+}
+
 /** The rules of a value, for each field type. */
 export interface FieldRulesByType {
   readonly text: {
@@ -93,6 +115,7 @@ export interface FieldRulesByType {
   readonly slug: { readonly type: 'slug'; readonly maxLength: number };
   readonly enum: { readonly type: 'enum'; readonly options: readonly string[] };
   readonly date: { readonly type: 'date'; readonly min?: string; readonly max?: string };
+  readonly integer: { readonly type: 'integer'; readonly min: number; readonly max: number };
 }
 
 export type FieldRules = FieldRulesByType[FieldType];

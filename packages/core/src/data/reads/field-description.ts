@@ -44,6 +44,13 @@ export interface DateDescription extends EveryFieldDescription {
   readonly type: 'date';
 }
 
+export interface IntegerDescription extends EveryFieldDescription {
+  readonly type: 'integer';
+  /** The limits of the field, when its definition names them. */
+  readonly min?: number;
+  readonly max?: number;
+}
+
 /**
  * The description of a field, by its type: what belongs to a type is
  * required there and exists nowhere else, so the compiler ties a member to
@@ -55,6 +62,7 @@ export interface FieldDescriptionByType {
   slug: SlugDescription;
   enum: EnumDescription;
   date: DateDescription;
+  integer: IntegerDescription;
 }
 
 export type FieldDescription = FieldDescriptionByType[FieldType];

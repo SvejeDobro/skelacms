@@ -6,6 +6,7 @@ import type { DataPart } from './data-part.ts';
 import { lengthOf, tooLong } from './text-length.ts';
 
 export const textData: DataPart<'text'> = {
+  kind: 'text',
   columnType: 'text',
   collation: null,
   checks: (field, column) => [
@@ -46,6 +47,7 @@ export const textData: DataPart<'text'> = {
     }),
   readable: (field) => (field.maxLength === undefined ? {} : { maxLength: field.maxLength }),
   read: {
+    kind: 'text',
     operators: ['eq', 'ne', 'in', 'contains', 'startsWith', 'null'],
     checkValue: (_field, input) => ({ ok: true, value: input }),
     // Only when no value of it is longer than a sort key may be: the value

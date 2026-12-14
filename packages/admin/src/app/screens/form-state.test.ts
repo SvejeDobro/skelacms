@@ -1,7 +1,7 @@
 import type { CollectionDescription, EveryFieldDescription, FieldDescription } from '@skelacms/sdk';
 import { describe, expect, test } from 'vitest';
 
-import { changesOf, emptyRequired, sortProblems, valuesOf } from './form-state.ts';
+import { changesOf, emptyRequired, sentOf, sortProblems, valuesOf } from './form-state.ts';
 
 const field = (name: string, more: Partial<EveryFieldDescription> = {}): FieldDescription => ({
   name,
@@ -52,6 +52,32 @@ describe('the values of a form', () => {
     };
 
     expect(Object.keys(valuesOf(document, FIELDS))).toEqual(['title', 'body', 'publishedOn']);
+  });
+});
+
+describe('a field that holds a number (ADR 0154)', () => {
+  const count: FieldDescription = { ...field('count'), type: 'integer' };
+  const fields = [field('title'), count];
+  const document = { id: 'a', _version: 1, _createdAt: '', _updatedAt: '', title: 'Tea', count: 0 };
+
+  test('is in the form as the text of its number, and zero is a value', () => {
+    expect(valuesOf(document, fields)).toEqual({ title: 'Tea', count: '0' });
+    expect(valuesOf({ ...document, count: null }, fields)).toEqual({ title: 'Tea', count: '' });
+  });
+
+  test('is sent as a number, the empty field as null, and a text as the text it is', () => {
+    const base = valuesOf(document, fields);
+    expect(sentOf(changesOf(base, { title: '5', count: '12' }), fields)).toEqual({
+      title: '5',
+      count: 12,
+    });
+    expect(sentOf(changesOf(base, { ...base, count: '' }), fields)).toEqual({ count: null });
+    expect(sentOf(changesOf(base, base), fields)).toEqual({});
+  });
+
+  test('what is no whole number is sent as it was typed, for the server to refuse', () => {
+    const base = valuesOf(document, fields);
+    expect(sentOf(changesOf(base, { ...base, count: '1,5' }), fields)).toEqual({ count: '1,5' });
   });
 });
 

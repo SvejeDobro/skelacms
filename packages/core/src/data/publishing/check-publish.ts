@@ -1,9 +1,10 @@
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import { columnName } from '../migrations/database-names.ts';
+import type { FieldValue } from '../value-kind.ts';
 import { checkStored, type WriteProblem } from '../writes/check-write.ts';
 
-/** The values of one row, by column, as text or nothing. */
-export type StoredRow = Readonly<Record<string, string | null>>;
+/** The values of one row, by column, each of one of the kinds or nothing. */
+export type StoredRow = Readonly<Record<string, FieldValue | null>>;
 
 export interface PublishToCheck {
   readonly collection: CollectionDefinition;
@@ -34,7 +35,7 @@ export interface CheckedPublish {
  * branch is kept on purpose, as that ADR says; it costs nothing, and it
  * holds if a row ever got past both.
  */
-const isEmpty = (value: string | null | undefined): value is null | undefined | '' =>
+const isEmpty = (value: FieldValue | null | undefined): value is null | undefined | '' =>
   value === null || value === undefined || value === '';
 
 /**
@@ -66,7 +67,7 @@ export function checkPublish(publish: PublishToCheck): CheckedPublish {
   });
 
   const problems: WriteProblem[] = [];
-  const check = (name: string, value: string | null | undefined, locale?: string): void => {
+  const check = (name: string, value: FieldValue | null | undefined, locale?: string): void => {
     const field = collection.fields[name];
     if (field === undefined) return;
     const where = locale === undefined ? {} : { locale };

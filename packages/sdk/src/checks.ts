@@ -22,6 +22,9 @@ export function isLength(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
+export const isWholeNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value);
+
 /**
  * One check for every member of a type of the core, and for no other.
  *

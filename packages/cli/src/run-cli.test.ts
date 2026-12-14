@@ -1107,7 +1107,7 @@ export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLoca
 });
 
 describe('the collections of this repository', () => {
-  test('the articles collection and its lockfile pass the check', async () => {
+  test('the test collections and their lockfile pass the check', async () => {
     const out: string[] = [];
     const err: string[] = [];
     const code = await runCli(['schema', 'check', '--config', 'src/testing/skelacms.config.ts'], {
@@ -1120,7 +1120,7 @@ describe('the collections of this repository', () => {
     expect(err).toEqual([]);
     expect(code).toBe(0);
     expect(out).toEqual([
-      '1 collection checked. src/testing/schema.lock.json is up to date, and so is the 1 migration in src/testing/migrations.',
+      '2 collections checked. src/testing/schema.lock.json is up to date, and so are the 2 migrations in src/testing/migrations.',
     ]);
   });
 });

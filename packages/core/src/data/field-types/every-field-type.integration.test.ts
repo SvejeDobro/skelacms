@@ -1,0 +1,434 @@
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { CmsError } from '../../errors/cms-error.ts';
+import type { FieldType } from '../../schema/field-definition.ts';
+import { MAX_INTEGER, MIN_INTEGER } from '../../schema/field-rules.ts';
+import { samples } from '../../testing/collections/samples/collection.ts';
+import { bootstrapDatabase } from '../bootstrap-database.ts';
+import {
+  type AdminHandle,
+  type Database,
+  type DeliveryHandle,
+  openAdminDatabase,
+  openDeliveryDatabase,
+} from '../database.ts';
+import { runMigrations } from '../migrations/run-migrations.ts';
+import { buildStorageModel, EMPTY_STORAGE_MODEL } from '../migrations/storage-model.ts';
+import { migrationBetween } from '../migrations/testing/migration-chain.ts';
+import { parseConnectionString } from '../parse-connection-string.ts';
+import { publishDocument } from '../publishing/publish-document.ts';
+import type { FilterOperator } from '../reads/filter-operator.ts';
+import { listDocuments, readDocument } from '../reads/read-documents.ts';
+import { filterOperatorsOf } from '../reads/read-parts.ts';
+import {
+  type PublishedContext,
+  publishedContext,
+  type RequestContext,
+  type WorkingContext,
+  workingContext,
+} from '../request-context.ts';
+import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
+import { type FieldValue, hasKind, type ValueKind } from '../value-kind.ts';
+import { createDocument } from '../writes/create-document.ts';
+import { updateDocument } from '../writes/update-document.ts';
+
+import { DATA_PARTS } from './data-parts.ts';
+
+// Every field type of the registry, through every door a value comes in or
+// goes out by, on a real database (plan repository, ADR 0154): a write, a
+// read, a filter with each operator of the type, a sort, a cursor and a
+// publish. **At every door a value of every other kind is sent too, and
+// must be refused**: nothing is converted, so the string "5" is no number
+// and the number 5 is no text.
+//
+// The compiler names a registry that lacks a type. It does not name generic
+// code that assumes what a value is. This test does: a type that is added
+// without a sample here does not compile, and one whose values the generic
+// code cannot carry fails.
+
+const NAME = 'skelatest_everytype';
+
+interface Sample {
+  /** The field of the collection "samples". */
+  readonly field: keyof typeof samples.fields;
+  /** Three values, in the order the field sorts them. */
+  readonly values: readonly [FieldValue, FieldValue, FieldValue];
+}
+
+/** For every field type, the fields of "samples" of that type. A type without one does not compile. */
+const SAMPLES: Readonly<Record<FieldType, readonly Sample[]>> = {
+  text: [{ field: 'name', values: ['alfa', 'beta', 'gama'] }],
+  slug: [{ field: 'code', values: ['aaa', 'bbb', 'ccc'] }],
+  // The options sort as text does: by the value, not by the order of the definition.
+  enum: [{ field: 'kind', values: ['large', 'medium', 'small'] }],
+  date: [{ field: 'day', values: ['2026-01-31', '2026-02-01', '2026-12-01'] }],
+  integer: [
+    // As numbers they sort -10, 5, 1000; as text they would sort "-10", "1000", "5".
+    { field: 'count', values: [-10, 5, 1000] },
+    // The ends of 32 bits, and zero, which is a value.
+    { field: 'rank', values: [MIN_INTEGER, 0, MAX_INTEGER] },
+  ],
+};
+
+interface Case extends Sample {
+  readonly type: FieldType;
+  readonly kind: ValueKind;
+}
+
+const CASES: readonly Case[] = (Object.keys(SAMPLES) as FieldType[]).flatMap((type) =>
+  SAMPLES[type].map((sample) => ({ ...sample, type, kind: DATA_PARTS[type].kind })),
+);
+
+/** One value of each kind: what a field of another kind must refuse. */
+const OF_KIND: Readonly<Record<ValueKind, FieldValue>> = { text: '5', number: 5 };
+/** What is of no kind at all. */
+const OF_NO_KIND: readonly unknown[] = [true, false, { value: 5 }, ['5'], [5]];
+
+/** Everything that is not a value of the field of a case. */
+const wrongFor = (one: Case): readonly unknown[] => [
+  ...(Object.keys(OF_KIND) as ValueKind[])
+    .filter((kind) => kind !== one.kind)
+    .map((kind) => OF_KIND[kind]),
+  ...OF_NO_KIND,
+];
+
+let installation: TestInstallation;
+let admin: Database<AdminHandle>;
+let delivery: Database<DeliveryHandle>;
+
+const base = { actor: { kind: 'system' }, locales: ['hr', 'en'], defaultLocale: 'hr' } as const;
+const working = (): WorkingContext =>
+  workingContext({ ...base, locale: 'hr', database: admin.handle });
+const published = (): PublishedContext =>
+  publishedContext({ ...base, locale: 'hr', database: delivery.handle });
+
+/** A document as it was read: only what this test looks at is typed. */
+interface Stored {
+  readonly id: string;
+  readonly [field: string]: unknown;
+}
+
+/** The documents of the test as the working state holds them: three with every value, one with a name only. */
+let documents: readonly Stored[];
+
+async function refusal(action: Promise<unknown>): Promise<CmsError> {
+  try {
+    await action;
+  } catch (error) {
+    if (error instanceof CmsError) return error;
+    throw error;
+  }
+  throw new Error('Expected a refusal.');
+}
+
+const rulesOf = (error: CmsError): unknown =>
+  (error.details as { problems?: readonly { rule: string }[] }).problems?.map(
+    (problem) => problem.rule,
+  );
+
+beforeAll(async () => {
+  installation = await createTestInstallation(NAME);
+  const { roles } = await bootstrapDatabase({ connectionString: installation.deployUrl });
+  const { model } = buildStorageModel([samples]);
+  if (model === undefined) throw new Error('no model');
+  await runMigrations({
+    connectionString: installation.deployUrl,
+    files: migrationBetween(1, 'create_samples', EMPTY_STORAGE_MODEL, model),
+  });
+  const adminUrl = await installation.createLoginUser('server', [roles.admin]);
+  const deliveryUrl = await installation.createLoginUser('api', [roles.delivery]);
+  admin = openAdminDatabase(parseConnectionString(adminUrl, 'the test'));
+  delivery = openDeliveryDatabase(parseConnectionString(deliveryUrl, 'the test'));
+
+  const created: Stored[] = [];
+  for (const index of [0, 1, 2] as const) {
+    const input = Object.fromEntries(CASES.map((one) => [one.field, one.values[index]]));
+    created.push({ ...(await createDocument(working(), samples, input)) });
+  }
+  // Without a value in every field that may be without one.
+  created.push({ ...(await createDocument(working(), samples, { name: 'omega', code: 'zzz' })) });
+  documents = created;
+});
+
+afterAll(async () => {
+  await admin.close();
+  await delivery.close();
+  await installation.dispose();
+});
+
+const valueOf = (document: Stored, one: Case): FieldValue | null => {
+  const value = document[one.field];
+  if (value === null) return null;
+  if (!hasKind(one.kind, value)) throw new Error(`"${one.field}" came back as another kind.`);
+  return value;
+};
+
+/** The ids of the documents that pass, in the order they were created. */
+const idsWhere = (one: Case, passes: (value: FieldValue | null) => boolean): string[] =>
+  documents.filter((document) => passes(valueOf(document, one))).map((document) => document.id);
+
+const below = (value: FieldValue | null, limit: FieldValue): boolean =>
+  value !== null && value < limit;
+const above = (value: FieldValue | null, limit: FieldValue): boolean =>
+  value !== null && value > limit;
+const lowered = (value: FieldValue | null): string | undefined =>
+  typeof value === 'string' ? value.toLowerCase() : undefined;
+
+/**
+ * What each operator is asked with, from the three values of a case, and
+ * which values it finds: the same question answered here, without SQL. An
+ * operator that is added does not compile until it is here.
+ */
+const OPERATORS: Readonly<
+  Record<
+    FilterOperator,
+    (values: Sample['values']) => {
+      readonly asked: unknown;
+      readonly passes: (value: FieldValue | null) => boolean;
+    }
+  >
+> = {
+  eq: ([, mid]) => ({ asked: mid, passes: (value) => value === mid }),
+  // Also a field without a value (ADR 0075).
+  ne: ([, mid]) => ({ asked: mid, passes: (value) => value !== mid }),
+  in: ([low, , high]) => ({
+    asked: [low, high],
+    passes: (value) => value === low || value === high,
+  }),
+  lt: ([, mid]) => ({ asked: mid, passes: (value) => below(value, mid) }),
+  lte: ([, mid]) => ({ asked: mid, passes: (value) => below(value, mid) || value === mid }),
+  gt: ([, mid]) => ({ asked: mid, passes: (value) => above(value, mid) }),
+  gte: ([, mid]) => ({ asked: mid, passes: (value) => above(value, mid) || value === mid }),
+  contains: ([, mid]) => {
+    const part = String(mid).slice(1);
+    return { asked: part, passes: (value) => lowered(value)?.includes(part) === true };
+  },
+  startsWith: ([, mid]) => {
+    const start = String(mid).slice(0, 2);
+    return { asked: start, passes: (value) => lowered(value)?.startsWith(start) === true };
+  },
+  null: () => ({ asked: true, passes: (value) => value === null }),
+};
+
+/** The ids in the order a sort by the field gives: by the value, a document without one last, the id as the last key. */
+function sortedIds(one: Case, direction: 'asc' | 'desc'): string[] {
+  const sign = direction === 'asc' ? 1 : -1;
+  return [...documents]
+    .sort((left, right) => {
+      const a = valueOf(left, one);
+      const b = valueOf(right, one);
+      if (a === null || b === null) {
+        if (a === null && b === null) return sign * (left.id < right.id ? -1 : 1);
+        return a === null ? 1 : -1;
+      }
+      if (a === b) return sign * (left.id < right.id ? -1 : 1);
+      return sign * (a < b ? -1 : 1);
+    })
+    .map((document) => document.id);
+}
+
+async function everyPage(
+  context: RequestContext,
+  input: Record<string, unknown>,
+): Promise<{ ids: string[]; cursors: string[] }> {
+  const ids: string[] = [];
+  const cursors: string[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < 10; page += 1) {
+    const list = await listDocuments(context, samples, { ...input, limit: 1, after });
+    ids.push(...list.documents.map((document) => document.id));
+    if (list.nextCursor === undefined) return { ids, cursors };
+    cursors.push(list.nextCursor);
+    after = list.nextCursor;
+  }
+  throw new Error('The list has no last page.');
+}
+
+/** A cursor with the value of its first sort key replaced, and everything else as it was. */
+function forged(cursor: string, value: unknown): string {
+  const read = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
+    k: unknown[];
+  };
+  return Buffer.from(JSON.stringify({ ...read, k: [value, ...read.k.slice(1)] }), 'utf8').toString(
+    'base64url',
+  );
+}
+
+describe('the samples cover the registry', () => {
+  test('every field type of the registry has a field in "samples", and every field of "samples" is a case', () => {
+    expect(Object.keys(SAMPLES)).toEqual(Object.keys(DATA_PARTS));
+    for (const type of Object.keys(SAMPLES) as FieldType[]) {
+      expect(SAMPLES[type].length, type).toBeGreaterThan(0);
+      for (const sample of SAMPLES[type]) expect(samples.fields[sample.field].type).toBe(type);
+    }
+    expect(CASES.map((one) => one.field).sort()).toEqual(Object.keys(samples.fields).sort());
+  });
+
+  test('every kind of value has a type in the registry, so every field meets a value of another kind', () => {
+    expect([...new Set(CASES.map((one) => one.kind))].sort()).toEqual(Object.keys(OF_KIND).sort());
+    for (const one of CASES) {
+      for (const value of one.values) expect(hasKind(one.kind, value), one.field).toBe(true);
+      expect(wrongFor(one).some((value) => hasKind(one.kind, value))).toBe(false);
+    }
+  });
+});
+
+describe.each(CASES)('$type: the field "$field"', (one) => {
+  describe('a write', () => {
+    test('what was written is what the create answers, of the same kind', () => {
+      for (const index of [0, 1, 2] as const) {
+        expect(documents[index]?.[one.field]).toBe(one.values[index]);
+      }
+    });
+
+    test('a create with a value of another kind is refused as a problem of its type, and writes nothing', async () => {
+      for (const wrong of wrongFor(one)) {
+        const input = { name: 'nova', code: 'nova', [one.field]: wrong };
+        const error = await refusal(createDocument(working(), samples, input));
+        expect(error.code, JSON.stringify(wrong)).toBe('VALIDATION_FAILED');
+        expect(error.details, JSON.stringify(wrong)).toMatchObject({
+          problems: [{ field: one.field, rule: 'type' }],
+        });
+      }
+      expect((await listDocuments(working(), samples, {})).documents).toHaveLength(
+        documents.length,
+      );
+    });
+
+    test('an update with a value of another kind is refused the same way, and the document stays as it was', async () => {
+      const [first] = documents;
+      if (first === undefined) throw new Error('no document');
+      for (const wrong of wrongFor(one)) {
+        const error = await refusal(
+          updateDocument(working(), samples, { id: first.id, version: 1 }, { [one.field]: wrong }),
+        );
+        expect(error.code, JSON.stringify(wrong)).toBe('VALIDATION_FAILED');
+        expect(rulesOf(error), JSON.stringify(wrong)).toEqual(['type']);
+      }
+      const now = await readDocument(working(), samples, first.id);
+      expect(now._version).toBe(1);
+      expect(now[one.field]).toBe(one.values[0]);
+    });
+  });
+
+  describe('a read', () => {
+    test('one document and a list give the value back as it was written, of the same kind', async () => {
+      const list = await listDocuments(working(), samples, {});
+      for (const index of [0, 1, 2] as const) {
+        const id = documents[index]?.id ?? '';
+        const read = await readDocument(working(), samples, id);
+        const listed = list.documents.find((document) => document.id === id);
+        expect(read[one.field]).toBe(one.values[index]);
+        expect(listed?.[one.field]).toBe(one.values[index]);
+        expect(hasKind(one.kind, read[one.field])).toBe(true);
+      }
+    });
+  });
+
+  describe('a filter', () => {
+    const operators = filterOperatorsOf(one.type);
+
+    test.each(operators)('"%s" finds what it should', async (operator) => {
+      const { asked, passes } = OPERATORS[operator](one.values);
+      const { documents: found } = await listDocuments(working(), samples, {
+        filter: { [one.field]: { [operator]: asked } },
+        sort: [{ field: '_createdAt', direction: 'asc' }],
+      });
+      expect(found.map((document) => document.id)).toEqual(idsWhere(one, passes));
+    });
+
+    test.each(operators.filter((operator) => operator !== 'null'))(
+      '"%s" refuses a value of another kind, and reads nothing',
+      async (operator) => {
+        for (const wrong of wrongFor(one)) {
+          // In a list, beside a value that is right: every item is checked.
+          const asked = operator === 'in' ? [one.values[0], wrong] : wrong;
+          const error = await refusal(
+            listDocuments(working(), samples, { filter: { [one.field]: { [operator]: asked } } }),
+          );
+          expect(error.code, JSON.stringify(wrong)).toBe('VALIDATION_FAILED');
+          expect(rulesOf(error), JSON.stringify(wrong)).toEqual(['type']);
+        }
+      },
+    );
+  });
+
+  describe('a sort and a cursor', () => {
+    test.each(['asc', 'desc'] as const)(
+      '%s: the pages follow the order of the values, one document a page',
+      async (direction) => {
+        const sort = [{ field: one.field, direction }];
+        const { ids } = await everyPage(working(), { sort });
+        expect(ids).toEqual(sortedIds(one, direction));
+      },
+    );
+
+    test('a cursor whose value is of another kind is refused as no cursor of this list', async () => {
+      const sort = [{ field: one.field, direction: 'asc' }];
+      const { cursors } = await everyPage(working(), { sort });
+      const [first] = cursors;
+      if (first === undefined) throw new Error('no cursor');
+      // The cursor as it was handed out is read; so is one forged with its own value.
+      expect(forged(first, one.values[0])).toBe(first);
+
+      for (const wrong of wrongFor(one)) {
+        const error = await refusal(
+          listDocuments(working(), samples, { sort, limit: 1, after: forged(first, wrong) }),
+        );
+        expect(error.code, JSON.stringify(wrong)).toBe('VALIDATION_FAILED');
+        expect(rulesOf(error), JSON.stringify(wrong)).toEqual(['cursor']);
+      }
+    });
+  });
+});
+
+describe('a publish', () => {
+  beforeAll(async () => {
+    for (const document of documents) {
+      await publishDocument(working(), samples, { id: document.id, version: 1 });
+    }
+  });
+
+  test.each(CASES)(
+    '$type: "$field" is published as it was written, and the delivery role reads, filters and sorts it',
+    async (one) => {
+      for (const index of [0, 1, 2] as const) {
+        const read = await readDocument(published(), samples, documents[index]?.id ?? '');
+        expect(read[one.field]).toBe(one.values[index]);
+        expect(hasKind(one.kind, read[one.field])).toBe(true);
+      }
+
+      const { asked, passes } = OPERATORS.eq(one.values);
+      const found = await listDocuments(published(), samples, {
+        filter: { [one.field]: { eq: asked } },
+      });
+      expect(found.documents.map((document) => document.id)).toEqual(idsWhere(one, passes));
+
+      const sort = [{ field: one.field, direction: 'desc' }];
+      const { ids, cursors } = await everyPage(published(), { sort });
+      expect(ids).toEqual(sortedIds(one, 'desc'));
+
+      const [first] = cursors;
+      if (first === undefined) throw new Error('no cursor');
+      for (const wrong of wrongFor(one)) {
+        const refusals = await Promise.all([
+          refusal(listDocuments(published(), samples, { filter: { [one.field]: { eq: wrong } } })),
+          refusal(
+            listDocuments(published(), samples, { sort, limit: 1, after: forged(first, wrong) }),
+          ),
+        ]);
+        expect(refusals.map(rulesOf), JSON.stringify(wrong)).toEqual([['type'], ['cursor']]);
+      }
+    },
+  );
+
+  test('a document without a value in a field is published without one', async () => {
+    const empty = documents[3];
+    if (empty === undefined) throw new Error('no document');
+    const read = await readDocument(published(), samples, empty.id);
+    for (const one of CASES.filter((candidate) => empty[candidate.field] === null)) {
+      expect(read[one.field], one.field).toBeNull();
+    }
+    expect(CASES.filter((candidate) => empty[candidate.field] === null).length).toBeGreaterThan(0);
+  });
+});

@@ -62,12 +62,19 @@ describe('the registry of the SDK', () => {
       true,
     );
     expect(isFieldDescription({ ...every, type: 'date' })).toBe(true);
+    expect(isFieldDescription({ ...every, type: 'integer' })).toBe(true);
+    expect(isFieldDescription({ ...every, type: 'integer', min: -10, max: 1000 })).toBe(true);
+    // A limit is a whole number, as it stands.
+    expect(isFieldDescription({ ...every, type: 'integer', min: '1' })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'integer', max: 1.5 })).toBe(false);
   });
 
   test('what belongs to another type is refused, so the value is what its type says', () => {
     expect(isFieldDescription({ ...every, type: 'text', options: [{ value: 'a' }] })).toBe(false);
     expect(isFieldDescription({ ...every, type: 'text', from: 'title' })).toBe(false);
     expect(isFieldDescription({ ...every, type: 'date', maxLength: 5 })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'integer', maxLength: 5 })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'text', min: 1 })).toBe(false);
     expect(isFieldDescription({ ...every, type: 'enum', options: [], multiline: true })).toBe(
       false,
     );

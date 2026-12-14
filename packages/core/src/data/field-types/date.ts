@@ -7,6 +7,7 @@ import type { DataPart } from './data-part.ts';
 // The golden example of a field type in the data layer (plan repository,
 // ADR 0146): how a date is stored, written and read is in this object.
 export const dateData: DataPart<'date'> = {
+  kind: 'text',
   columnType: 'date',
   collation: null,
   // The type of the column is the rule: PostgreSQL holds no day that does not exist.
@@ -30,6 +31,7 @@ export const dateData: DataPart<'date'> = {
   describe: (_field, every) => describedAs('date', every, {}),
   readable: () => ({}),
   read: {
+    kind: 'text',
     operators: ['eq', 'ne', 'in', 'lt', 'lte', 'gt', 'gte', 'null'],
     checkValue: (_field, input) =>
       isIsoDate(input)

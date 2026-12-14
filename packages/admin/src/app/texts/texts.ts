@@ -119,6 +119,7 @@ export type KnownRule =
   | 'format'
   | 'formatSlug'
   | 'formatDate'
+  | 'typeInteger'
   | 'min'
   | 'max'
   | 'generated'

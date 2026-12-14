@@ -4,7 +4,13 @@ import { CmsError } from '../../errors/cms-error.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { FieldDefinitions } from '../../schema/field-definition.ts';
 import { articles } from '../../testing/collections/articles/collection.ts';
-import { checkWrite, MAX_TEXT_BYTES, type WriteToCheck, writeRefused } from './check-write.ts';
+import {
+  checkStored,
+  checkWrite,
+  MAX_TEXT_BYTES,
+  type WriteToCheck,
+  writeRefused,
+} from './check-write.ts';
 
 const valid = { title: 'Naslov', status: 'idea' };
 
@@ -486,5 +492,90 @@ describe('the error of a refused write', () => {
     expect(error.message).toContain('2 problems');
     expect(error.details).toEqual({ collection: 'articles', problems: result.problems });
     expect(() => JSON.stringify(error.details)).not.toThrow();
+  });
+});
+
+describe('the kind of a value (ADR 0154)', () => {
+  const notes = collection({
+    title: { id: 'fld_aaaaaaab', type: 'text', maxLength: 5 },
+    count: { id: 'fld_aaaaaaac', type: 'integer', min: -10, max: 1000 },
+    rank: { id: 'fld_aaaaaaad', type: 'integer', default: 7 },
+  });
+  const on = { collection: notes };
+  const updating = { collection: notes, operation: 'update' } as const;
+
+  test('a whole number is written as it is, and a literal default is a number', () => {
+    expect(values({ count: 5 }, on)).toEqual({ count: 5, rank: 7 });
+    expect(values({ count: -10, rank: 0 }, on)).toEqual({ count: -10, rank: 0 });
+    expect(values({ count: 1000 }, updating)).toEqual({ count: 1000 });
+  });
+
+  test('5.0 is 5 once JSON is parsed, and is accepted', () => {
+    expect(values(JSON.parse('{"count": 5.0, "rank": -0}'), on)).toEqual({ count: 5, rank: -0 });
+  });
+
+  test('zero is a value: it satisfies a required field and is no empty field', () => {
+    const required = collection({
+      rank: { id: 'fld_aaaaaaad', type: 'integer', required: 'always' },
+    });
+    expect(values({ rank: 0 }, { collection: required })).toEqual({ rank: 0 });
+    expect(problems({}, { collection: required })).toEqual(['rank: required']);
+    expect(problems({ rank: null }, { collection: required })).toEqual(['rank: required']);
+  });
+
+  test('null clears an integer', () => {
+    expect(values({ count: null }, updating)).toEqual({ count: null });
+  });
+
+  test.each(['5', '', ' ', '5.0', '0x10', 'five', true, false, [5], ['5'], { value: 5 }, {}])(
+    'an integer field refuses %j: nothing is converted into a number',
+    (value) => {
+      expect(problems({ count: value }, on)).toEqual(['count: type']);
+      expect(problems({ count: value }, updating)).toEqual(['count: type']);
+    },
+  );
+
+  test.each([5.5, -0.1, 1e-7, NaN, Infinity, -Infinity, 2_147_483_648, -2_147_483_649, 1e21])(
+    'an integer field refuses %d: a number, and not a whole one of 32 bits; nothing is rounded',
+    (value) => {
+      expect(problems({ rank: value }, on)).toEqual(['rank: type']);
+    },
+  );
+
+  test('the ends of 32 bits are values, and the limits of the field are its own rules', () => {
+    expect(values({ rank: 2_147_483_647 }, updating)).toEqual({ rank: 2_147_483_647 });
+    expect(values({ rank: -2_147_483_648 }, updating)).toEqual({ rank: -2_147_483_648 });
+    expect(problems({ count: -11 }, on)).toEqual(['count: min']);
+    expect(problems({ count: 1001 }, on)).toEqual(['count: max']);
+  });
+
+  test.each([5, 0, 5.5, NaN, true, false, ['a'], { value: 'a' }])(
+    'a text field refuses %j: nothing is converted into text',
+    (value) => {
+      expect(problems({ title: value }, on)).toEqual(['title: type']);
+    },
+  );
+
+  test('the kind is checked before anything else looks at the value', () => {
+    // A number that would be too long as text, and an array that would be
+    // too large: neither is measured, both are of the wrong kind.
+    expect(problems({ title: 123_456_789 }, on)).toEqual(['title: type']);
+    expect(problems({ title: ['x'.repeat(MAX_TEXT_BYTES + 1)] }, on)).toEqual(['title: type']);
+  });
+
+  test('a message never repeats the value', () => {
+    const result = check({ count: 123_456, rank: 98_765.5, title: 424_242 }, on);
+    if (result.ok) throw new Error('accepted');
+    expect(result.problems.map((problem) => problem.rule)).toEqual(['type', 'max', 'type']);
+    expect(JSON.stringify(result.problems)).not.toMatch(/123456|98765|424242/);
+  });
+
+  test('what a row holds is of the kind of its field, or the program is at fault', () => {
+    const { count, title } = notes.fields;
+    if (count === undefined || title === undefined) throw new Error('no field');
+    expect(checkStored('count', count, 5)).toBeUndefined();
+    expect(checkStored('count', count, 5000)).toMatchObject({ rule: 'max' });
+    expect(() => checkStored('count', count, '5')).toThrow(TypeError);
+    expect(() => checkStored('title', title, 5)).toThrow(TypeError);
   });
 });

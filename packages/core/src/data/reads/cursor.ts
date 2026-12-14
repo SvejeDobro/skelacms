@@ -5,6 +5,7 @@ import { MAX_SORTABLE_TEXT_LENGTH } from '../../schema/field-rules.ts';
 import type { Perspective } from '../../schema/infer-document.ts';
 import { isPlainObject } from '../shown-key.ts';
 import { UUID_AS_STORED } from '../uuid.ts';
+import { type FieldValue, hasKind } from '../value-kind.ts';
 import { checkValue } from './check-value.ts';
 import { fitsASortKey, isSortable, MAX_SORT_KEYS, type SortKey } from './sort-key.ts';
 
@@ -20,8 +21,8 @@ import { fitsASortKey, isSortable, MAX_SORT_KEYS, type SortKey } from './sort-ke
  *
  * Security-critical. The rules it keeps:
  * - nothing of a cursor is used before all of it has passed;
- * - a value has the type of its sort field, checked by the function that
- *   checks a value of a filter, and the id is a uuid as the database
+ * - a value has the kind and the type of its sort field, checked by the
+ *   function that checks a value of a filter (ADR 0154), and the id is a uuid as the database
  *   writes one;
  * - a cursor belongs to one list, by a fingerprint, and the cursor of
  *   another list is refused, not reinterpreted;
@@ -64,7 +65,7 @@ export const MAX_CURSOR_LENGTH = Math.ceil(
 
 /** Where a page starts: after the row with these values of the sort keys, without the last key, and this id. */
 export interface CursorPosition {
-  readonly values: readonly (string | null)[];
+  readonly values: readonly (FieldValue | null)[];
   readonly id: string;
 }
 
@@ -143,7 +144,7 @@ export function readCursor(
   const fields = sort.slice(0, -1);
   if (sort.at(-1)?.field.type !== 'id') return undefined;
   if (!Array.isArray(sent) || sent.length !== fields.length) return undefined;
-  const values: (string | null)[] = [];
+  const values: (FieldValue | null)[] = [];
   for (const [index, key] of fields.entries()) {
     const value: unknown = sent[index];
     if (value === null) {
@@ -154,8 +155,10 @@ export function readCursor(
     // What the database wrote, as it wrote it: no value is rewritten on the way in.
     if (!result.ok || result.value !== value) return undefined;
     // And no longer than a value of a sort key can be (ADR 0081): the limit
-    // of a value and the limit of the cursor come from the same number.
-    if (!isSortable(key.field) || !fitsASortKey(result.value)) return undefined;
+    // of a value and the limit of the cursor come from the same number. It
+    // is a limit of text: a number has a size of its own, which is smaller.
+    if (!isSortable(key.field)) return undefined;
+    if (hasKind('text', result.value) && !fitsASortKey(result.value)) return undefined;
     values.push(result.value);
   }
   return { values, id };

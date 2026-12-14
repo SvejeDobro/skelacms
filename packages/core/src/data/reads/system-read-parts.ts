@@ -8,7 +8,8 @@ import { refused } from './value-check.ts';
 
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
-export const idRead: ReadPart = {
+export const idRead: ReadPart<'text'> = {
+  kind: 'text',
   operators: ['eq', 'in'],
   checkValue: (_field, input) =>
     UUID_AS_SENT.test(input)
@@ -25,7 +26,8 @@ export const idRead: ReadPart = {
  * A system time never is empty where a query names it: `_publishedAt` is
  * a field of a query in `published` only, where its column is NOT NULL.
  */
-export const timeRead: ReadPart = {
+export const timeRead: ReadPart<'text'> = {
+  kind: 'text',
   operators: ['lt', 'lte', 'gt', 'gte'],
   checkValue: (_field, input) =>
     TIME.test(input) && !Number.isNaN(Date.parse(input)) && new Date(input).toISOString() === input

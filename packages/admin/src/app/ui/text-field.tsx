@@ -30,6 +30,11 @@ export interface TextFieldProps {
    * language of the page.
    */
   readonly lang?: string;
+  /**
+   * The field takes a number: a keyboard with digits where the device has
+   * one. It is still text that is typed, and nothing is refused here.
+   */
+  readonly numeric?: boolean;
 }
 
 /**
@@ -45,6 +50,7 @@ export function TextField({
   description,
   problems = [],
   lang,
+  numeric = false,
 }: TextFieldProps) {
   return (
     <AriaTextField
@@ -62,7 +68,11 @@ export function TextField({
       {multiline ? (
         <TextArea className={`${styles['input'] ?? ''} ${styles['multiline'] ?? ''}`} lang={lang} />
       ) : (
-        <Input className={styles['input'] ?? ''} lang={lang} />
+        <Input
+          className={styles['input'] ?? ''}
+          lang={lang}
+          {...(numeric ? { inputMode: 'numeric' as const } : {})}
+        />
       )}
       {description === undefined ? null : (
         <Text slot="description" className={styles['description'] ?? ''}>

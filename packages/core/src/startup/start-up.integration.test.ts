@@ -17,6 +17,7 @@ import { createDocument } from '../data/writes/create-document.ts';
 import { CmsError } from '../errors/cms-error.ts';
 import type { ErrorCode } from '../errors/error-codes.ts';
 import { articles } from '../testing/collections/articles/collection.ts';
+import { samples } from '../testing/collections/samples/collection.ts';
 import {
   type StartedServer,
   type StartupInput,
@@ -39,7 +40,7 @@ const MIGRATIONS = readdirSync(join(PROJECT, 'migrations')).map((name) => ({
   name,
   content: readFileSync(join(PROJECT, 'migrations', name), 'utf8'),
 }));
-const CONFIG = { locales: ['hr', 'en'], defaultLocale: 'hr', collections: [articles] };
+const CONFIG = { locales: ['hr', 'en'], defaultLocale: 'hr', collections: [articles, samples] };
 /** Not a secret: the password of every user the test helper makes. It must never be printed all the same. */
 const PASSWORD = 'skelacms-test';
 
@@ -269,7 +270,7 @@ describe('what needs no database is checked first, and connects to nothing', () 
       const codes = await refusedAt(
         start(
           { ...nowhere, SKELACMS_ENV: environment, SKELACMS_MIGRATE_ON_START: 'false' },
-          { config: { ...CONFIG, collections: [broken] } },
+          { config: { ...CONFIG, collections: [broken, samples] } },
         ),
         'definitions',
       );
@@ -286,7 +287,7 @@ describe('what needs no database is checked first, and connects to nothing', () 
 
     expect(
       await refusedAt(
-        start(nowhere, { config: { ...CONFIG, collections: [changed] } }),
+        start(nowhere, { config: { ...CONFIG, collections: [changed, samples] } }),
         'lockfile',
       ),
     ).toEqual(['CONFIG_LOCKFILE_OUT_OF_DATE']);
@@ -316,7 +317,7 @@ describe('what needs no database is checked first, and connects to nothing', () 
     const codes = await refusedAt(
       start(
         { ...nowhere, SKELACMS_ENV: 'development', DATABASE_OWNER_URL: installation.deployUrl },
-        { config: { ...CONFIG, collections: [changed] } },
+        { config: { ...CONFIG, collections: [changed, samples] } },
       ),
       'migrate',
     );
@@ -408,6 +409,7 @@ describe('migrating at startup (ADR 0047, 0094)', () => {
     expect(filesRead).toBe(1);
     expect(server.migrated?.migrations.map((migration) => migration.file)).toEqual([
       '0001_create_articles.sql',
+      '0002_create_samples.sql',
     ]);
     expect(server.migrated?.storageHash).toBe(server.storageHash);
     expect(await sessionsOf(installation.deployUrl)).toBe(0);
@@ -421,7 +423,7 @@ describe('migrating at startup (ADR 0047, 0094)', () => {
     const server = await start(development());
 
     expect(server.migrated?.migrations).toEqual([]);
-    expect(server.migrated?.alreadyApplied).toBe(1);
+    expect(server.migrated?.alreadyApplied).toBe(2);
   });
 
   test('production does not migrate: a database that is behind stops it, and the refusal names the command', async () => {
@@ -456,7 +458,7 @@ describe('migrating at startup (ADR 0047, 0094)', () => {
     const server = await start(
       production({ SKELACMS_MIGRATE_ON_START: 'true', DATABASE_OWNER_URL: installation.deployUrl }),
     );
-    expect(server.migrated?.migrations).toHaveLength(1);
+    expect(server.migrated?.migrations).toHaveLength(2);
   });
 
   test('a user of the server given as the one that deploys cannot migrate, and nothing is changed', async () => {
@@ -484,7 +486,7 @@ describe("the server's own connections (ADR 0046)", () => {
   test('in development the same is one warning per problem, and the server starts', async () => {
     const server = await start(development({ DATABASE_ADMIN_URL: installation.superuserUrl }));
 
-    expect(server.migrated?.migrations).toHaveLength(1);
+    expect(server.migrated?.migrations).toHaveLength(2);
     expect(warnings.length).toBeGreaterThan(1);
     expect(new Set(warnings.map((warning) => `${warning.step} ${warning.code}`))).toEqual(
       new Set(['connections DB_UNSAFE_CONNECTION']),

@@ -5,9 +5,12 @@ import type {
   RequestProblem,
 } from '@skelacms/sdk';
 
+import { withFormPart } from '../field-types/form-parts.ts';
+
 // What a form knows, as plain functions (plan repository, ADR 0058, 0097,
-// 0135, 0136). A form holds every value as text: the empty text is "no
-// value", which the API writes as null (0097).
+// 0135, 0136, 0154). A form holds every value as text, as the editor typed
+// it: the empty text is "no value", which the API writes as null (0097),
+// and the part of a field type turns a text into the value that is sent.
 
 /** The values of a form, by the name of the field. */
 export type FormValues = Readonly<Record<string, string>>;
@@ -20,7 +23,12 @@ export function valuesOf(
   return Object.fromEntries(
     fields.map((field) => {
       const value = document?.[field.name];
-      return [field.name, typeof value === 'string' ? value : ''];
+      return [
+        field.name,
+        value === undefined || value === null
+          ? ''
+          : withFormPart(field, (part) => part.asTyped(value)),
+      ];
     }),
   );
 }
@@ -36,6 +44,28 @@ export function changesOf(base: FormValues, current: FormValues): Record<string,
     if (value !== (base[name] ?? '')) changes[name] = value === '' ? null : value;
   }
   return changes;
+}
+
+/**
+ * The changes of a form as a save sends them: each text as the value of
+ * its field type (a number for an integer), and null as it is.
+ */
+export function sentOf(
+  changes: Readonly<Record<string, string | null>>,
+  fields: readonly FieldDescription[],
+): Record<string, string | number | null> {
+  const byName = new Map(fields.map((field) => [field.name, field]));
+  return Object.fromEntries(
+    Object.entries(changes).map(([name, typed]) => {
+      const field = byName.get(name);
+      return [
+        name,
+        typed === null || field === undefined
+          ? typed
+          : withFormPart(field, (part) => part.asSent(typed)),
+      ];
+    }),
+  );
 }
 
 /**

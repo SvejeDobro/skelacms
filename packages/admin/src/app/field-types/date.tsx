@@ -1,6 +1,7 @@
 import { DateField } from '../ui/date-field.tsx';
 
 import type { FormPart } from './form-part.ts';
+import { textAsTyped } from './text-as-typed.ts';
 
 // The golden example of a field type in the admin (plan repository,
 // ADR 0146): everything the admin knows of a date is in this object. Its
@@ -8,6 +9,8 @@ import type { FormPart } from './form-part.ts';
 export const dateForm: FormPart<'date'> = {
   control: ({ shared }) => <DateField {...shared} />,
   shown: (_field, value) => value,
+  asTyped: textAsTyped,
+  asSent: (typed) => typed,
   ruleOf: (rule) => (rule === 'format' ? 'formatDate' : rule),
   isLanguage: false,
 };

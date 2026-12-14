@@ -10,6 +10,7 @@ import { lengthOf, tooLong } from './text-length.ts';
 const SLUG_FORMAT = new RegExp(SLUG_PATTERN);
 
 export const slugData: DataPart<'slug'> = {
+  kind: 'text',
   columnType: 'text',
   // Compared byte by byte (ADR 0077).
   collation: 'C',
@@ -40,6 +41,7 @@ export const slugData: DataPart<'slug'> = {
     describedAs('slug', every, { maxLength: slugLimit(field), from: field.from }),
   readable: (field) => ({ maxLength: slugLimit(field) }),
   read: {
+    kind: 'text',
     operators: ['eq', 'ne', 'in', 'startsWith', 'null'],
     checkValue: (_field, input) => ({ ok: true, value: input }),
     isSortable: (field) =>
