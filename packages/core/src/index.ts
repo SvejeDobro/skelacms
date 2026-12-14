@@ -149,7 +149,12 @@ export type {
   ProjectDescription,
   ProjectToDescribe,
 } from './data/reads/describe-project.ts';
-export type { FieldDescription, OptionDescription } from './data/reads/field-description.ts';
+export type {
+  EveryFieldDescription,
+  FieldDescription,
+  FieldDescriptionByType,
+  OptionDescription,
+} from './data/reads/field-description.ts';
 export { readableFields } from './data/reads/readable-fields.ts';
 export type { ReadableField, ReadableType } from './data/reads/readable-field.ts';
 export { isSortable } from './data/reads/sort-key.ts';

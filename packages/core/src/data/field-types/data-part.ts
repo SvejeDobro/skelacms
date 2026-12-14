@@ -1,6 +1,6 @@
 import type { FieldDefinitionByType, FieldType } from '../../schema/field-definition.ts';
 import type { CheckRule, ColumnCollation, ColumnType } from '../migrations/storage-column.ts';
-import type { FieldDescriptionByType } from '../reads/field-description.ts';
+import type { EveryFieldDescription, FieldDescriptionByType } from '../reads/field-description.ts';
 import type { ReadableField } from '../reads/readable-field.ts';
 import type { ReadPart } from '../reads/read-part.ts';
 import type { Found } from '../writes/write-rule.ts';
@@ -36,8 +36,14 @@ export interface DataPart<Type extends FieldType> {
     field: FieldDefinitionByType[Type],
     value: string,
   ) => Found | undefined;
-  /** What the admin is told of a field of this type, besides what it is told of every field. */
-  readonly describe: (field: FieldDefinitionByType[Type]) => FieldDescriptionByType;
+  /**
+   * What the admin is told of a field of this type: what it is told of
+   * every field, given here, and what only this type says.
+   */
+  readonly describe: (
+    field: FieldDefinitionByType[Type],
+    every: EveryFieldDescription,
+  ) => FieldDescriptionByType[Type];
   /** What a query must know of the field to check a value against it. */
   readonly readable: (
     field: FieldDefinitionByType[Type],

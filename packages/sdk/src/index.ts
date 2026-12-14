@@ -2,7 +2,9 @@
 // client of the admin API. The client for frontends is a later one.
 export type {
   CollectionDescription,
+  EveryFieldDescription,
   FieldDescription,
+  FieldDescriptionByType,
   FieldType,
   OptionDescription,
   ProjectDescription,

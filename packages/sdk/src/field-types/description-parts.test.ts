@@ -2,7 +2,8 @@ import type { FieldType } from '@skelacms/core';
 import { describe, expect, test } from 'vitest';
 
 import type { DescriptionPart } from './description-part.ts';
-import { DESCRIPTION_PARTS, isFieldType } from './description-parts.ts';
+import { EVERY_FIELD_CHECKS } from './every-field.ts';
+import { DESCRIPTION_PARTS, isFieldDescription, isFieldType } from './description-parts.ts';
 
 describe('the registry of the SDK', () => {
   test('does not compile without one field type, nor with a part that lacks its member', () => {
@@ -12,12 +13,24 @@ describe('the registry of the SDK', () => {
       enum: DESCRIPTION_PARTS.enum,
     };
     // @ts-expect-error A registry must have a part for every field type.
-    const incomplete: Readonly<Record<FieldType, DescriptionPart>> = withoutDate;
-    // @ts-expect-error A part must say whether a description is complete.
-    const empty: DescriptionPart = {};
+    const incomplete: { readonly [Type in FieldType]: DescriptionPart<Type> } = withoutDate;
+    // @ts-expect-error A part must have the checks of its description.
+    const empty: DescriptionPart<'date'> = {};
+    const withoutOptions = { ...EVERY_FIELD_CHECKS, type: () => true };
+    // @ts-expect-error The options of an enum must have a check.
+    const enumWithoutOptions: DescriptionPart<'enum'> = { checks: withoutOptions };
+    const dateWithOptions: DescriptionPart<'date'> = {
+      checks: {
+        ...DESCRIPTION_PARTS.date.checks,
+        // @ts-expect-error A date has no options to check.
+        options: () => true,
+      },
+    };
 
     expect(Object.keys(incomplete)).not.toContain('date');
     expect(empty).toEqual({});
+    expect(Object.keys(enumWithoutOptions.checks)).not.toContain('options');
+    expect(Object.keys(dateWithOptions.checks)).toContain('options');
   });
 
   test('knows a field type by its own keys only', () => {
@@ -27,12 +40,45 @@ describe('the registry of the SDK', () => {
     expect(isFieldType(undefined)).toBe(false);
   });
 
-  test('an enum needs its options and a slug its source; a text and a date need nothing more', () => {
-    expect(DESCRIPTION_PARTS.enum.isComplete({})).toBe(false);
-    expect(DESCRIPTION_PARTS.enum.isComplete({ options: [] })).toBe(true);
-    expect(DESCRIPTION_PARTS.slug.isComplete({})).toBe(false);
-    expect(DESCRIPTION_PARTS.slug.isComplete({ from: 'title' })).toBe(true);
-    expect(DESCRIPTION_PARTS.text.isComplete({})).toBe(true);
-    expect(DESCRIPTION_PARTS.date.isComplete({})).toBe(true);
+  const every = {
+    name: 'status',
+    required: false,
+    localized: false,
+    private: false,
+    filterable: true,
+    sortable: true,
+  };
+
+  test('what belongs to a type is required of it', () => {
+    expect(isFieldDescription({ ...every, type: 'enum', options: [{ value: 'a' }] })).toBe(true);
+    expect(isFieldDescription({ ...every, type: 'enum' })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'slug', from: 'title', maxLength: 200 })).toBe(
+      true,
+    );
+    expect(isFieldDescription({ ...every, type: 'slug', maxLength: 200 })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'slug', from: 'title' })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'text' })).toBe(true);
+    expect(isFieldDescription({ ...every, type: 'text', multiline: true, maxLength: 5 })).toBe(
+      true,
+    );
+    expect(isFieldDescription({ ...every, type: 'date' })).toBe(true);
+  });
+
+  test('what belongs to another type is refused, so the value is what its type says', () => {
+    expect(isFieldDescription({ ...every, type: 'text', options: [{ value: 'a' }] })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'text', from: 'title' })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'date', maxLength: 5 })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'enum', options: [], multiline: true })).toBe(
+      false,
+    );
+    // A member no type has is not looked at, as in every other check of a response.
+    expect(isFieldDescription({ ...every, type: 'date', somethingNew: 1 })).toBe(true);
+  });
+
+  test('a type this SDK does not know, or no object, is no description', () => {
+    expect(isFieldDescription({ ...every, type: 'number' })).toBe(false);
+    expect(isFieldDescription({ ...every })).toBe(false);
+    expect(isFieldDescription(null)).toBe(false);
+    expect(isFieldDescription('text')).toBe(false);
   });
 });

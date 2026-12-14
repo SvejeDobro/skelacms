@@ -1,4 +1,4 @@
-import type { FieldType } from '@skelacms/sdk';
+import type { FieldDescription, FieldDescriptionByType, FieldType } from '@skelacms/sdk';
 
 import { dateForm } from './date.tsx';
 import { enumForm } from './enum.tsx';
@@ -15,4 +15,33 @@ export const FORM_PARTS = {
   slug: slugForm,
   enum: enumForm,
   date: dateForm,
-} satisfies Readonly<Record<FieldType, FormPart>>;
+} satisfies { readonly [Type in FieldType]: FormPart<Type> };
+
+/** What is done with a field and the part of its type. */
+export type WithFormPart<Result> = <Type extends FieldType>(
+  part: FormPart<Type>,
+  field: FieldDescriptionByType[Type],
+) => Result;
+
+/**
+ * Hands a field and the part of its type to `handle`.
+ *
+ * The one place of the admin that pairs the two: the compiler checks that
+ * every type has a case and that each field meets the part of its own
+ * type. Nothing else in the admin asks what type a field is.
+ */
+export function withFormPart<Result>(
+  field: FieldDescription,
+  handle: WithFormPart<Result>,
+): Result {
+  switch (field.type) {
+    case 'text':
+      return handle(FORM_PARTS.text, field);
+    case 'slug':
+      return handle(FORM_PARTS.slug, field);
+    case 'enum':
+      return handle(FORM_PARTS.enum, field);
+    case 'date':
+      return handle(FORM_PARTS.date, field);
+  }
+}

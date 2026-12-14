@@ -1,18 +1,14 @@
 import type {
   CollectionDescription,
-  FieldDescription,
+  FieldDescriptionByType,
   OptionDescription,
   ProjectDescription,
 } from '@skelacms/core';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
-import {
-  type Checks,
-  COLLECTION_CHECKS,
-  FIELD_CHECKS,
-  OPTION_CHECKS,
-  PROJECT_CHECKS,
-} from './read-response.ts';
+import { type Checks, OPTION_CHECKS } from './checks.ts';
+import { DESCRIPTION_PARTS } from './field-types/description-parts.ts';
+import { COLLECTION_CHECKS, PROJECT_CHECKS } from './read-response.ts';
 
 // The checks of a description have exactly the members of the types of the
 // core (plan repository, ADR 0128, 0134). The compiler holds that; these
@@ -22,20 +18,28 @@ describe('the checks of a description follow the types of the core', () => {
   test('each list has exactly the members of its type', () => {
     expectTypeOf<keyof typeof PROJECT_CHECKS>().toEqualTypeOf<keyof ProjectDescription>();
     expectTypeOf<keyof typeof COLLECTION_CHECKS>().toEqualTypeOf<keyof CollectionDescription>();
-    expectTypeOf<keyof typeof FIELD_CHECKS>().toEqualTypeOf<keyof FieldDescription>();
     expectTypeOf<keyof typeof OPTION_CHECKS>().toEqualTypeOf<keyof OptionDescription>();
   });
 
+  test('the checks of a field type have exactly the members of its description', () => {
+    type Members<Type extends keyof FieldDescriptionByType> = keyof FieldDescriptionByType[Type];
+
+    expectTypeOf<keyof typeof DESCRIPTION_PARTS.text.checks>().toEqualTypeOf<Members<'text'>>();
+    expectTypeOf<keyof typeof DESCRIPTION_PARTS.slug.checks>().toEqualTypeOf<Members<'slug'>>();
+    expectTypeOf<keyof typeof DESCRIPTION_PARTS.enum.checks>().toEqualTypeOf<Members<'enum'>>();
+    expectTypeOf<keyof typeof DESCRIPTION_PARTS.date.checks>().toEqualTypeOf<Members<'date'>>();
+  });
+
   test('a member the core adds does not compile until it has a check, optional or not', () => {
-    interface WithMore extends FieldDescription {
+    type WithMore = FieldDescriptionByType['enum'] & {
       readonly readOnly: boolean;
       readonly description?: string;
-    }
+    };
 
     // @ts-expect-error "readOnly" and "description" have no check.
-    const missing: Checks<WithMore> = FIELD_CHECKS;
+    const missing: Checks<WithMore> = DESCRIPTION_PARTS.enum.checks;
     const complete: Checks<WithMore> = {
-      ...FIELD_CHECKS,
+      ...DESCRIPTION_PARTS.enum.checks,
       readOnly: () => true,
       description: () => true,
     };
@@ -63,20 +67,13 @@ describe('the checks of a description follow the types of the core', () => {
       'name',
       'titleField',
     ]);
-    expect(Object.keys(FIELD_CHECKS).sort()).toEqual([
-      'filterable',
-      'from',
-      'label',
-      'localized',
-      'maxLength',
-      'multiline',
-      'name',
-      'options',
-      'private',
-      'required',
-      'sortable',
-      'type',
-    ]);
+    const every = ['filterable', 'label', 'localized', 'name', 'private', 'required', 'sortable'];
+    const membersOf = (type: keyof typeof DESCRIPTION_PARTS): string[] =>
+      Object.keys(DESCRIPTION_PARTS[type].checks).sort();
+    expect(membersOf('text')).toEqual([...every, 'maxLength', 'multiline', 'type'].sort());
+    expect(membersOf('slug')).toEqual([...every, 'from', 'maxLength', 'type'].sort());
+    expect(membersOf('enum')).toEqual([...every, 'options', 'type'].sort());
+    expect(membersOf('date')).toEqual([...every, 'type'].sort());
     expect(Object.keys(OPTION_CHECKS).sort()).toEqual(['label', 'value']);
   });
 });

@@ -1,6 +1,7 @@
 import { MAX_SORTABLE_TEXT_LENGTH, PATTERN_FLAGS } from '../../schema/field-rules.ts';
 import { textSchema } from '../../schema/field-types/text.ts';
 
+import { describedAs } from './described-as.ts';
 import type { DataPart } from './data-part.ts';
 import { lengthOf, tooLong } from './text-length.ts';
 
@@ -38,10 +39,11 @@ export const textData: DataPart<'text'> = {
     }
     return undefined;
   },
-  describe: (field) => ({
-    ...(field.multiline === true ? { multiline: true } : {}),
-    ...(field.maxLength === undefined ? {} : { maxLength: field.maxLength }),
-  }),
+  describe: (field, every) =>
+    describedAs('text', every, {
+      ...(field.multiline === true ? { multiline: true } : {}),
+      ...(field.maxLength === undefined ? {} : { maxLength: field.maxLength }),
+    }),
   readable: (field) => (field.maxLength === undefined ? {} : { maxLength: field.maxLength }),
   read: {
     operators: ['eq', 'ne', 'in', 'contains', 'startsWith', 'null'],

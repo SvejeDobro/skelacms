@@ -1,5 +1,7 @@
 import type { FieldType } from '@skelacms/core';
 
+import { type Check, passes } from '../checks.ts';
+
 import { dateDescription } from './date.ts';
 import type { DescriptionPart } from './description-part.ts';
 import { enumDescription } from './enum.ts';
@@ -15,9 +17,35 @@ export const DESCRIPTION_PARTS = {
   slug: slugDescription,
   enum: enumDescription,
   date: dateDescription,
-} satisfies Readonly<Record<FieldType, DescriptionPart>>;
+} satisfies { readonly [Type in FieldType]: DescriptionPart<Type> };
 
 /** Whether a value of a response names a field type this SDK knows. */
 export function isFieldType(value: unknown): value is FieldType {
   return typeof value === 'string' && Object.hasOwn(DESCRIPTION_PARTS, value);
+}
+
+/** Every member the description of some type has. */
+const MEMBERS_OF_A_DESCRIPTION: readonly string[] = [
+  ...new Set(Object.values(DESCRIPTION_PARTS).flatMap((part) => Object.keys(part.checks))),
+];
+
+/**
+ * Whether a value of a response is the description of a field: of a type
+ * this SDK knows, with every member of that type as the type says, **and
+ * with no member that belongs to another type**. So what the compiler
+ * believes of a description (an enum has options, a text has none) is what
+ * was read.
+ */
+export function isFieldDescription(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const described = value as Readonly<Record<string, unknown>>;
+  const type = described['type'];
+  if (!isFieldType(type)) return false;
+  const checks: Readonly<Record<string, Check>> = DESCRIPTION_PARTS[type].checks;
+  return (
+    passes(checks, value) &&
+    MEMBERS_OF_A_DESCRIPTION.every(
+      (member) => Object.hasOwn(checks, member) || described[member] === undefined,
+    )
+  );
 }

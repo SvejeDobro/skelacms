@@ -1,7 +1,7 @@
 import type { CollectionDescription, FieldDescription } from '@skelacms/sdk';
 import { useEffect, useRef, useState } from 'react';
 
-import { FORM_PARTS } from '../field-types/form-parts.ts';
+import { FORM_PARTS, withFormPart } from '../field-types/form-parts.ts';
 import { useSpeech } from '../texts/texts-context.tsx';
 import { Button } from '../ui/button.tsx';
 import { Choice } from '../ui/choice.tsx';
@@ -55,12 +55,11 @@ export function MergeScreen({
     heading.current?.focus();
   }, []);
 
-  /** A value as the editor reads it: the label of an option, and words for no value. */
-  const shown = (field: FieldDescription, value: string): string => {
-    if (value === '') return texts.emptyValue;
-    const option = field.options?.find((one) => one.value === value);
-    return option === undefined ? value : label(option.label, option.value);
-  };
+  /** A value as the editor reads it: words for no value, else what the part of the type shows. */
+  const shown = (field: FieldDescription, value: string): string =>
+    value === ''
+      ? texts.emptyValue
+      : withFormPart(field, (part, one) => part.shown(one, value, label));
 
   /** The language of a value that is shown, when it is content: a localized text that is not empty (WCAG 3.1.2). */
   const langOf = (field: FieldDescription, value: string): string | undefined =>

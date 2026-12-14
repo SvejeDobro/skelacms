@@ -5,30 +5,56 @@ export interface OptionDescription {
   readonly label?: LocalizedText;
 }
 
-export interface FieldDescription {
+/** What the admin is told of every field, whatever its type. */
+export interface EveryFieldDescription {
   readonly name: string;
-  readonly type: FieldType;
   readonly label?: LocalizedText;
   readonly required: Required;
   readonly localized: boolean;
   /** Never shown by the delivery API. The admin marks it. */
   readonly private: boolean;
-  /** Of a text. */
-  readonly multiline?: boolean;
-  /** Of a text that has one, and of every slug: in code points. */
-  readonly maxLength?: number;
-  /** Of an enum, in the order of the definition. */
-  readonly options?: readonly OptionDescription[];
-  /** Of a slug: the field it is generated from when it is left empty. */
-  readonly from?: string;
   /** Whether a list of the working state can be filtered by it. */
   readonly filterable: boolean;
   /** Whether a list of the working state can be sorted by it. */
   readonly sortable: boolean;
 }
 
-/** What only some types say of a field: each part gives its own (ADR 0146). */
-export type FieldDescriptionByType = Pick<
-  FieldDescription,
-  'multiline' | 'maxLength' | 'options' | 'from'
->;
+export interface TextDescription extends EveryFieldDescription {
+  readonly type: 'text';
+  readonly multiline?: boolean;
+  /** In code points. */
+  readonly maxLength?: number;
+}
+
+export interface SlugDescription extends EveryFieldDescription {
+  readonly type: 'slug';
+  /** In code points. Every slug has one. */
+  readonly maxLength: number;
+  /** The field it is generated from when it is left empty. */
+  readonly from: string;
+}
+
+export interface EnumDescription extends EveryFieldDescription {
+  readonly type: 'enum';
+  /** In the order of the definition. */
+  readonly options: readonly OptionDescription[];
+}
+
+export interface DateDescription extends EveryFieldDescription {
+  readonly type: 'date';
+}
+
+/**
+ * The description of a field, by its type: what belongs to a type is
+ * required there and exists nowhere else, so the compiler ties a member to
+ * its type. A type that is added to the list of field types does not
+ * compile until it has a description here.
+ */
+export interface FieldDescriptionByType {
+  text: TextDescription;
+  slug: SlugDescription;
+  enum: EnumDescription;
+  date: DateDescription;
+}
+
+export type FieldDescription = FieldDescriptionByType[FieldType];

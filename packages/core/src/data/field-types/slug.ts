@@ -3,6 +3,7 @@ import type { SlugField } from '../../schema/field-definition.ts';
 import { MAX_SORTABLE_TEXT_LENGTH, SLUG_PATTERN, slugLimit } from '../../schema/field-rules.ts';
 import { slugSchema } from '../../schema/field-types/slug.ts';
 
+import { describedAs } from './described-as.ts';
 import type { DataPart } from './data-part.ts';
 import { lengthOf, tooLong } from './text-length.ts';
 
@@ -35,7 +36,8 @@ export const slugData: DataPart<'slug'> = {
           message: `"${name}" is a slug: lowercase letters a to z and digits, in groups joined by single hyphens.`,
         };
   },
-  describe: (field) => ({ maxLength: slugLimit(field), from: field.from }),
+  describe: (field, every) =>
+    describedAs('slug', every, { maxLength: slugLimit(field), from: field.from }),
   readable: (field) => ({ maxLength: slugLimit(field) }),
   read: {
     operators: ['eq', 'ne', 'in', 'startsWith', 'null'],

@@ -1,11 +1,16 @@
-import type {
-  CollectionDescription,
-  FieldDescription,
-  OptionDescription,
-  ProjectDescription,
-} from '@skelacms/core';
+import type { CollectionDescription, ProjectDescription } from '@skelacms/core';
 
-import { DESCRIPTION_PARTS, isFieldType } from './field-types/description-parts.ts';
+import {
+  type Checks,
+  isBoolean,
+  isObject,
+  isString,
+  isText,
+  listOf,
+  optional,
+  passes,
+} from './checks.ts';
+import { isFieldDescription } from './field-types/description-parts.ts';
 import type { Failure, RequestProblem } from './outcome.ts';
 
 // A response is checked before it is returned (plan repository, ADR 0134):
@@ -13,14 +18,6 @@ import type { Failure, RequestProblem } from './outcome.ts';
 // Each function returns the value, or `undefined` for a shape it does not
 // know. None of them throws, and none copies a member it was not asked for.
 
-type Json = Readonly<Record<string, unknown>>;
-
-function isObject(value: unknown): value is Json {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-const isString = (value: unknown): value is string => typeof value === 'string';
-const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
 const isOptional = (value: unknown, is: (value: unknown) => boolean): boolean =>
   value === undefined || is(value);
 
@@ -76,70 +73,6 @@ export function readList(data: unknown, nextCursor: unknown): AdminList | undefi
   return { documents, ...(isString(nextCursor) ? { nextCursor } : {}) };
 }
 
-function isText(value: unknown): value is Readonly<Record<string, string>> {
-  return isObject(value) && Object.values(value).every(isString);
-}
-
-function isLength(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-}
-
-/**
- * One check for every member of a type of the core, and for no other.
- *
- * **The keys are exactly the keys of the type.** A member that the core
- * adds to a description does not compile here until it has a check, and a
- * check for a member the core removed does not compile either. So this
- * file cannot fall behind the description it reads.
- */
-export type Checks<Described> = {
-  readonly [Member in keyof Required<Described>]: (value: unknown) => boolean;
-};
-
-/** Whether every member of a value passes its check. A member that is not on the list is not looked at. */
-function passes<Described>(checks: Checks<Described>, value: unknown): boolean {
-  if (!isObject(value)) return false;
-  const entries = Object.entries<(member: unknown) => boolean>(checks);
-  return entries.every(([member, check]) => check(value[member]));
-}
-
-const optional =
-  (is: (value: unknown) => boolean) =>
-  (value: unknown): boolean =>
-    value === undefined || is(value);
-
-const listOf =
-  (is: (value: unknown) => boolean) =>
-  (value: unknown): boolean =>
-    Array.isArray(value) && value.every(is);
-
-export const OPTION_CHECKS = {
-  value: isString,
-  label: optional(isText),
-} satisfies Checks<OptionDescription>;
-
-export const FIELD_CHECKS = {
-  name: isString,
-  type: isFieldType,
-  label: optional(isText),
-  required: (value) => isBoolean(value) || value === 'always',
-  localized: isBoolean,
-  private: isBoolean,
-  multiline: optional(isBoolean),
-  maxLength: optional(isLength),
-  options: optional(listOf((option) => passes<OptionDescription>(OPTION_CHECKS, option))),
-  from: optional(isString),
-  filterable: isBoolean,
-  sortable: isBoolean,
-} satisfies Checks<FieldDescription>;
-
-function isField(value: unknown): boolean {
-  if (!isObject(value) || !passes<FieldDescription>(FIELD_CHECKS, value)) return false;
-  // What only a type asks of its description, the part of the type says (ADR 0146).
-  const type = value['type'];
-  return isFieldType(type) && DESCRIPTION_PARTS[type].isComplete(value);
-}
-
 export const SORT_RULE_CHECKS = {
   field: isString,
   direction: (value) => value === 'asc' || value === 'desc',
@@ -152,21 +85,22 @@ export const LABELS_CHECKS = {
 
 export const COLLECTION_CHECKS = {
   name: isString,
-  labels: (value) => passes<CollectionDescription['labels']>(LABELS_CHECKS, value),
+  labels: (value) => passes(LABELS_CHECKS, value),
   drafts: isBoolean,
   titleField: optional(isString),
   defaultSort: optional(listOf((rule) => passes(SORT_RULE_CHECKS, rule))),
-  fields: listOf(isField),
+  // By the type of each field: the part of the type has its checks (ADR 0146).
+  fields: listOf(isFieldDescription),
 } satisfies Checks<CollectionDescription>;
 
 export const PROJECT_CHECKS = {
   locales: listOf(isString),
   defaultLocale: isString,
-  collections: listOf((collection) => passes<CollectionDescription>(COLLECTION_CHECKS, collection)),
+  collections: listOf((collection) => passes(COLLECTION_CHECKS, collection)),
 } satisfies Checks<ProjectDescription>;
 
 export function readDescription(value: unknown): ProjectDescription | undefined {
-  if (!isObject(value) || !passes<ProjectDescription>(PROJECT_CHECKS, value)) return undefined;
+  if (!isObject(value) || !passes(PROJECT_CHECKS, value)) return undefined;
   // The default locale is one of the locales.
   if (!(value['locales'] as unknown[]).includes(value['defaultLocale'])) return undefined;
   return value as unknown as ProjectDescription;
