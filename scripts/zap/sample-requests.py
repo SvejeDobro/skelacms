@@ -27,11 +27,9 @@ def zap_pre_shutdown(zap):
     counts = {}
     samples = {}
     first = []
-    with_variables = []
     start = 0
     while True:
-        # Every message ZAP kept, not only those under the target: it files some elsewhere.
-        messages = zap.core.messages(start=start, count=PAGE)
+        messages = zap.core.messages(baseurl=target_of_the_scan, start=start, count=PAGE)
         if not isinstance(messages, list) or len(messages) == 0:
             break
         for message in messages:
@@ -40,11 +38,7 @@ def zap_pre_shutdown(zap):
             counts[status] = counts.get(status, 0) + 1
             kept = samples.setdefault(status, [])
             body = message.get('requestBody', '')
-            if body == '':
-                continue
-            if 'variables' in body and len(with_variables) < FIRST_REQUESTS:
-                with_variables.append(status + ' ' + body)
-            if len(first) < FIRST_REQUESTS:
+            if len(first) < FIRST_REQUESTS and body != '':
                 first.append(status + ' ' + body)
             # Not the first few only: the generated operations come first, the attacks later.
             if len(kept) < SAMPLES_OF_A_STATUS and counts[status] in (1, 2, 20, 200):
@@ -54,10 +48,6 @@ def zap_pre_shutdown(zap):
     print('  The first ' + str(len(first)) + ' requests with a body, with the status of the answer:')
     for body in first:
         print('    ' + shortened(body))
-    print('  The first ' + str(len(with_variables)) + ' requests with variables:')
-    for body in with_variables:
-        print('    ' + shortened(body))
-    print('  ZAP kept ' + str(start) + ' messages of ' + str(zap.core.number_of_messages()) + '.')
     log_of_zap()
     for status in sorted(counts):
         print('  ' + status + ': ' + str(counts[status]) + ' requests. A sample:')
