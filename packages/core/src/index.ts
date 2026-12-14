@@ -144,7 +144,7 @@ export type { GraphqlNames } from './schema/graphql-names.ts';
 export { readableFields } from './data/reads/readable-fields.ts';
 export type { ReadableField, ReadableType } from './data/reads/readable-fields.ts';
 export { isSortable } from './data/reads/sort-key.ts';
-export { FILTER_OPERATORS } from './data/reads/check-query.ts';
+export { DEFAULT_LIMIT, FILTER_OPERATORS } from './data/reads/check-query.ts';
 export type { FilterOperator } from './data/reads/check-query.ts';
 export { writableFields } from './schema/field-rules.ts';
 export { CONFIG_ISSUE_OWNER, validateConfig } from './schema/validation/validate-config.ts';

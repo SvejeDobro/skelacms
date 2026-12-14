@@ -2,7 +2,15 @@ import { ERROR_CODES } from '@skelacms/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { GraphQLError, type GraphQLFormattedError, type GraphQLSchema } from 'graphql';
 
-import { createEngine, type GraphqlLimit, LimitExceeded, RULE_OF_AN_ERROR } from './engine.ts';
+import {
+  createEngine,
+  GRAPHQL_LIMITS,
+  type GraphqlLimit,
+  LimitExceeded,
+  OUR_RULES,
+  rowsOf,
+  RULE_OF_AN_ERROR,
+} from './engine.ts';
 
 // GraphQL over HTTP, as ADR 0124 and 0126 of the plan repository have it:
 // the media type, the reading of a request, the statuses and the shape of
@@ -44,13 +52,15 @@ export interface GraphqlHttpOptions {
 
 export interface GraphqlPath extends GraphqlHttpOptions {
   readonly schema: GraphQLSchema;
+  /** Whether the schema answers introspection (ADR 0123). */
+  readonly introspection: boolean;
   /** The context the resolvers are given for a request. */
   readonly contextOf: (request: FastifyRequest) => unknown;
 }
 
 /** The rules a request can be refused by before it runs, as a client and the log name them. */
 export type RequestRule =
-  'request' | 'syntax' | 'document' | 'operationType' | 'operation' | GraphqlLimit;
+  'request' | 'syntax' | 'document' | 'operation' | (typeof OUR_RULES)[number] | GraphqlLimit;
 
 type Media = 'graphql' | 'json';
 
@@ -133,6 +143,7 @@ const LIMIT_MESSAGES: Readonly<Record<GraphqlLimit, string>> = {
   aliases: 'The operation has too many aliases.',
   directives: 'The operation has too many directives.',
   cost: 'The operation asks for too much at once.',
+  rows: 'The lists of the operation ask for too many documents at once.',
 };
 
 /** The part of an error of graphql-js that a refusal passes on: its words and where in the document. */
@@ -148,7 +159,7 @@ function refusalOf(error: GraphQLError, rule: RequestRule): Refusal {
     // The plugin that hides suggestions leaves the space they followed.
     message: error.message.trim(),
     ...(error.locations === undefined ? {} : { locations: error.locations }),
-    rule: own === 'operationType' ? 'operationType' : rule,
+    rule: OUR_RULES.find((ours) => ours === own) ?? rule,
   };
 }
 
@@ -158,7 +169,7 @@ function refusalOf(error: GraphQLError, rule: RequestRule): Refusal {
  * here as on every other route (ADR 0118). No other method is registered.
  */
 export function graphqlPath(path: GraphqlPath): (scope: FastifyInstance) => void {
-  const engineOfARequest = createEngine(path.schema);
+  const engineOfARequest = createEngine(path.schema, { introspection: path.introspection });
 
   return (scope) => {
     scope.post('/graphql', async (request, reply) => {
@@ -224,6 +235,10 @@ export function graphqlPath(path: GraphqlPath): (scope: FastifyInstance) => void
           invalid.map((error) => refusalOf(error, 'document')),
         );
       }
+
+      // Needs the variables, so it comes after the validation; still before anything runs (ADR 0127).
+      const rows = rowsOf(path.schema, document, read.operationName, read.variables);
+      if (rows !== undefined && rows > GRAPHQL_LIMITS.rows) return overLimit('rows');
 
       const result = await engine.run({
         document,

@@ -1,3 +1,5 @@
+export { adminGraphql } from './admin-graphql.ts';
+export type { AdminGraphqlOptions } from './admin-graphql.ts';
 export { buildSchema } from './build-schema.ts';
 export type { GraphqlApi, Resolve, Resolvers, SchemaOptions } from './build-schema.ts';
 export { deliveryGraphql } from './delivery-graphql.ts';

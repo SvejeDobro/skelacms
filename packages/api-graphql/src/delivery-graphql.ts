@@ -8,6 +8,7 @@ import {
   publishedContext,
   type PublishedContext,
   readDocument,
+  type WorkingContext,
 } from '@skelacms/core';
 import type { FastifyInstance } from 'fastify';
 
@@ -56,13 +57,15 @@ export function withoutNulls(value: unknown): unknown {
 /** The parts of a list query among the arguments of the field. `locale` is the context's. */
 const QUERY_ARGUMENTS = ['filter', 'sort', 'limit', 'after', 'fallback'] as const;
 
-/** The reads of a schema, on the context the function gives for a locale. */
-export function readResolvers(contextOf: (locale: unknown) => PublishedContext): {
+/** The reads of a schema, on the context the function gives for a locale and a request. */
+export function readResolvers(
+  contextOf: (locale: unknown, request: unknown) => PublishedContext | WorkingContext,
+): {
   list: Resolve;
   byId: Resolve;
 } {
   return {
-    list: async (collection, args) => {
+    list: async (collection, args, request) => {
       const sent = withoutNulls(args) as Readonly<Record<string, unknown>>;
       const query = Object.fromEntries(
         QUERY_ARGUMENTS.filter((name) => Object.hasOwn(sent, name)).map((name) => [
@@ -71,12 +74,13 @@ export function readResolvers(contextOf: (locale: unknown) => PublishedContext):
         ]),
       );
       // The limits of a filter, a sort and a page are those of the data layer (ADR 0122).
-      const list = await listDocuments(contextOf(sent['locale']), collection, query);
+      const list = await listDocuments(contextOf(sent['locale'], request), collection, query);
       return { items: list.documents, nextCursor: list.nextCursor ?? null };
     },
-    byId: async (collection, args) => {
+    byId: async (collection, args, request) => {
       try {
-        return await readDocument(contextOf(args['locale'] ?? undefined), collection, args['id'], {
+        const context = contextOf(args['locale'] ?? undefined, request);
+        return await readDocument(context, collection, args['id'], {
           fallback: args['fallback'] === true,
         });
       } catch (error) {
@@ -116,6 +120,8 @@ export function deliveryGraphql(options: DeliveryGraphqlOptions): (scope: Fastif
   });
   return graphqlPath({
     schema,
+    // The API meant for other parties, and nothing in it is private (ADR 0123).
+    introspection: true,
     contextOf: () => undefined,
     refuse: options.refuse,
     outcomeOf: options.outcomeOf,

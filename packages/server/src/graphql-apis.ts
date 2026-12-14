@@ -1,4 +1,4 @@
-import { deliveryGraphql } from '@skelacms/api-graphql';
+import { adminGraphql, deliveryGraphql, type GraphqlHttpOptions } from '@skelacms/api-graphql';
 import type { StartedServer } from '@skelacms/core';
 
 import type { ApiMount } from './build-server.ts';
@@ -14,10 +14,42 @@ import { restApis } from './rest-apis.ts';
  * which writes only members of the list (ADR 0103).
  */
 export function graphqlApis(started: StartedServer): {
+  readonly admin: readonly ApiMount[];
   readonly delivery: readonly ApiMount[];
 } {
   const { locales, defaultLocale, collections } = started.config;
+  const fromTheServer: GraphqlHttpOptions = {
+    refuse,
+    outcomeOf,
+    noteOutcome: (reply, code, rule) => {
+      reply.problemCode = code;
+      reply.problemRule = rule ?? null;
+    },
+    noteError: (request, error) => {
+      if (isForTheOperator(error)) {
+        writeLine(request.log, 'error', { event: 'error', error: loggedError(error) });
+      }
+    },
+  };
   return {
+    // The working state on the admin connection, as the admin routes of REST.
+    admin: [
+      adminGraphql({
+        locales,
+        defaultLocale,
+        collections,
+        database: started.admin.handle,
+        actorOf: (request) => {
+          // The admin API is mounted only where every request is given an actor.
+          if (request.actor === null)
+            throw new TypeError('A request to the admin API has an actor.');
+          return request.actor;
+        },
+        // The admin schema names private fields and every mutation (ADR 0123).
+        introspection: started.environment.isDevelopment,
+        ...fromTheServer,
+      }),
+    ],
     // The published state on the delivery connection, and no other (ADR 0073).
     delivery: [
       deliveryGraphql({
@@ -25,17 +57,7 @@ export function graphqlApis(started: StartedServer): {
         defaultLocale,
         collections,
         database: started.delivery.handle,
-        refuse,
-        outcomeOf,
-        noteOutcome: (reply, code, rule) => {
-          reply.problemCode = code;
-          reply.problemRule = rule ?? null;
-        },
-        noteError: (request, error) => {
-          if (isForTheOperator(error)) {
-            writeLine(request.log, 'error', { event: 'error', error: loggedError(error) });
-          }
-        },
+        ...fromTheServer,
       }),
     ],
   };
@@ -48,5 +70,8 @@ export function apis(started: StartedServer): {
 } {
   const rest = restApis(started);
   const graphql = graphqlApis(started);
-  return { admin: rest.admin, delivery: [...rest.delivery, ...graphql.delivery] };
+  return {
+    admin: [...rest.admin, ...graphql.admin],
+    delivery: [...rest.delivery, ...graphql.delivery],
+  };
 }

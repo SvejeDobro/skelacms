@@ -389,7 +389,8 @@ describe('the table of ADR 0124: eight kinds of request by four Accept headers',
     ],
     [
       'an error that leaves no data',
-      { query: '{ articles(limit: 1000) { nextCursor } }' },
+      // Within the rows of an operation, and over the page of the data layer.
+      { query: '{ articles(limit: 101) { nextCursor } }' },
       200,
       'null',
       'VALIDATION_FAILED',
@@ -525,12 +526,6 @@ describe('a request is read strictly (ADR 0126)', () => {
 
     expect(answer.status).toBe(404);
     expect(answer.headers.get('content-type')).toBe(PROBLEM_TYPE);
-  });
-
-  test('the admin API has no GraphQL path yet', async () => {
-    const answer = await post({ query: '{ __typename }' }, {}, '/admin/api/graphql');
-
-    expect(answer.status).toBe(404);
   });
 });
 
