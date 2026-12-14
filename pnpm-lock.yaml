@@ -309,7 +309,11 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
 
-  packages/sdk: {}
+  packages/sdk:
+    devDependencies:
+      '@skelacms/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/server:
     dependencies:
@@ -329,6 +333,9 @@ importers:
         specifier: 5.12.8
         version: 5.12.8
     devDependencies:
+      '@skelacms/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       fast-check:
         specifier: 4.11.0
         version: 4.11.0

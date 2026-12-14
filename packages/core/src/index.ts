@@ -141,6 +141,15 @@ export { validateCollections } from './schema/validation/validate-collections.ts
 // a filter, the fields a write takes. The builder decides none of it.
 export { graphqlNames, SHARED_GRAPHQL_TYPES } from './schema/graphql-names.ts';
 export type { GraphqlNames } from './schema/graphql-names.ts';
+// What the admin is told about the collections (ADR 0128).
+export { describeProject } from './data/reads/describe-project.ts';
+export type {
+  CollectionDescription,
+  FieldDescription,
+  OptionDescription,
+  ProjectDescription,
+  ProjectToDescribe,
+} from './data/reads/describe-project.ts';
 export { readableFields } from './data/reads/readable-fields.ts';
 export type { ReadableField, ReadableType } from './data/reads/readable-fields.ts';
 export { isSortable } from './data/reads/sort-key.ts';

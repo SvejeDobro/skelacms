@@ -94,7 +94,16 @@ module.exports = {
         'ADR 0092: the server owns the one Fastify instance and mounts what the API packages export. It does not depend on the CLI, the source check, the SDK or the admin.',
       severity: 'error',
       from: { path: '^packages/server/' },
-      to: { path: '^(packages/(?!(server|core|api-rest|api-graphql)/)|plugins/)' },
+      // The SDK is named in the next rule: only tests reach it.
+      to: { path: '^(packages/(?!(server|core|api-rest|api-graphql|sdk)/)|plugins/)' },
+    },
+    {
+      name: 'only-the-tests-of-the-server-use-the-sdk',
+      comment:
+        'ADR 0134: the client of the SDK is tested against the server as the command starts it, and the SDK may not depend on the server. So a test of the server imports the SDK; no other file of the server does.',
+      severity: 'error',
+      from: { path: '^packages/server/', pathNot: TEST_CODE },
+      to: { path: '^packages/sdk/' },
     },
     {
       name: 'nothing-depends-on-the-server',
@@ -120,6 +129,14 @@ module.exports = {
         path: '^(packages/(?!sdk/)|plugins/)',
         dependencyTypesNot: ['type-only'],
       },
+    },
+    {
+      name: 'sdk-uses-nothing-of-node',
+      comment:
+        'ADR 0134: the SDK runs in browsers. No module of Node, with or without "node:". Its tests may.',
+      severity: 'error',
+      from: { path: '^packages/sdk/src/', pathNot: TEST_CODE },
+      to: { dependencyTypes: ['core'] },
     },
     {
       name: 'admin-talks-through-the-sdk',

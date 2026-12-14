@@ -147,6 +147,7 @@ describe('collections', () => {
         'subscription',
         'auth',
         'graphql',
+        'collections',
         'admin',
         'files',
       ]),

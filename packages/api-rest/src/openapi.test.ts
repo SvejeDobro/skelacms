@@ -12,7 +12,10 @@ import { openApiDocument } from './openapi.ts';
 // tests hold it to the routes, so it cannot fall behind them.
 
 const articles = {
+  schemaVersion: 1,
+  id: 'col_aaaaaaaa',
   name: 'articles',
+  labels: { singular: { en: 'Article' }, plural: { en: 'Articles' } },
   drafts: true,
   fields: {
     headline: { id: 'fld_aaaaaaaa', type: 'text', maxLength: 200 },
@@ -32,7 +35,10 @@ const articles = {
   },
 } as unknown as CollectionDefinition;
 const settings = {
+  schemaVersion: 1,
+  id: 'col_aaaaaaab',
   name: 'settings',
+  labels: { singular: { en: 'Settings' }, plural: { en: 'Settings' } },
   drafts: false,
   fields: { siteName: { id: 'fld_aaaaaaae', type: 'text' } },
 } as unknown as CollectionDefinition;
@@ -87,8 +93,12 @@ describe('the OpenAPI document has the routes of the API, and no other', () => {
       }),
     );
 
-    expect(operationsOf('admin')).toEqual(routes);
-    expect(routes).toHaveLength(14);
+    // What the admin is told about the collections is an internal contract
+    // of one version of the admin and its server (ADR 0128): a route, and
+    // in no document.
+    expect(routes).toContain('GET /collections');
+    expect(operationsOf('admin')).toEqual(routes.filter((route) => route !== 'GET /collections'));
+    expect(routes).toHaveLength(15);
   });
 });
 
