@@ -79,6 +79,9 @@ Rules, enforced by `pnpm boundaries` (dependency-cruiser):
     - **The form keeps the document as it was loaded and never reads it again behind the editor** (ADR 0135): the read of a form is never stale and is forgotten when the form closes.
     - **What was typed lives in memory only** (ADR 0137), and leaving with unsaved changes asks first, inside the admin (`useBlocker`) and at the browser's own exit.
     - **A control reports what the screen shows.** `DateField` reports a date with a missing part as a text that is no date (`2026-12-`), because the library underneath goes on holding the last whole date; the server then says what is wrong.
+    - **Publish publishes what is saved, at the version the form holds** (ADR 0085): with unsaved changes it publishes nothing and says to save first. Unpublish asks first, names no version, and takes only the status from the answer: the base of the form stays the version it was loaded with.
+    - **After `VERSION_CONFLICT`, of a save or of a publish, the form reads the document again and proposes; it saves nothing until the editor confirms** (ADR 0135). What changed is worked out by `differencesOf` in `screens/merge.ts`, a function without a DOM: base, theirs, mine, field by field, in the locale of the form. `MergeScreen` shows it; a field both changed has no default choice. The confirmed values are saved over the version that was read, and that version is the base from then on.
+    - **`hidden` on an element with a `display` of ours needs a rule** (`.form[hidden] { display: none; }`). The simulated DOM of the tests applies no stylesheet, so only the browser shows the mistake.
 - Packages never depend on plugins. Plugins never depend on each other or on the API packages.
 - Another package is imported by its name, never by a path into its `src`.
 - **Only `packages/core/src/data` may import a database client** (ADR 0005).

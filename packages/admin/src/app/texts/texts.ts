@@ -48,11 +48,43 @@ export interface Texts<Language extends UiLanguage> {
   readonly noChanges: string;
   readonly notSaved: string;
   readonly saveFailed: string;
-  readonly changedElsewhere: string;
   readonly documentMissing: string;
   readonly valueTaken: string;
   readonly problemsElsewhere: string;
   readonly leaveUnsaved: string;
+  readonly status: string;
+  /** The name of the time a document was published at. */
+  readonly publishedAt: string;
+  readonly mergeLeft: string;
+  readonly publish: string;
+  readonly unpublish: string;
+  readonly published: string;
+  readonly unpublished: string;
+  readonly notPublished: string;
+  readonly publishFailed: string;
+  readonly saveBeforePublish: string;
+  readonly unpublishConfirm: string;
+  readonly conflictUnread: string;
+  readonly documentGone: string;
+  readonly takenOver: string;
+  readonly mergeHeading: string;
+  readonly mergeIntro: string;
+  readonly mergeNothingTheirs: string;
+  readonly mergeOnlyTheirs: string;
+  readonly mergeByMe: string;
+  readonly mergeByThem: string;
+  readonly mergeByBoth: string;
+  readonly mergeWas: string;
+  readonly mergeMine: string;
+  readonly mergeTheirs: string;
+  readonly mergeKeepMine: string;
+  readonly mergeTakeTheirs: string;
+  readonly mergeChoose: string;
+  readonly mergeNotChosen: string;
+  readonly mergeSave: string;
+  readonly mergeContinue: string;
+  readonly mergeBack: string;
+  readonly emptyValue: string;
   /** Beside the label of a field the server requires on every save. */
   readonly required: string;
   /** Beside the label of a field that must have a value before the document is published. */
