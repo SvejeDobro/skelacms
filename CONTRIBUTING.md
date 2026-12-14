@@ -4,6 +4,21 @@ How code is written and how work is done in this repository. Read it from start 
 
 A rule here is short and says what to do. Why it is so is in the ADR it names; ADRs live in the plan repository, [`SvejeDobro/headless-cms-plan`](https://github.com/SvejeDobro/headless-cms-plan). How a rule was found is in that ADR or in a comment next to the code, not here.
 
+## The first ten rules
+
+What to know before a first pull request. Each is one sentence here and a section below; the rest of this document is the reference. `scripts/lint/first-ten-rules.test.ts` holds every section named here to a heading that exists.
+
+1. **Find the ADR first.** A change that contradicts an ADR, or decides what no ADR covers, stops until there is one ("Decisions").
+2. **Follow the golden example of the kind of code you write,** or say in the pull request that none exists ("Golden examples").
+3. **Two ways of doing the same thing is a stop:** raise it, and never add a third ("The second-way rule").
+4. **Everything goes through a pull request that does one thing,** with its tests, and `pnpm check` passes before every commit ("A pull request").
+5. **No check is switched off to make a change pass:** no lint rule, no type check, no boundary rule ("Exceptions and switching a check off").
+6. **A security-critical change has an attack analysis, probes and its row of the ASVS page, and the reviewer merges it** ("Security-critical changes", "The security baseline").
+7. **A test that guards a security property is seen to fail, and it connects as the role it is about,** never as the superuser ("Probes", "Tests").
+8. **Every value in a query is a parameter and every name comes from the definition,** with the schema written out ("Queries").
+9. **Input is checked once, where it enters, and an error never repeats a value or a secret** ("Validation at the boundaries", "Errors").
+10. **A new dependency needs its reason,** and a choice that is hard to reverse (the data model, the public API, security, licences) is asked, not made ("Dependencies and the supply chain", "Decisions").
+
 ## How we work
 
 These rules hold for people and for Claude Code alike.
