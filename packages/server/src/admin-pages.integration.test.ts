@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { ADMIN_PAGE_POLICY } from './http-baseline.ts';
+import { ADMIN_PAGE_POLICY, ADMIN_PERMISSIONS_POLICY } from './http-baseline.ts';
 import { type RunningServer, startTestServer } from './testing/running-server.ts';
 
 // The built admin (plan repository, ADR 0129, 0130) on the server as the
@@ -39,6 +39,8 @@ describe('the page of the admin', () => {
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(response.headers.get('content-security-policy')).toBe(ADMIN_PAGE_POLICY);
       expect(response.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+      expect(response.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
+      expect(response.headers.get('permissions-policy')).toBe(ADMIN_PERMISSIONS_POLICY);
       expect(response.headers.get('cross-origin-resource-policy')).toBe('same-origin');
       expect(response.headers.get('referrer-policy')).toBe('no-referrer');
       expect(response.headers.get('x-content-type-options')).toBe('nosniff');
@@ -70,6 +72,8 @@ describe('the page of the admin', () => {
         TYPES[address.slice(address.lastIndexOf('.'))],
       );
       expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+      expect(response.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
+      expect(response.headers.get('permissions-policy')).toBe(ADMIN_PERMISSIONS_POLICY);
       expect(response.headers.get('content-security-policy')).toBe(ADMIN_PAGE_POLICY);
       expect(response.headers.get('x-content-type-options')).toBe('nosniff');
       expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);

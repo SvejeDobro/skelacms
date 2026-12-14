@@ -75,13 +75,68 @@ export const ADMIN_PAGE_POLICY = [
   "trusted-types 'none'",
 ].join('; ');
 
+/**
+ * The features of a browser that the pages of the admin switch off (plan
+ * repository, ADR 0144): every one the admin does not use, which today is
+ * every one. An empty allowlist holds for the page and for any frame in
+ * it, so a script of the bundle that was tampered with cannot ask the
+ * editor for the camera or read the clipboard in the name of the admin.
+ *
+ * Only names the browser of the tests knows: Chromium logs a warning for
+ * any other, in every editor's console, and the browser test fails on it.
+ *
+ * Security-critical. A feature is switched on only by an ADR, for `self`,
+ * with the screen that needs it; passkeys will be the first.
+ */
+export const ADMIN_FEATURES_OFF: readonly string[] = [
+  'accelerometer',
+  'autoplay',
+  'camera',
+  'clipboard-read',
+  'clipboard-write',
+  'display-capture',
+  'encrypted-media',
+  'fullscreen',
+  'gamepad',
+  'geolocation',
+  'gyroscope',
+  'hid',
+  'identity-credentials-get',
+  'idle-detection',
+  'local-fonts',
+  'magnetometer',
+  'microphone',
+  'midi',
+  'otp-credentials',
+  'payment',
+  'picture-in-picture',
+  'publickey-credentials-create',
+  'publickey-credentials-get',
+  'screen-wake-lock',
+  'serial',
+  'storage-access',
+  'sync-xhr',
+  'usb',
+  'window-management',
+  'xr-spatial-tracking',
+];
+
+/** The `Permissions-Policy` of the pages of the admin and of the files they load. */
+export const ADMIN_PERMISSIONS_POLICY = ADMIN_FEATURES_OFF.map((feature) => `${feature}=()`).join(
+  ', ',
+);
+
 const ADMIN_PAGE: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
   'Content-Security-Policy': ADMIN_PAGE_POLICY,
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Opener-Policy': 'same-origin',
+  // With the opener policy, the page gets a process of its own, and nothing
+  // of another origin is loaded into it that did not agree to be (ADR 0145).
+  'Cross-Origin-Embedder-Policy': 'require-corp',
   'Cross-Origin-Resource-Policy': 'same-origin',
+  'Permissions-Policy': ADMIN_PERMISSIONS_POLICY,
 };
 
 /**
