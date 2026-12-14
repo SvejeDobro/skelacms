@@ -58,7 +58,7 @@ A test that has never failed has shown nothing.
 
 ### Exceptions and switching a check off
 
-- **A lint rule, a type check or a boundary rule is never switched off to make a change pass.** Fix the code, or raise the rule. The repository has no `eslint-disable` and no `@ts-ignore`, on a line or in a file, and none is added. A rule that is wrong is changed in `eslint.config.js` or `.dependency-cruiser.cjs`, with its test, in a pull request that says why.
+- **A lint rule, a type check or a boundary rule is never switched off to make a change pass.** Fix the code, or raise the rule. The repository has no `eslint-disable` and no `@ts-ignore`, on a line or in a file, and none is added: ESLint is configured with `noInlineConfig`, so such a comment switches nothing off and is reported, and `pnpm lint` allows no warning. A rule that is wrong is changed in `eslint.config.js` or `.dependency-cruiser.cjs`, with its test, in a pull request that says why.
 - **A finding of shellcheck or zizmor is fixed.** One that must stay is switched off on its line, with the reason in a comment.
 - **Every other exception to a check is an entry in a file, reviewed like code.** It has its reason, and one of three things that end it: a last day, the exact version it holds for, or a condition that the check itself keeps.
 

@@ -40,6 +40,49 @@ async function problems(text: string, filePath: string): Promise<string[]> {
     .map((message) => `${message.ruleId ?? ''}: ${message.message}`);
 }
 
+describe('a comment that configures ESLint', () => {
+  const WEAK = "import { createHash } from 'node:crypto';\nexport const a = createHash('md5');\n";
+
+  /** Everything ESLint says about the text, also what belongs to no rule: the rule, or the message. */
+  async function everything(text: string, filePath: string): Promise<string[]> {
+    const results = await eslint.lintText(text, { filePath });
+    return results
+      .flatMap((result) => result.messages)
+      .map((message) => message.ruleId ?? message.message);
+  }
+
+  test.each([
+    ['// eslint-disable-next-line no-restricted-syntax\n', 'on a line'],
+    ['/* eslint-disable */\n', 'for a file'],
+    ['/* eslint no-restricted-syntax: "off" */\n', 'as a setting of a rule'],
+  ])('%s switches nothing off, and is reported itself (%s)', async (comment) => {
+    const found = await everything(`${comment}${WEAK}`, PRODUCT);
+
+    expect(found.filter((message) => message === 'no-restricted-syntax')).toHaveLength(1);
+    expect(found.filter((message) => message.includes("'noInlineConfig'"))).toHaveLength(1);
+  });
+
+  test('is refused in a test file too', async () => {
+    const found = await everything(
+      '// eslint-disable-next-line eqeqeq\nexport const a = 1;\n',
+      TEST,
+    );
+
+    expect(found.filter((message) => message.includes("'noInlineConfig'"))).toHaveLength(1);
+  });
+
+  test('"pnpm lint" allows no warning, so the report fails the check', async () => {
+    const { readFileSync } = await import('node:fs');
+    const scripts = (
+      JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+        scripts: Record<string, string>;
+      }
+    ).scripts;
+
+    expect(scripts['lint']).toContain('--max-warnings 0');
+  });
+});
+
 const CRYPTO = "import { createHash, createHmac } from 'node:crypto';\n";
 
 describe('hash algorithms', () => {

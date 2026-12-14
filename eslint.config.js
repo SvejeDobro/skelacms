@@ -340,6 +340,14 @@ export default defineConfig(
   tseslint.configs.stylisticTypeChecked,
 
   {
+    // No rule is switched off from inside a file (CONTRIBUTING.md,
+    // "Exceptions and switching a check off"). A comment that configures
+    // ESLint has no effect, and ESLint reports it as a warning; "pnpm lint"
+    // allows no warning (package.json), so the report fails the check.
+    linterOptions: { noInlineConfig: true },
+  },
+
+  {
     languageOptions: {
       parserOptions: {
         projectService: {

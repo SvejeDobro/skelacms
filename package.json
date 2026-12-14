@@ -11,7 +11,7 @@
     "check": "pnpm build && pnpm format:check && pnpm lint && pnpm typecheck && pnpm boundaries && pnpm licenses:check && pnpm pack:check && pnpm asvs:check && pnpm schema:check && pnpm test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit && tsc --noEmit -p packages/admin/src/app",
     "boundaries": "depcruise packages plugins",
     "licenses:check": "node scripts/check-licenses.ts",
