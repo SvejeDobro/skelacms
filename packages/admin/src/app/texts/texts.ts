@@ -52,6 +52,11 @@ export interface Texts<Language extends UiLanguage> {
   readonly valueTaken: string;
   readonly problemsElsewhere: string;
   readonly leaveUnsaved: string;
+  readonly leaveHeading: string;
+  readonly leaveYes: string;
+  readonly leaveNo: string;
+  readonly unpublishHeading: string;
+  readonly cancel: string;
   readonly status: string;
   /** The name of the time a document was published at. */
   readonly publishedAt: string;

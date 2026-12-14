@@ -18,6 +18,7 @@ import { readPreferences, writePreferences } from '../storage/preferences.ts';
 import { useSpeech } from '../texts/texts-context.tsx';
 import type { KnownRule } from '../texts/texts.ts';
 import { Button } from '../ui/button.tsx';
+import { ConfirmDialog } from '../ui/confirm-dialog.tsx';
 import { DateField } from '../ui/date-field.tsx';
 import { Picker } from '../ui/picker.tsx';
 import { TextField } from '../ui/text-field.tsx';
@@ -235,11 +236,14 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
   const sorted = sortProblems(problems, fields, locale);
   const kept = { locale };
 
-  useBlocker({
-    // The browser's own question: it is what a keyboard and a screen reader already know.
-    shouldBlockFn: () => dirty && !leaving.current && !window.confirm(texts.leaveUnsaved),
+  // Leaving inside the admin is held until the dialog below is answered.
+  // Closing the tab is the browser's own question: no page can ask its own there.
+  const blocker = useBlocker({
+    shouldBlockFn: () => dirty && !leaving.current,
     enableBeforeUnload: () => dirty && !leaving.current,
+    withResolver: true,
   });
+  const [asksUnpublish, setAsksUnpublish] = useState(false);
 
   // After an answer that needs the editor, focus goes to the first field
   // with a problem, or to what the form says at its top (ADR 0139).
@@ -413,7 +417,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
 
   /** Takes away what is published. It names no version, and what is typed stays as it is. */
   const unpublish = async (): Promise<void> => {
-    if (base === undefined || !window.confirm(texts.unpublishConfirm)) return;
+    if (base === undefined) return;
     const outcome = await run(
       () => client.unpublish(collection.name, base.id, { locale }),
       'publishFailed',
@@ -612,10 +616,40 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
             <Button onPress={() => void publish()}>{texts.publish}</Button>
           )}
           {status === undefined || status === 'draft' ? null : (
-            <Button onPress={() => void unpublish()}>{texts.unpublish}</Button>
+            <Button
+              onPress={() => {
+                setAsksUnpublish(true);
+              }}
+            >
+              {texts.unpublish}
+            </Button>
           )}
         </div>
       </form>
+
+      <ConfirmDialog
+        isOpen={blocker.status === 'blocked'}
+        heading={texts.leaveHeading}
+        text={texts.leaveUnsaved}
+        confirm={texts.leaveYes}
+        cancel={texts.leaveNo}
+        onConfirm={() => blocker.proceed?.()}
+        onCancel={() => blocker.reset?.()}
+      />
+      <ConfirmDialog
+        isOpen={asksUnpublish}
+        heading={texts.unpublishHeading}
+        text={texts.unpublishConfirm}
+        confirm={texts.unpublish}
+        cancel={texts.cancel}
+        onConfirm={() => {
+          setAsksUnpublish(false);
+          void unpublish();
+        }}
+        onCancel={() => {
+          setAsksUnpublish(false);
+        }}
+      />
     </>
   );
 }

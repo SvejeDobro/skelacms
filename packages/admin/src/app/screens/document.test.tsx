@@ -6,7 +6,7 @@ import {
   createMemoryHistory,
   type RouterHistory,
 } from '@tanstack/react-router';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -602,25 +602,71 @@ describe('a new document', () => {
 
 describe('unsaved changes (ADR 0137)', () => {
   test('leaving the form asks first, and staying keeps what was typed', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { history } = open(PATH);
 
     await userEvent.type(await field('Body'), ' Moje.');
     await userEvent.click(screen.getByRole('link', { name: 'Back to the list' }));
 
-    expect(confirm).toHaveBeenCalledWith(
-      'You have changes that are not saved. Leave without saving them?',
-    );
+    const dialog = await screen.findByRole('alertdialog', { name: 'Leave without saving?' });
+    expect(dialog.getAttribute('aria-describedby')).not.toBeNull();
+    expect(within(dialog).getByText(/^You have changes that are not saved\./)).toBeDefined();
+    // Focus enters the dialog: a reader says the question and its sentence.
+    expect(document.activeElement).toBe(dialog);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stay' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
     expect(history.location.pathname).toBe(PATH);
     expect((await field('Body')).value).toBe('Lišće. Moje.');
+    // And returns to what was pressed.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Back to the list' }));
+    });
+  });
+
+  test('Escape is the answer that stays, and focus returns to what was pressed', async () => {
+    const { history } = open(PATH);
+
+    await userEvent.type(await field('Body'), ' Moje.');
+    await userEvent.click(screen.getByRole('link', { name: 'Back to the list' }));
+    await screen.findByRole('alertdialog', { name: 'Leave without saving?' });
+    await userEvent.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(history.location.pathname).toBe(PATH);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Back to the list' }));
+    });
+    // The question was answered, not switched off: it is asked again.
+    await userEvent.click(screen.getByRole('link', { name: 'Back to the list' }));
+    expect(await screen.findByRole('alertdialog')).toBeDefined();
+  });
+
+  test('while the question is open, the page behind it cannot be reached', async () => {
+    open(PATH);
+
+    await userEvent.type(await field('Body'), ' Moje.');
+    await userEvent.click(screen.getByRole('link', { name: 'Back to the list' }));
+    const dialog = await screen.findByRole('alertdialog');
+
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    // Tab stays among the two answers.
+    await userEvent.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await userEvent.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
   test('confirming leaves', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { history } = open(PATH);
 
     await userEvent.type(await field('Body'), ' Moje.');
     await userEvent.click(screen.getByRole('link', { name: 'Back to the list' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }));
 
     await waitFor(() => {
       expect(history.location.pathname).toBe('/admin/collections/articles');
@@ -628,18 +674,20 @@ describe('unsaved changes (ADR 0137)', () => {
   });
 
   test('changing the locale of the content is leaving too', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const { history } = open(`${PATH}?locale=hr`);
 
     await userEvent.type(await field('Body'), ' Moje.');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Content language' }), 'en');
 
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('alertdialog', { name: 'Leave without saving?' })).toBeDefined();
     expect(address(history)).toBe(`${PATH}?locale=hr`);
+    await userEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    await waitFor(() => {
+      expect(address(history)).toBe(`${PATH}?locale=en`);
+    });
   });
 
   test('with nothing changed, and after a save, nobody is asked', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const update = vi.fn<Update>(() => ok({ ...TEA, _version: 4, body: 'Lišće.!' }));
     const { history } = open(PATH, { update });
 
@@ -651,7 +699,7 @@ describe('unsaved changes (ADR 0137)', () => {
     await waitFor(() => {
       expect(history.location.pathname).toBe('/admin/collections/articles');
     });
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   // Only the history of a browser listens for the exit of the browser.
@@ -735,12 +783,12 @@ describe('a save that another save got ahead of (ADR 0135)', () => {
 
     const heading = await screen.findByRole('heading', {
       level: 2,
-      name: 'Someone else saved this document',
+      name: 'Another save changed this document',
     });
     expect(document.activeElement).toBe(heading);
     expect(read).toHaveBeenCalledTimes(2);
     expect(update).toHaveBeenCalledTimes(1);
-    const region = screen.getByRole('region', { name: 'Someone else saved this document' });
+    const region = screen.getByRole('region', { name: 'Another save changed this document' });
     // Only the other save changed the title and the body; only the editor changed the slug.
     expect(region.textContent).toMatch(/Title.*Only the other save changed this.*Njihov naslov/);
     expect(region.textContent).toMatch(/Slug.*Only you changed this.*zeleni-caj-moj/);
@@ -767,7 +815,7 @@ describe('a save that another save got ahead of (ADR 0135)', () => {
     // The form shows the merged document.
     expect((await field(/^Title/)).value).toBe('Njihov naslov');
     expect((await field(/^Slug/)).value).toBe('zeleni-caj-moj');
-    expect(screen.queryByRole('region', { name: 'Someone else saved this document' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Another save changed this document' })).toBeNull();
   });
 
   test('a field both changed is a choice between the two values, with the value it had', async () => {
@@ -781,7 +829,8 @@ describe('a save that another save got ahead of (ADR 0135)', () => {
 
     const group = await screen.findByRole('group', {
       name: 'Body',
-      description: 'Both of you changed this. Choose which value to keep. It was: Lišće.',
+      description:
+        'You and the other save both changed this. Choose which value to keep. It was: Lišće.',
     });
     expect(group).toBeDefined();
     expect(
@@ -802,7 +851,7 @@ describe('a save that another save got ahead of (ADR 0135)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Save with these values' }));
 
     const alert = await screen.findByText(
-      'Not saved: choose a value for each field both of you changed.',
+      'Not saved: choose a value for each field that you and the other save both changed.',
     );
     expect(document.activeElement).toBe(alert);
     expect(
@@ -887,7 +936,9 @@ describe('a save that another save got ahead of (ADR 0135)', () => {
     await waitFor(() => {
       expect(read).toHaveBeenCalledTimes(3);
     });
-    const region = await screen.findByRole('region', { name: 'Someone else saved this document' });
+    const region = await screen.findByRole('region', {
+      name: 'Another save changed this document',
+    });
     await waitFor(() => {
       expect(region.textContent).toMatch(/Njihov naslov.*Još noviji naslov/);
     });
@@ -927,7 +978,7 @@ describe('a save that another save got ahead of (ADR 0135)', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/was deleted, or can no longer be read/);
     expect((await field('Body')).value).toBe('Lišće. Moje.');
-    expect(screen.queryByRole('region', { name: 'Someone else saved this document' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Another save changed this document' })).toBeNull();
   });
 
   test('when the current version cannot be read, that is said, and what was typed stays', async () => {
@@ -973,7 +1024,7 @@ describe('a save that another save got ahead of (ADR 0135)', () => {
     expect(
       await screen.findByRole('heading', {
         level: 2,
-        name: 'Netko drugi je spremio ovaj dokument',
+        name: 'Drugo spremanje je promijenilo ovaj dokument',
       }),
     ).toBeDefined();
     expect(screen.getByRole('radio', { name: /^Zadrži moje: / })).toBeDefined();
@@ -1127,21 +1178,31 @@ describe('publish and unpublish (ADR 0083, 0085, 0088)', () => {
   });
 
   test('unpublish asks first, and without a yes nothing is asked of the server', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const unpublish = vi.fn<Unpublish>(never);
     open(PATH, { read: () => ok(PUBLISHED), unpublish });
 
     await field(/^Title/);
     await userEvent.click(screen.getByRole('button', { name: 'Unpublish' }));
 
-    expect(confirm).toHaveBeenCalledWith(
-      'Unpublish this document? It will no longer be public, in any language.',
-    );
+    const dialog = await screen.findByRole('alertdialog', { name: 'Unpublish this document?' });
+    expect(
+      within(dialog).getByText(
+        'It will no longer be public, in any language. The document itself stays.',
+      ),
+    ).toBeDefined();
+    expect(document.activeElement).toBe(dialog);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
     expect(unpublish).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Unpublish' }));
+    });
   });
 
   test('unpublish names no version, keeps what is typed, and the form then says the document is a draft', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     // The server has a newer version by now; the form must not take it as its base.
     const unpublish = vi.fn<Unpublish>(() =>
       ok({ ...TEA, _version: 9, title: 'Tuđi naslov', _status: 'draft', _publishedAt: null }),
@@ -1151,6 +1212,9 @@ describe('publish and unpublish (ADR 0083, 0085, 0088)', () => {
 
     await userEvent.type(await field('Body'), '!');
     await userEvent.click(screen.getByRole('button', { name: 'Unpublish' }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Unpublish' }),
+    );
 
     const said = await screen.findByText('Unpublished. The document is no longer public.');
     expect(unpublish).toHaveBeenCalledWith('articles', ID, { locale: 'hr' });

@@ -41,7 +41,12 @@ export const hr: Texts<'hr'> = {
   documentMissing: 'Ovaj dokument ne postoji, ili više ne postoji.',
   valueTaken: 'Nije spremljeno: drugi dokument već ima jednu od ovih vrijednosti.',
   problemsElsewhere: 'Izvan polja ovog obrasca:',
-  leaveUnsaved: 'Imaš izmjene koje nisu spremljene. Napustiti stranicu bez spremanja?',
+  leaveUnsaved: 'Imaš izmjene koje nisu spremljene. Ako odeš, izgubit će se.',
+  leaveHeading: 'Napustiti bez spremanja?',
+  leaveYes: 'Napusti bez spremanja',
+  leaveNo: 'Ostani',
+  unpublishHeading: 'Povući objavu ovog dokumenta?',
+  cancel: 'Odustani',
   status: 'Status',
   publishedAt: 'Vrijeme objave',
   mergeLeft:
@@ -53,13 +58,13 @@ export const hr: Texts<'hr'> = {
   notPublished: 'Nije objavljeno. Pogledaj ispod što nedostaje.',
   publishFailed: 'To se nije moglo napraviti. Ništa nije promijenjeno; pokušaj ponovno.',
   saveBeforePublish: 'Nije objavljeno: prvo spremi izmjene. Objavljuje se ono što je spremljeno.',
-  unpublishConfirm: 'Povući objavu ovog dokumenta? Više neće biti javan, ni na jednom jeziku.',
+  unpublishConfirm: 'Više neće biti javan, ni na jednom jeziku. Sam dokument ostaje.',
   conflictUnread:
     'Netko drugi je spremio ovaj dokument dok si ga uređivao, a trenutna verzija se nije mogla pročitati. Ono što si upisao je i dalje ovdje; pokušaj ponovno.',
   documentGone:
     'Ovaj dokument je obrisan ili se više ne može pročitati. Ono što si upisao je i dalje ovdje, da ga možeš kopirati.',
   takenOver: 'Sada vidiš trenutnu verziju. Ništa tvoje nije trebalo spremiti.',
-  mergeHeading: 'Netko drugi je spremio ovaj dokument',
+  mergeHeading: 'Drugo spremanje je promijenilo ovaj dokument',
   mergeIntro:
     'Još ništa nije spremljeno. Ovo se promijenilo otkad si otvorio dokument; potvrdi za spremanje.',
   mergeNothingTheirs:
@@ -67,14 +72,15 @@ export const hr: Texts<'hr'> = {
   mergeOnlyTheirs: 'Na ovom jeziku nisi promijenio ništa. Nastavi da vidiš trenutnu verziju.',
   mergeByMe: 'Ovo si promijenio samo ti. Spremit će se tvoja vrijednost.',
   mergeByThem: 'Ovo je promijenilo samo drugo spremanje. Ostaje njegova vrijednost.',
-  mergeByBoth: 'Ovo ste promijenili oboje. Odaberi koja vrijednost ostaje.',
+  mergeByBoth: 'Ovo ste promijenili i ti i drugo spremanje. Odaberi koja vrijednost ostaje.',
   mergeWas: 'Bilo je',
   mergeMine: 'Tvoje',
   mergeTheirs: 'Drugo',
   mergeKeepMine: 'Zadrži moje',
   mergeTakeTheirs: 'Uzmi drugo',
   mergeChoose: 'Odaberi jedno od dvoje.',
-  mergeNotChosen: 'Nije spremljeno: odaberi vrijednost za svako polje koje ste promijenili oboje.',
+  mergeNotChosen:
+    'Nije spremljeno: odaberi vrijednost za svako polje koje ste promijenili i ti i drugo spremanje.',
   mergeSave: 'Spremi s ovim vrijednostima',
   mergeContinue: 'Nastavi s trenutnom verzijom',
   mergeBack: 'Natrag na moje izmjene',

@@ -36,7 +36,12 @@ export const en: Texts<'en'> = {
   documentMissing: 'This document does not exist, or no longer does.',
   valueTaken: 'Not saved: another document already has one of these values.',
   problemsElsewhere: 'Outside the fields of this form:',
-  leaveUnsaved: 'You have changes that are not saved. Leave without saving them?',
+  leaveUnsaved: 'You have changes that are not saved. If you leave, they are lost.',
+  leaveHeading: 'Leave without saving?',
+  leaveYes: 'Leave without saving',
+  leaveNo: 'Stay',
+  unpublishHeading: 'Unpublish this document?',
+  cancel: 'Cancel',
   status: 'Status',
   publishedAt: 'Published at',
   mergeLeft:
@@ -48,13 +53,13 @@ export const en: Texts<'en'> = {
   notPublished: 'Not published. See what is missing below.',
   publishFailed: 'That could not be done. Nothing was changed; try again.',
   saveBeforePublish: 'Not published: save your changes first. Publishing publishes what is saved.',
-  unpublishConfirm: 'Unpublish this document? It will no longer be public, in any language.',
+  unpublishConfirm: 'It will no longer be public, in any language. The document itself stays.',
   conflictUnread:
     'Someone else saved this document while you were editing, and the current version could not be read. What you typed is still here; try again.',
   documentGone:
     'This document was deleted, or can no longer be read. What you typed is still here, to be copied.',
   takenOver: 'You now see the current version. Nothing of yours had to be saved.',
-  mergeHeading: 'Someone else saved this document',
+  mergeHeading: 'Another save changed this document',
   mergeIntro:
     'Nothing is saved yet. This is what changed since you opened the document; confirm to save.',
   mergeNothingTheirs:
@@ -62,14 +67,15 @@ export const en: Texts<'en'> = {
   mergeOnlyTheirs: 'You changed nothing in this language. Continue to see the current version.',
   mergeByMe: 'Only you changed this. Your value will be saved.',
   mergeByThem: 'Only the other save changed this. Its value will be kept.',
-  mergeByBoth: 'Both of you changed this. Choose which value to keep.',
+  mergeByBoth: 'You and the other save both changed this. Choose which value to keep.',
   mergeWas: 'It was',
   mergeMine: 'Yours',
   mergeTheirs: 'The other',
   mergeKeepMine: 'Keep mine',
   mergeTakeTheirs: 'Take the other',
   mergeChoose: 'Choose one of the two.',
-  mergeNotChosen: 'Not saved: choose a value for each field both of you changed.',
+  mergeNotChosen:
+    'Not saved: choose a value for each field that you and the other save both changed.',
   mergeSave: 'Save with these values',
   mergeContinue: 'Continue with the current version',
   mergeBack: 'Back to my changes',
