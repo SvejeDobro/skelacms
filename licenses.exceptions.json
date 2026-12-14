@@ -14,7 +14,7 @@
       "licence": "CC-BY-4.0",
       "scope": "development",
       "reason": "Data about what browsers support, which eslint-plugin-react-hooks brings through @babel/core and browserslist. A development tool: it is in no build output, which the licence check of the bundle holds. CC-BY-4.0 asks for attribution when the data is shared, and we share none of it. The package is released almost weekly, so the exception is held by the name, the licence and the scope instead of a version: when the package changes its licence, the exception no longer covers it.",
-      "pullRequest": "PENDING"
+      "pullRequest": "https://github.com/SvejeDobro/skelacms/pull/73"
     }
   ]
 }
