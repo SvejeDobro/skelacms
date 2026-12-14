@@ -1,3 +1,12 @@
 {
-  "exceptions": []
+  "exceptions": [
+    {
+      "package": "@react-aria/optimize-locales-plugin",
+      "version": "2.1.1",
+      "licence": "Unknown",
+      "scope": "development",
+      "reason": "Its package.json has no \"license\" field. The package ships a LICENSE file with the text of Apache-2.0, and each of its source files says in its header that it is licensed under Apache-2.0 (Adobe, the adobe/react-spectrum repository). A build tool: it resolves the texts of React Aria in languages we do not ship to an empty module; no code of it is in the bundle, which the licence check of the bundle holds.",
+      "pullRequest": "https://github.com/SvejeDobro/skelacms/pull/71"
+    }
+  ]
 }

@@ -220,7 +220,7 @@ const restricted = (...parts) => ({ 'no-restricted-syntax': ['error', ...parts.f
 
 const SOURCE = ['packages/*/src/**', 'plugins/*/src/**'];
 const ENTRY_POINTS = ['packages/*/src/index.ts', 'plugins/*/src/index.ts'];
-const TESTS = ['**/*.test.ts'];
+const TESTS = ['**/*.test.ts', '**/*.test.tsx'];
 
 export default defineConfig(
   globalIgnores(['**/node_modules', '**/dist', '**/coverage']),

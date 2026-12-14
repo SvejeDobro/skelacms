@@ -34,10 +34,11 @@ describe('the origin of a module', () => {
     expect(originOf(join(admin, 'index.html'), own)).toEqual({ kind: 'ours' });
   });
 
-  test('a module on the list is virtual, by its exact id, and each entry has a reason', () => {
-    for (const [id, reason] of VIRTUAL_MODULES) {
-      expect(originOf(id, own)).toEqual({ kind: 'virtual', reason });
-      expect(reason.length).toBeGreaterThan(40);
+  test('a module on the list is virtual, by its exact id, and each entry has a reason and a licence', () => {
+    for (const [id, module] of VIRTUAL_MODULES) {
+      expect(originOf(id, own)).toEqual({ kind: 'virtual', id, module });
+      expect(module.reason.length).toBeGreaterThan(40);
+      expect(module.license).toMatch(/^[A-Za-z0-9.+-]+$/);
     }
     expect([...VIRTUAL_MODULES.keys()]).toEqual(['\0rolldown/runtime.js']);
   });
@@ -90,11 +91,40 @@ describe('the build of the admin', () => {
       .find((file) => file.fileName === 'bundle-packages.json');
 
     expect(list?.type).toBe('asset');
-    const { packages } = JSON.parse(String(list?.type === 'asset' ? list.source : '')) as {
-      packages: { name: string }[];
-    };
+    const { packages, virtualModules } = JSON.parse(
+      String(list?.type === 'asset' ? list.source : ''),
+    ) as { packages: { name: string }[]; virtualModules: unknown[] };
     expect(packages.map((entry) => entry.name)).toEqual(
       expect.arrayContaining(['react', 'react-dom']),
+    );
+    // The named modules without a file that are in the bundle, each with its licence.
+    expect(virtualModules).toEqual([
+      { id: '\0rolldown/runtime.js', license: 'MIT', reason: expect.any(String) as unknown },
+    ]);
+  }, 60_000);
+
+  // React Aria brings its texts in 34 languages; the admin has two (ADR
+  // 0138), and the build leaves the others out.
+  test('holds the texts of the component library in English and Croatian, and in no other language', async () => {
+    const result = await built();
+    const chunks = [result]
+      .flat()
+      .flatMap((one) => ('output' in one ? one.output : []))
+      .flatMap((file) => (file.type === 'chunk' ? [file] : []));
+    const languages = new Set(
+      chunks
+        .flatMap((chunk) => Object.keys(chunk.modules))
+        .flatMap((id) => /\/intl\/[^/]+\/([a-z]{2}-[A-Z]{2})\.mjs$/.exec(id)?.[1] ?? []),
+    );
+    const code = chunks.map((chunk) => chunk.code).join('\n');
+
+    expect([...languages].sort()).toEqual(['en-US', 'hr-HR']);
+    expect(code).toContain('Clear search');
+    // "Obriši pretragu", however the bundler writes the letter š.
+    expect(code).toMatch(/Obri.{1,8}i pretragu/);
+    // No module of the tool that leaves them out is in the bundle.
+    expect(chunks.flatMap((chunk) => Object.keys(chunk.modules)).join('\n')).not.toContain(
+      'optimize-locales-plugin',
     );
   }, 60_000);
 

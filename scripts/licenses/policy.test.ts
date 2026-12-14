@@ -137,7 +137,8 @@ describe('the licence of our own packages', () => {
 
 describe('the bundle of the admin', () => {
   const distributed = new Set(['react@19.3.1', 'scheduler@0.28.0', 'left@1.0.0']);
-  const bundle = (...packages: unknown[]): unknown => ({ packages });
+  const bundle = (...packages: unknown[]): unknown => ({ packages, virtualModules: [] });
+  const withModules = (...virtualModules: unknown[]): unknown => ({ packages: [], virtualModules });
 
   test('permissive packages that are production dependencies pass', () => {
     expect(
@@ -172,6 +173,48 @@ describe('the bundle of the admin', () => {
         'dev-tool@2.0.0 is in the bundle of the admin and is no production dependency',
       ),
     ]);
+  });
+
+  test('a named module without a file passes with a licence allowed for distributed code', () => {
+    expect(
+      bundleProblems(
+        withModules({ id: 'rolldown/runtime.js', license: 'MIT', reason: 'the bundler' }),
+        distributed,
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    'MPL-2.0',
+    'LGPL-3.0-or-later',
+    'GPL-3.0-only',
+    'UNLICENSED',
+    'made up',
+    '',
+    null,
+    undefined,
+  ])('a named module without a file under %s is refused', (license) => {
+    const problems = bundleProblems(
+      withModules({ id: 'virtual:helper', license, reason: 'a helper' }),
+      distributed,
+    );
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('"virtual:helper" is in the bundle of the admin: licence');
+  });
+
+  test.each([
+    [{ license: 'MIT' }],
+    [{ id: '', license: 'MIT' }],
+    [{ id: 7, license: 'MIT' }],
+    [null],
+  ])('a module without an id is a problem: %j', (entry) => {
+    expect(bundleProblems(withModules(entry), distributed)).toHaveLength(1);
+  });
+
+  test('a list of the build without the modules is a problem, never a pass', () => {
+    expect(bundleProblems({ packages: [] }, distributed)).toHaveLength(1);
+    expect(bundleProblems({ packages: [], virtualModules: 'none' }, distributed)).toHaveLength(1);
   });
 
   test('another version of a production dependency is not that dependency', () => {

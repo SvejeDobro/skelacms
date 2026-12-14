@@ -1,7 +1,7 @@
 // Module boundaries. A violation fails CI.
 // The rules are explained in CONTRIBUTING.md under "Repository structure".
 
-const TEST_FILE = '\\.test\\.ts$';
+const TEST_FILE = '\\.test\\.tsx?$';
 // Helpers for tests: fixtures, generators, a test database. They live in a
 // directory named "testing", which no package publishes (pnpm pack:check).
 const TEST_HELPER = '/testing/';
@@ -70,7 +70,7 @@ module.exports = {
       severity: 'error',
       from: {
         path: '^packages/(schema-source/src|core/src/schema/validation)/',
-        pathNot: '(\\.test\\.ts$|^packages/schema-source/src/check-source-file\\.ts$)',
+        pathNot: '(\\.test\\.tsx?$|^packages/schema-source/src/check-source-file\\.ts$)',
       },
       to: { dependencyTypes: ['core'], path: '^(node:)?(fs|fs/promises)$' },
     },
@@ -148,6 +148,18 @@ module.exports = {
       to: {
         path: '^(packages/(?!(admin|sdk)/)|plugins/)',
         dependencyTypesNot: ['type-only'],
+      },
+    },
+    {
+      name: 'only-the-ui-layer-uses-the-component-library',
+      comment:
+        'ADR 0131: React Aria is behind the component layer of the admin. A screen uses the components of packages/admin/src/app/ui, whose properties are ours.',
+      severity: 'error',
+      from: { pathNot: '^packages/admin/src/app/ui/' },
+      to: {
+        path: 'node_modules/(react-aria|react-aria-components|react-stately|@react-aria|@react-stately|@react-types|@internationalized)/',
+        // The build tool that leaves languages out is no part of the library.
+        pathNot: 'node_modules/@react-aria/optimize-locales-plugin/',
       },
     },
     {

@@ -35,6 +35,7 @@ export default defineConfig({
           name: 'unit',
           include: [
             'packages/*/src/**/*.test.ts',
+            'packages/*/src/**/*.test.tsx',
             'plugins/*/src/**/*.test.ts',
             'scripts/**/*.test.ts',
           ],

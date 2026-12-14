@@ -864,9 +864,9 @@ describe('the pages of the admin (ADR 0129, 0130)', () => {
     'x-frame-options': 'DENY',
   };
 
-  test('the policy, written out: only files of its own origin, no inline code, Trusted Types', () => {
+  test('the policy, written out: only files of its own origin, two styles by their hash, no inline code, Trusted Types', () => {
     expect(ADMIN_PAGE_POLICY).toBe(
-      "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
+      "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o=' 'sha256-gYiS/BvZvRcK27JIXTuwhZ3hs2+VJ1X+2gUlE+farlg='; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
     );
     for (const never of ['unsafe-inline', 'unsafe-eval', 'nonce-', 'http', '*', 'data:', 'blob:']) {
       expect(ADMIN_PAGE_POLICY).not.toContain(never);
