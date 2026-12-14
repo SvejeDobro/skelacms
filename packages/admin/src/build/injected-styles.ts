@@ -22,6 +22,20 @@ export function styleHash(text: string): string {
   return `sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}`;
 }
 
+/** The text of a constant of a file that is written as `const name = '…';`, found without building a pattern from the name. */
+function constantOf(source: string, name: string): string | undefined {
+  for (const keyword of ['const', 'let', 'var']) {
+    const declared = `${keyword} ${name} = '`;
+    const start = source.indexOf(declared);
+    if (start === -1) continue;
+    const from = start + declared.length;
+    const end = source.indexOf("';", from);
+    const value = end === -1 ? undefined : source.slice(from, end);
+    if (value !== undefined && !value.includes("'") && !value.includes('\n')) return value;
+  }
+  return undefined;
+}
+
 function filesUnder(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
@@ -52,13 +66,11 @@ export function injectedStyles(packageDirectory: string): InjectedStyle[] {
     }
     for (const [, template = '', trimmed] of texts) {
       const filled = template.replace(/\$\{([^}]*)\}/g, (_hole, name: string) => {
-        const constant = new RegExp(
-          `(?:const|let|var) ${name.replace(/[$]/g, '\\$&')} = '([^']*)';`,
-        ).exec(source);
-        if (constant?.[1] === undefined) {
+        const value = constantOf(source, name);
+        if (value === undefined) {
           throw new Error(`${file} writes a style with a part that is no constant: ${name}.`);
         }
-        return constant[1];
+        return value;
       });
       const text = trimmed === undefined ? filled : filled.trim();
       found.push({ file, text, hash: styleHash(text) });
