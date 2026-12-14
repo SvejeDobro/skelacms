@@ -11,24 +11,10 @@ import { Picker } from '../ui/picker.tsx';
 import { SearchField } from '../ui/search-field.tsx';
 import { Table } from '../ui/table.tsx';
 
+import { useContentLocale } from './content-locale.ts';
 import styles from './list.module.css';
 
 const route = getRouteApi('/collections/$collection');
-
-/**
- * The locale of the content a list shows: the one in the URL when the
- * project has it, else the one used last, else the default of the project.
- */
-export function contentLocaleOf(
-  project: ProjectDescription,
-  asked: string | undefined,
-  remembered: string | undefined,
-): string {
-  for (const candidate of [asked, remembered]) {
-    if (candidate !== undefined && project.locales.includes(candidate)) return candidate;
-  }
-  return project.defaultLocale;
-}
 
 /** How long the filter waits after the last key before it asks the server. */
 export const FILTER_DELAY = 300;
@@ -104,7 +90,19 @@ function Documents({
   const search = useListSearch();
   const navigate = route.useNavigate();
   const { texts, label, count, moment } = useSpeech();
-  const locale = contentLocaleOf(project, search.locale, readPreferences().contentLocale);
+  const { title, after } = search;
+  // A locale the project does not have is replaced in the URL by the one
+  // the screen shows (ADR 0143).
+  const locale = useContentLocale(project, search.locale, (right) => {
+    void navigate({
+      replace: true,
+      search: {
+        locale: right,
+        ...(title === undefined ? {} : { title }),
+        ...(after === undefined ? {} : { after }),
+      },
+    });
+  });
   const documents = useDocuments({
     collection,
     locale,
@@ -116,24 +114,6 @@ function Documents({
   // search, never by a function of "the previous search": the router hands
   // such a function the parameters as they were written.
   const kept = search.locale === undefined ? {} : { locale };
-  const { title, after } = search;
-
-  // A locale that passed its pattern and that the project does not have:
-  // the address is replaced by one that names the locale the screen shows
-  // (ADR 0143), in place, so that the two always say the same.
-  const wrongLocale = search.locale !== undefined && search.locale !== locale;
-  useEffect(() => {
-    if (!wrongLocale) return;
-    void navigate({
-      replace: true,
-      search: {
-        locale,
-        ...(title === undefined ? {} : { title }),
-        ...(after === undefined ? {} : { after }),
-      },
-    });
-  }, [wrongLocale, locale, title, after, navigate]);
-
   const [typed, setTyped] = useTypedTitle(title ?? '', (next) => {
     // A new filter starts at the first page, and replaces the entry in
     // the history: the back button leaves the list.
@@ -150,6 +130,15 @@ function Documents({
   return (
     <>
       <h1>{heading}</h1>
+      <p>
+        <Link
+          to="/collections/$collection/new"
+          params={{ collection: collection.name }}
+          search={kept}
+        >
+          {texts.newDocument}
+        </Link>
+      </p>
       <div className={styles['tools']}>
         {titleField === undefined ? null : (
           <SearchField label={texts.filterByTitle} value={typed} onChange={setTyped} />
@@ -196,7 +185,15 @@ function Documents({
           rows={documents.data.value.documents.map((document) => ({
             key: document.id,
             cells: {
-              title: titleOf(document),
+              title: (
+                <Link
+                  to="/collections/$collection/$id"
+                  params={{ collection: collection.name, id: document.id }}
+                  search={kept}
+                >
+                  {titleOf(document)}
+                </Link>
+              ),
               status: document._status === undefined ? '' : texts.statuses[document._status],
               updated: <time dateTime={document._updatedAt}>{moment(document._updatedAt)}</time>,
             },

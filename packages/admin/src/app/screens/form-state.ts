@@ -1,0 +1,96 @@
+import type {
+  AdminDocument,
+  CollectionDescription,
+  FieldDescription,
+  RequestProblem,
+} from '@skelacms/sdk';
+
+// What a form knows, as plain functions (plan repository, ADR 0058, 0097,
+// 0135, 0136). A form holds every value as text: the empty text is "no
+// value", which the API writes as null (0097).
+
+/** The values of a form, by the name of the field. */
+export type FormValues = Readonly<Record<string, string>>;
+
+/** The values a document has, as a form shows them: the empty text where it has none. */
+export function valuesOf(
+  document: AdminDocument | undefined,
+  fields: readonly FieldDescription[],
+): FormValues {
+  return Object.fromEntries(
+    fields.map((field) => {
+      const value = document?.[field.name];
+      return [field.name, typeof value === 'string' ? value : ''];
+    }),
+  );
+}
+
+/**
+ * What a save sends: the fields whose value is not the one the document
+ * was loaded with. A field that is left out stays as it is, and null takes
+ * its value away (0058); the empty text is sent as null (0097).
+ */
+export function changesOf(base: FormValues, current: FormValues): Record<string, string | null> {
+  const changes: Record<string, string | null> = {};
+  for (const [name, value] of Object.entries(current)) {
+    if (value !== (base[name] ?? '')) changes[name] = value === '' ? null : value;
+  }
+  return changes;
+}
+
+/**
+ * The one thing the browser stops a save for (0136): a field the server
+ * requires on every save, empty, in the default locale, **on an update**.
+ * On a create the server may fill an empty field from its default, which
+ * the description of a field does not tell; there the server judges alone.
+ */
+export function emptyRequired(
+  collection: CollectionDescription,
+  values: FormValues,
+  locale: string,
+  defaultLocale: string,
+): string[] {
+  if (locale !== defaultLocale) return [];
+  return collection.fields
+    .filter((field) => isRequiredOnSave(collection, field) && (values[field.name] ?? '') === '')
+    .map((field) => field.name);
+}
+
+/** Whether the server refuses a save without this field: `'always'`, or `true` in a collection without drafts (0059). */
+export function isRequiredOnSave(
+  collection: CollectionDescription,
+  field: FieldDescription,
+): boolean {
+  return field.required === 'always' || (field.required && !collection.drafts);
+}
+
+export interface SortedProblems {
+  /** By the name of a field the form shows. */
+  readonly byField: ReadonlyMap<string, readonly RequestProblem[]>;
+  /** Everything else: shown at the top of the form, never dropped (0136). */
+  readonly elsewhere: readonly RequestProblem[];
+}
+
+/**
+ * The problems of a refused save, each at its field. A problem of a field
+ * the form does not show, of another locale than the form's, or of no
+ * field at all goes to the top.
+ */
+export function sortProblems(
+  problems: readonly RequestProblem[],
+  fields: readonly FieldDescription[],
+  locale: string,
+): SortedProblems {
+  const shown = new Set(fields.map((field) => field.name));
+  const byField = new Map<string, RequestProblem[]>();
+  const elsewhere: RequestProblem[] = [];
+  for (const problem of problems) {
+    const here = problem.locale === undefined || problem.locale === locale;
+    if (problem.field !== undefined && shown.has(problem.field) && here) {
+      byField.set(problem.field, [...(byField.get(problem.field) ?? []), problem]);
+    } else {
+      elsewhere.push(problem);
+    }
+  }
+  return { byField, elsewhere };
+}

@@ -51,3 +51,20 @@ export function useDocuments({ collection, locale, title, after }: ListRequest) 
     placeholderData: keepPreviousData,
   });
 }
+
+/**
+ * One document, for a form (ADR 0135): read once and kept as it was read
+ * for as long as the form is open. It is never read again behind the
+ * editor's back, and it is forgotten when the form closes.
+ */
+export function useDocument(collection: string, id: string | undefined, locale: string) {
+  const client = useAdminClient();
+  return useQuery({
+    queryKey: ['document', collection, id, locale],
+    queryFn: ({ signal }) => client.read(collection, id ?? '', { locale, signal }),
+    // Without an id there is nothing to ask for.
+    enabled: id !== undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+  });
+}

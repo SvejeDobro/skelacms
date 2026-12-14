@@ -1,0 +1,115 @@
+import type { CollectionDescription, FieldDescription } from '@skelacms/sdk';
+import { describe, expect, test } from 'vitest';
+
+import { changesOf, emptyRequired, sortProblems, valuesOf } from './form-state.ts';
+
+const field = (name: string, more: Partial<FieldDescription> = {}): FieldDescription => ({
+  name,
+  type: 'text',
+  required: false,
+  localized: true,
+  private: false,
+  filterable: true,
+  sortable: false,
+  ...more,
+});
+
+const FIELDS = [
+  field('title', { required: 'always' }),
+  field('body'),
+  field('publishedOn', { required: true }),
+];
+const collection = (drafts: boolean): CollectionDescription => ({
+  name: 'articles',
+  labels: { singular: { en: 'Article' }, plural: { en: 'Articles' } },
+  drafts,
+  fields: FIELDS,
+});
+
+describe('the values of a form', () => {
+  test('are the texts of the document, and the empty text where it has none', () => {
+    const document = {
+      id: 'a',
+      _version: 1,
+      _createdAt: '',
+      _updatedAt: '',
+      title: 'Tea',
+      body: null,
+    };
+
+    expect(valuesOf(document, FIELDS)).toEqual({ title: 'Tea', body: '', publishedOn: '' });
+    expect(valuesOf(undefined, FIELDS)).toEqual({ title: '', body: '', publishedOn: '' });
+  });
+
+  test('hold no system field and nothing the form has no field for', () => {
+    const document = {
+      id: 'a',
+      _version: 1,
+      _createdAt: '',
+      _updatedAt: '',
+      secret: 'x',
+      title: 'T',
+    };
+
+    expect(Object.keys(valuesOf(document, FIELDS))).toEqual(['title', 'body', 'publishedOn']);
+  });
+});
+
+describe('what a save sends (ADR 0058, 0097)', () => {
+  const base = { title: 'Tea', body: 'Green', publishedOn: '' };
+
+  test('is only what changed: a field left out stays as it is', () => {
+    expect(changesOf(base, { ...base, body: 'Black' })).toEqual({ body: 'Black' });
+    expect(changesOf(base, base)).toEqual({});
+  });
+
+  test('an emptied field is sent as null, never as the empty text', () => {
+    expect(changesOf(base, { ...base, body: '' })).toEqual({ body: null });
+  });
+
+  test('a field that was empty and is empty is not sent', () => {
+    expect(changesOf(base, { ...base, title: 'Tea 2' })).not.toHaveProperty('publishedOn');
+  });
+});
+
+describe('the one thing the browser stops a save for (ADR 0136)', () => {
+  const empty = { title: '', body: '', publishedOn: '' };
+
+  test('is an empty field the server requires on every save, in the default locale', () => {
+    expect(emptyRequired(collection(true), empty, 'hr', 'hr')).toEqual(['title']);
+  });
+
+  test('in another locale nothing is stopped: there the field may be empty', () => {
+    expect(emptyRequired(collection(true), empty, 'en', 'hr')).toEqual([]);
+  });
+
+  test('a field required for publishing is not stopped in a collection with drafts, and is in one without', () => {
+    expect(emptyRequired(collection(false), empty, 'hr', 'hr')).toEqual(['title', 'publishedOn']);
+  });
+
+  test('a field with a value is not stopped', () => {
+    expect(emptyRequired(collection(true), { ...empty, title: 'Tea' }, 'hr', 'hr')).toEqual([]);
+  });
+});
+
+describe('the problems of a refused save (ADR 0136)', () => {
+  test('go to their fields, and everything else to the top: none is dropped', () => {
+    const problems = [
+      { field: 'title', locale: 'hr', rule: 'maxLength', message: 'a' },
+      { field: 'title', locale: 'hr', rule: 'invalidText', message: 'b' },
+      { field: 'publishedOn', rule: 'format', message: 'c' },
+      { field: 'title', locale: 'en', rule: 'required', message: 'd' },
+      { field: 'hidden', rule: 'unknownField', message: 'e' },
+      { rule: 'notAnObject', message: 'f' },
+      { path: 'headers.if-match', rule: 'version', message: 'g' },
+    ];
+
+    const sorted = sortProblems(problems, FIELDS, 'hr');
+
+    expect(sorted.byField.get('title')?.map((problem) => problem.message)).toEqual(['a', 'b']);
+    expect(sorted.byField.get('publishedOn')?.map((problem) => problem.message)).toEqual(['c']);
+    expect(sorted.elsewhere.map((problem) => problem.message)).toEqual(['d', 'e', 'f', 'g']);
+    const total = [...sorted.byField.values()].flat().length + sorted.elsewhere.length;
+    expect(total).toBe(problems.length);
+  });
+});

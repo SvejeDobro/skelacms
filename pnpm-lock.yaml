@@ -221,6 +221,9 @@ importers:
 
   packages/admin:
     dependencies:
+      '@internationalized/date':
+        specifier: 3.12.4
+        version: 3.12.4
       '@skelacms/sdk':
         specifier: workspace:*
         version: link:../sdk
