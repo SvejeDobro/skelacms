@@ -177,6 +177,20 @@ describe('the form of a document', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  // WCAG 3.1.2: the interface is English here, the content Croatian.
+  test('says the language of what is content: a localized text and the title, never a field that is the same in every locale', async () => {
+    open(`${PATH}?locale=hr`, { read: vi.fn<Read>(() => ok(TEA)) });
+
+    expect((await field(/^Title/)).getAttribute('lang')).toBe('hr');
+    expect((await field(/^Body/)).getAttribute('lang')).toBe('hr');
+    expect((await field(/^Internal notes/)).hasAttribute('lang')).toBe(false);
+    expect((await field(/^Slug/)).hasAttribute('lang')).toBe(false);
+    expect(screen.getByRole('heading', { level: 1, name: 'Zeleni čaj' }).getAttribute('lang')).toBe(
+      'hr',
+    );
+    expect(document.documentElement.lang).not.toBe('hr');
+  });
+
   test('says in words which field is required on every save and which only to publish, and counts the length', async () => {
     open(PATH);
 
@@ -772,6 +786,37 @@ describe('a save that another save got ahead of (ADR 0135)', () => {
     title: 'Njihov naslov',
     body: 'Njihov tekst.',
   };
+
+  // WCAG 3.1.2: the values shown are content, the sentences around them are not.
+  test('says the language of each localized text it shows, and of nothing else', async () => {
+    open(`${PATH}?locale=hr`, {
+      read: readTwice({ ...THEIRS, category: 'guide' }),
+      update: conflictOnce({ ...THEIRS, _version: 5 }),
+    });
+
+    await userEvent.type(await field(/^Title/), ' moj');
+    await save();
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: 'Another save changed this document',
+    });
+    const merge = within(heading.closest('section') ?? heading);
+
+    // Changed by both: each of the two texts to choose from.
+    expect(merge.getByText('Zeleni čaj moj').getAttribute('lang')).toBe('hr');
+    expect(merge.getByText('Njihov naslov').getAttribute('lang')).toBe('hr');
+    // Changed by the other save only: the text before and the text now.
+    expect(merge.getByText('Lišće.').getAttribute('lang')).toBe('hr');
+    expect(merge.getByText('Njihov tekst.').getAttribute('lang')).toBe('hr');
+    // The label of an option is a text of the interface.
+    expect(merge.getByText('Guide').closest('[lang]') ?? document.documentElement).toBe(
+      document.documentElement,
+    );
+    expect(
+      merge.getByText('Another save changed this document').closest('[lang]') ??
+        document.documentElement,
+    ).toBe(document.documentElement);
+  });
 
   test('reads the document again, saves nothing, and shows who changed what; focus goes to the screen', async () => {
     const read = readTwice(THEIRS);

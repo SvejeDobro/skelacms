@@ -2,7 +2,13 @@ import { describe, expect, test } from 'vitest';
 
 import { articles } from '../../testing/collections/articles/collection.ts';
 import { hashDefinition } from '../hash-definition.ts';
-import { events, LOCALES, notes, notesRenamed, notesWithoutBody } from './lockfile-fixtures.ts';
+import {
+  events,
+  LOCALES,
+  notes,
+  notesRenamed,
+  notesWithoutBody,
+} from './testing/lockfile-fixtures.ts';
 import { updateSchemaLock } from './update-schema-lock.ts';
 
 /** Locks the collections and returns the lockfile text. Fails the test on any problem. */

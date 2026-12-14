@@ -23,6 +23,13 @@ export interface TextFieldProps {
   readonly description?: string;
   /** What is wrong with the value, one sentence each. With any, the field is marked invalid. */
   readonly problems?: readonly string[];
+  /**
+   * The language of the text in the field, when it is known and may differ
+   * from the language of the interface: content. A screen reader chooses
+   * its voice by it (WCAG 3.1.2). The label and the help stay in the
+   * language of the page.
+   */
+  readonly lang?: string;
 }
 
 /**
@@ -37,6 +44,7 @@ export function TextField({
   requiredMark,
   description,
   problems = [],
+  lang,
 }: TextFieldProps) {
   return (
     <AriaTextField
@@ -52,9 +60,9 @@ export function TextField({
         )}
       </Label>
       {multiline ? (
-        <TextArea className={`${styles['input'] ?? ''} ${styles['multiline'] ?? ''}`} />
+        <TextArea className={`${styles['input'] ?? ''} ${styles['multiline'] ?? ''}`} lang={lang} />
       ) : (
-        <Input className={styles['input'] ?? ''} />
+        <Input className={styles['input'] ?? ''} lang={lang} />
       )}
       {description === undefined ? null : (
         <Text slot="description" className={styles['description'] ?? ''}>

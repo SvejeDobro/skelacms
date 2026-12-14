@@ -131,6 +131,12 @@ function Documents({
     const value = titleField === undefined ? undefined : document[titleField];
     return typeof value === 'string' && value !== '' ? value : texts.untitled;
   };
+  // A localized title is in the locale of the list, whatever the language
+  // of the interface; "untitled" is a text of the interface (WCAG 3.1.2).
+  const titleIsLocalized =
+    collection.fields.find((field) => field.name === titleField)?.localized === true;
+  const titleLang = (document: AdminDocument): string | undefined =>
+    titleIsLocalized && titleOf(document) !== texts.untitled ? locale : undefined;
 
   return (
     <>
@@ -210,7 +216,7 @@ function Documents({
                   params={{ collection: collection.name, id: document.id }}
                   search={kept}
                 >
-                  {titleOf(document)}
+                  <span lang={titleLang(document)}>{titleOf(document)}</span>
                 </Link>
               ),
               status: document._status === undefined ? '' : texts.statuses[document._status],

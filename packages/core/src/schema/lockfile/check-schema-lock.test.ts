@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'vitest';
 
 import { checkSchemaLock } from './check-schema-lock.ts';
-import { events, LOCALES, notes, notesRenamed, notesWithoutBody } from './lockfile-fixtures.ts';
+import {
+  events,
+  LOCALES,
+  notes,
+  notesRenamed,
+  notesWithoutBody,
+} from './testing/lockfile-fixtures.ts';
 import { updateSchemaLock } from './update-schema-lock.ts';
 
 function lock(collections: readonly unknown[]): string {

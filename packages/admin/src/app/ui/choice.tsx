@@ -9,6 +9,8 @@ export interface ChoiceOption {
   readonly label: string;
   /** What is chosen with it, shown as the text it is, lines kept. */
   readonly text?: string;
+  /** The language of that text, when it is content and not a text of the interface (WCAG 3.1.2). */
+  readonly textLang?: string;
 }
 
 export interface ChoiceProps {
@@ -72,7 +74,9 @@ export function Choice({
             {option.text === undefined ? null : (
               <>
                 {': '}
-                <span className={styles['text']}>{option.text}</span>
+                <span className={styles['text']} lang={option.textLang}>
+                  {option.text}
+                </span>
               </>
             )}
           </span>

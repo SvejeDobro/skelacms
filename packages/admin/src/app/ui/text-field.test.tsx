@@ -61,6 +61,18 @@ describe('TextField', () => {
     expect(box.maxLength).toBe(-1);
   });
 
+  // WCAG 3.1.2: content may be in another language than the page.
+  test('says the language of its text when told, on the control and not on the label', () => {
+    render(<Field lang="hr" />);
+    render(<Field label="Notes" multiline lang="de-AT" />);
+    render(<Field label="Plain" />);
+
+    expect(screen.getByRole('textbox', { name: 'Title' }).getAttribute('lang')).toBe('hr');
+    expect(screen.getByRole('textbox', { name: 'Notes' }).getAttribute('lang')).toBe('de-AT');
+    expect(screen.getByRole('textbox', { name: 'Plain' }).hasAttribute('lang')).toBe(false);
+    expect(screen.getByText('Title').closest('[lang]')).toBeNull();
+  });
+
   test('a problem that is markup is shown as the text it is', () => {
     render(<Field problems={['<img src=x onerror=alert(1)>']} />);
 

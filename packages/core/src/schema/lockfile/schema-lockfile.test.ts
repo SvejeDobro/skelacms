@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { events, LOCALES, notes, notesWithoutBody } from './lockfile-fixtures.ts';
+import { events, LOCALES, notes, notesWithoutBody } from './testing/lockfile-fixtures.ts';
 import { parseLockfile, readLockedIds, serializeLockfile } from './schema-lockfile.ts';
 import { updateSchemaLock } from './update-schema-lock.ts';
 
