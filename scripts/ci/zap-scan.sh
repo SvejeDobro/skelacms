@@ -215,7 +215,8 @@ scan() {
 # defaults: a POST with a JSON body, the arguments in variables, and a depth
 # within the limits of an operation (ADR 0122: depth 8). The defaults allow
 # ten levels and send every operation twice, inline and with variables.
-readonly GRAPHQL_OPTIONS='-config graphql.requestMethod=POST_JSON -config graphql.argsType=VARIABLES -config graphql.maxQueryDepth=5'
+readonly GRAPHQL_OPTIONS_delivery='-config graphql.requestMethod=POST_JSON -config graphql.argsType=INLINE -config graphql.maxQueryDepth=5'
+readonly GRAPHQL_OPTIONS_admin='-config graphql.requestMethod=POST_JSON -config graphql.argsType=VARIABLES -config graphql.maxQueryDepth=5 -config graphql.optionalArgs=false'
 
 # scan_graphql <delivery|admin> <URL of the GraphQL path>
 #
@@ -234,7 +235,7 @@ scan_graphql() {
     --volume "$DIR:/zap/wrk:rw" \
     "$ZAP_IMAGE" \
     zap-api-scan.py -t "$url" -f graphql --schema "schema-$api.graphql" \
-    -z "$GRAPHQL_OPTIONS" --hook=/zap/wrk/sample-requests.py \
+    -z "$(eval "printf '%s' \"\$GRAPHQL_OPTIONS_$api\"")" --hook=/zap/wrk/sample-requests.py \
     -J "report-$api-graphql.json" -r "report-$api-graphql.html" -I
 }
 
