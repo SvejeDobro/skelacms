@@ -2,12 +2,13 @@ import { createAdminClient, type AdminClient, type AdminDocument } from '@skelac
 import { type Browser, chromium, devices } from 'playwright';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 
-import { type AdminPage, openAdminPage } from './testing/admin-page.ts';
+import { type AdminPage, BROWSERS_OWN_REQUEST, openAdminPage } from './testing/admin-page.ts';
 import {
   descriptionOf,
   holdsFocus,
   isFocused,
   isInert,
+  keptUnder,
   mark,
   markOf,
   writtenStyles,
@@ -26,7 +27,9 @@ import { testBrowserFrom } from './testing/test-browser.ts';
 // work with: when one changes, read it as a reader would hear it.
 //
 // Every test ends with `done`: no violation of the policy, no dialog of the
-// browser itself, and no error but the ones the test names.
+// browser itself, no error but the ones the test names, no request to
+// anything but the admin of this server, and nothing kept in the browser
+// but the preferences (ADR 0137).
 
 const launch = testBrowserFrom(inject('testBrowser'), inject('inCi'));
 
@@ -48,6 +51,8 @@ const create = async (title: string, more: Record<string, string> = {}): Promise
     ),
   );
 
+const PREFERENCES = 'skelacms.admin.preferences';
+
 const done = async (admin: AdminPage, expectedErrors: readonly RegExp[] = []): Promise<void> => {
   expect(await admin.violations()).toEqual([]);
   expect(admin.browserDialogs()).toBe(0);
@@ -55,6 +60,34 @@ const done = async (admin: AdminPage, expectedErrors: readonly RegExp[] = []): P
     [],
   );
   expect(admin.errors.length).toBe(expectedErrors.length);
+
+  // What the application asks for when it runs: this server, and of it the admin only.
+  const elsewhere = admin.requests.filter((address) => {
+    const { origin, pathname } = new URL(address);
+    return !(
+      origin === server.base &&
+      (pathname === '/admin' || pathname.startsWith('/admin/') || pathname === BROWSERS_OWN_REQUEST)
+    );
+  });
+  expect(elsewhere).toEqual([]);
+  expect(admin.requests.length).toBeGreaterThan(2);
+
+  // What is left in the browser after the session: the preferences, and of them two members.
+  const kept = await admin.kept();
+  expect(kept).toEqual({
+    localStorage: kept.localStorage.length === 0 ? [] : [PREFERENCES],
+    sessionStorage: [],
+    indexedDB: [],
+    caches: [],
+    cookies: [],
+  });
+  const preferences = await keptUnder(admin.page, PREFERENCES);
+  if (preferences !== null) {
+    expect(Object.keys(JSON.parse(preferences) as object).sort()).toEqual(
+      ['contentLocale', 'language', 'version'].filter((key) => preferences.includes(`"${key}"`)),
+    );
+    expect(preferences.length).toBeLessThan(100);
+  }
   await admin.close();
 };
 
@@ -408,6 +441,49 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       await page.getByRole('table').waitFor();
       expect(page.url()).toMatch(/\/articles\?locale=hr$/);
       await done(admin);
+    });
+  });
+
+  // Content is text on every screen that shows it (ADR 0130, 0140): the
+  // list, the form and the screen after a conflict. The browser, not a
+  // simulated DOM, is what would run the markup.
+  describe('a title that is markup', () => {
+    const MARKUP = '<img src="/admin/x" onerror="document.title = \'it ran\'"><b>bold</b>';
+
+    test('is shown as the text it is, in the list, in the form and where a conflict is decided', async () => {
+      const document = await create(MARKUP);
+      const admin = await open('/admin/collections/articles?locale=hr');
+      const { page } = admin;
+      const link = page.getByRole('link', { name: MARKUP });
+      await link.waitFor();
+      expect(await page.locator('main').locator('img, b').count()).toBe(0);
+
+      await link.click();
+      const title = page.getByRole('textbox', { name: /^Title/ });
+      await title.waitFor();
+      expect(await title.inputValue()).toBe(MARKUP);
+
+      valueOf(
+        await client.update(
+          'articles',
+          { id: document.id, version: document._version },
+          { title: `${MARKUP}<i>theirs</i>` },
+          { locale: 'hr' },
+        ),
+      );
+      await title.fill(`${MARKUP}<i>mine</i>`);
+      await page.getByRole('button', { name: 'Save' }).click();
+      const region = page.getByRole('region', { name: 'Another save changed this document' });
+      await region.waitFor();
+
+      expect(await region.getByRole('radio').count()).toBe(2);
+      await region.getByText(`It was: ${MARKUP}`, { exact: false }).waitFor();
+      await region.getByText(`Keep mine: ${MARKUP}<i>mine</i>`).first().waitFor();
+      await region.getByText(`Take the other: ${MARKUP}<i>theirs</i>`).first().waitFor();
+      expect(await page.locator('body').locator('img, b, i').count()).toBe(0);
+      expect(await page.title()).toBe('skela cms');
+      expect(admin.requests.filter((address) => address.endsWith('/admin/x'))).toEqual([]);
+      await done(admin, [/status of 412/]);
     });
   });
 

@@ -27,9 +27,17 @@ interface PolicyEvent {
   readonly blockedURI: string;
   readonly sample: string;
 }
+interface Store {
+  readonly length: number;
+  readonly key: (index: number) => string | null;
+}
 interface PageGlobal {
   readonly document: PageDocument;
   readonly navigator: object;
+  readonly localStorage: Store;
+  readonly sessionStorage: Store;
+  readonly indexedDB: { readonly databases: () => Promise<{ readonly name?: string }[]> };
+  readonly caches: { readonly keys: () => Promise<string[]> };
   violationsOfThePolicy?: string[];
 }
 
@@ -108,3 +116,35 @@ export const seeIos = async (page: Page): Promise<void> => {
     Object.defineProperty(navigator, 'userAgentData', { get: () => undefined });
   });
 };
+
+/** What the page has kept in the browser, by store: the names, not the values. */
+export interface Kept {
+  readonly localStorage: string[];
+  readonly sessionStorage: string[];
+  readonly indexedDB: string[];
+  readonly caches: string[];
+}
+
+/** Every name under which the page has kept something in a store of the browser. */
+export const keptBy = (page: Page): Promise<Kept> =>
+  page.evaluate(async () => {
+    const page = globalThis as unknown as PageGlobal;
+    const keys = (store: Store): string[] =>
+      Array.from({ length: store.length }, (_, index) => store.key(index) ?? '');
+    return {
+      localStorage: keys(page.localStorage),
+      sessionStorage: keys(page.sessionStorage),
+      indexedDB: (await page.indexedDB.databases()).map((database) => database.name ?? ''),
+      caches: await page.caches.keys(),
+    };
+  });
+
+/** The one entry of `localStorage` under the name, or null. */
+export const keptUnder = (page: Page, name: string): Promise<string | null> =>
+  page.evaluate(
+    (key) =>
+      (
+        globalThis as unknown as { localStorage: { getItem: (key: string) => string | null } }
+      ).localStorage.getItem(key),
+    name,
+  );
