@@ -10,3 +10,25 @@ engineStrict: true
 # Do not install a version published less than three days ago.
 # A compromised release is usually found and pulled within that time.
 minimumReleaseAge: 4320
+
+# No dependency runs a script at install. The list of packages that may is
+# explicit and empty, and an install with a script nobody reviewed fails.
+# An entry is added in a pull request that says what the script does.
+strictDepBuilds: true
+allowBuilds: {}
+
+# No dependency gives instructions to an AI agent that works here. pnpm can
+# link the "agent skills" a package ships into .claude/skills and the like;
+# that would make text of a third party an instruction, changed by every
+# upgrade with no review. An empty list of directories turns the feature
+# off: nothing is offered, nothing is linked.
+skills:
+  dirs: []
+
+# The same, said per package, for those that ask. It holds also if the
+# setting above is ever lost.
+permissions:
+  '@tanstack/react-router':
+    skills: false
+  '@tanstack/router-core':
+    skills: false
