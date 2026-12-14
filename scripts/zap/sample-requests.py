@@ -48,10 +48,25 @@ def zap_pre_shutdown(zap):
     print('  The first ' + str(len(first)) + ' requests with a body, with the status of the answer:')
     for body in first:
         print('    ' + shortened(body))
+    log_of_zap()
     for status in sorted(counts):
         print('  ' + status + ': ' + str(counts[status]) + ' requests. A sample:')
         for body in samples[status]:
             print('    ' + shortened(body))
+
+
+def log_of_zap():
+    # What ZAP itself logged about GraphQL, and its errors: why it generated nothing, when it did not.
+    import glob
+    for name in glob.glob('/home/zap/.ZAP*/zap.log') + glob.glob('/zap/zap.log'):
+        try:
+            with open(name, encoding='utf-8', errors='replace') as log:
+                lines = [line.rstrip() for line in log if 'raphql' in line or ' ERROR ' in line or ' WARN ' in line]
+        except OSError:
+            continue
+        print('  From ' + name + ', ' + str(len(lines)) + ' lines on GraphQL, warnings and errors; the last of them:')
+        for line in lines[-25:]:
+            print('    ' + shortened(line))
 
 
 def shortened(body):
