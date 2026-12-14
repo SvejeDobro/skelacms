@@ -117,6 +117,28 @@ export const seeIos = async (page: Page): Promise<void> => {
   });
 };
 
+/** Whether the browser gave the page a process of its own (ADR 0145). */
+export const isIsolated = (page: Page): Promise<boolean> =>
+  page.evaluate(
+    () => (globalThis as unknown as { crossOriginIsolated: boolean }).crossOriginIsolated,
+  );
+
+/** The features of the browser that the page may still use, of the ones named. */
+export const allowedOf = (page: Page, features: readonly string[]): Promise<string[]> =>
+  page.evaluate(
+    (names) => {
+      const policy = (
+        globalThis as unknown as {
+          document: { featurePolicy?: { allowsFeature: (name: string) => boolean } };
+        }
+      ).document.featurePolicy;
+      return policy === undefined
+        ? ['no featurePolicy']
+        : names.filter((name) => policy.allowsFeature(name));
+    },
+    [...features],
+  );
+
 /** What the page has kept in the browser, by store: the names, not the values. */
 export interface Kept {
   readonly localStorage: string[];

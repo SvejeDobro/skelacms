@@ -4,7 +4,11 @@ import { afterEach, describe, expect, test } from 'vitest';
 
 import type { AdminBuild } from './admin-build.ts';
 import { type ApiMount, buildServer } from './build-server.ts';
-import { ADMIN_PAGE_POLICY } from './http-baseline.ts';
+import {
+  ADMIN_FEATURES_OFF,
+  ADMIN_PAGE_POLICY,
+  ADMIN_PERMISSIONS_POLICY,
+} from './http-baseline.ts';
 import { type LogLine, writeLine } from './log.ts';
 import { captureLog } from './testing/capture.ts';
 
@@ -857,8 +861,10 @@ describe('the pages of the admin (ADR 0129, 0130)', () => {
   /** What every page and every file of the admin carries, and nothing else that matters to a browser. */
   const HEADERS = {
     'content-security-policy': ADMIN_PAGE_POLICY,
+    'cross-origin-embedder-policy': 'require-corp',
     'cross-origin-opener-policy': 'same-origin',
     'cross-origin-resource-policy': 'same-origin',
+    'permissions-policy': ADMIN_PERMISSIONS_POLICY,
     'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
@@ -872,6 +878,35 @@ describe('the pages of the admin (ADR 0129, 0130)', () => {
       expect(ADMIN_PAGE_POLICY).not.toContain(never);
     }
   });
+
+  // ADR 0144: every feature the admin does not use is off, for the page and
+  // for any frame. One comes off this list only by an ADR.
+  test('the features of the browser, written out: each one off, none for anyone', () => {
+    expect(ADMIN_PERMISSIONS_POLICY).toBe(
+      'accelerometer=(), autoplay=(), camera=(), clipboard-read=(), clipboard-write=(), display-capture=(), encrypted-media=(), fullscreen=(), gamepad=(), geolocation=(), gyroscope=(), hid=(), identity-credentials-get=(), idle-detection=(), local-fonts=(), magnetometer=(), microphone=(), midi=(), otp-credentials=(), payment=(), picture-in-picture=(), publickey-credentials-create=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), storage-access=(), sync-xhr=(), usb=(), window-management=(), xr-spatial-tracking=()',
+    );
+    expect(ADMIN_FEATURES_OFF).toHaveLength(30);
+    expect(new Set(ADMIN_FEATURES_OFF).size).toBe(30);
+    for (const never of ['self', '*', 'http', '"']) {
+      expect(ADMIN_PERMISSIONS_POLICY).not.toContain(never);
+    }
+  });
+
+  // ADR 0144, 0145: the two headers are about a document. A response of an
+  // API is JSON that runs nothing, and the delivery API would pay for them
+  // on every answer.
+  test.each(['/admin/api/collections', '/admin/api/nothing', '/nothing'])(
+    '%s is no page: it carries neither the features nor the embedder policy',
+    async (url) => {
+      const response = await get(url);
+
+      expect(response.headers['permissions-policy']).toBeUndefined();
+      expect(response.headers['cross-origin-embedder-policy']).toBeUndefined();
+      expect(response.headers['content-security-policy']).toBe(
+        "default-src 'none'; frame-ancestors 'none'",
+      );
+    },
+  );
 
   test.each(['/admin', '/admin/'])('%s is the page, never kept, with the policy', async (url) => {
     const response = await get(url);

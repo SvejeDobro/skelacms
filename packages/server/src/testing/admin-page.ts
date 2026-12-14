@@ -11,6 +11,8 @@ export interface AdminPage {
   readonly violations: () => Promise<string[]>;
   /** Errors the page logged or threw. A refused request is one: a test that expects it removes it. */
   readonly errors: string[];
+  /** Everything else the console of the page said: warnings above all, as `type: text`. */
+  readonly said: string[];
   /** The address of every request the page made, the first for the page itself included. */
   readonly requests: string[];
   /** What the page has kept in the stores of the browser, and the cookies of its context. */
@@ -36,10 +38,14 @@ export async function openAdminPage(
   const page = await context.newPage();
   const errors: string[] = [];
   const requests: string[] = [];
+  const said: string[] = [];
   let dialogs = 0;
   page.on('console', (message) => {
     // With the path of what failed: "a resource did not load" alone names nothing.
-    if (message.type() !== 'error') return;
+    if (message.type() !== 'error') {
+      said.push(`${message.type()}: ${message.text()}`);
+      return;
+    }
     const { url } = message.location();
     const path = url === '' ? '' : new URL(url).pathname;
     errors.push(path === '' ? message.text() : `${message.text()} (${path})`);
@@ -57,6 +63,7 @@ export async function openAdminPage(
     page,
     context,
     errors,
+    said,
     requests,
     kept: async () => ({
       ...(await keptBy(page)),

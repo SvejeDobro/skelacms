@@ -3,11 +3,14 @@ import { type Browser, chromium, devices } from 'playwright';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 
 import { type AdminPage, openAdminPage } from './testing/admin-page.ts';
+import { ADMIN_FEATURES_OFF } from './http-baseline.ts';
 import {
   descriptionOf,
   holdsFocus,
   isFocused,
+  allowedOf,
   isInert,
+  isIsolated,
   keptUnder,
   mark,
   markOf,
@@ -27,7 +30,8 @@ import { testBrowserFrom } from './testing/test-browser.ts';
 // work with: when one changes, read it as a reader would hear it.
 //
 // Every test ends with `done`: no violation of the policy, no dialog of the
-// browser itself, no error but the ones the test names, no request to
+// browser itself, no error but the ones the test names and no warning,
+// a page that is cross-origin isolated with its features off, no request to
 // anything but the admin of this server, and nothing kept in the browser
 // but the preferences (ADR 0137).
 
@@ -60,6 +64,14 @@ const done = async (admin: AdminPage, expectedErrors: readonly RegExp[] = []): P
     [],
   );
   expect(admin.errors.length).toBe(expectedErrors.length);
+
+  // The console said nothing else either: a browser warns there about a
+  // header it cannot read and about a feature it does not know (ADR 0144).
+  expect(admin.said).toEqual([]);
+  // The page has a process of its own (ADR 0145), and none of the features
+  // of the browser that the admin switches off (ADR 0144).
+  expect(await isIsolated(admin.page)).toBe(true);
+  expect(await allowedOf(admin.page, ADMIN_FEATURES_OFF)).toEqual([]);
 
   // What the application asks for when it runs: this server, and of it the admin only.
   const elsewhere = admin.requests.filter((address) => {
