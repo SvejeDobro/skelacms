@@ -53,8 +53,6 @@ export { CmsError } from './errors/cms-error.ts';
 export type { CmsErrorOptions } from './errors/cms-error.ts';
 export { ERROR_CODES } from './errors/error-codes.ts';
 export type { ErrorCode } from './errors/error-codes.ts';
-export { UsageError } from './errors/usage-error.ts';
-export { quoteList } from './schema/validation/quote-list.ts';
 export { defineCollection } from './schema/collection-definition.ts';
 export { CONFIG_FILE_NAME, defineConfig } from './schema/project-config.ts';
 export type { DeliveryConfig, ProjectConfig } from './schema/project-config.ts';

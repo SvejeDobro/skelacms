@@ -18,8 +18,8 @@ import {
   type StartedServer,
   startUp,
   type StartupInput,
-  UsageError,
 } from '@skelacms/core';
+import { UsageError } from '@skelacms/core/internal';
 import type { FastifyInstance } from 'fastify';
 
 import { readAdminBuild } from './admin-build.ts';

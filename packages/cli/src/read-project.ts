@@ -10,8 +10,8 @@ import {
   MIGRATIONS_DIRECTORY,
   type SourcePosition,
   validateConfig,
-  UsageError,
 } from '@skelacms/core';
+import { UsageError } from '@skelacms/core/internal';
 import { readConfigText } from '@skelacms/schema-source';
 
 export interface DefinitionFile {

@@ -1,4 +1,4 @@
-import { quoteList } from '@skelacms/core';
+import { quoteList } from '@skelacms/core/internal';
 import { parse } from 'secure-json-parse';
 
 // The parameters of a read (plan repository, ADR 0099): from the URL of a

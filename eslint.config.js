@@ -323,7 +323,13 @@ const BROWSER_STORES = ['sessionStorage', 'indexedDB', 'caches', 'cookieStore'];
 const restricted = (...parts) => ({ 'no-restricted-syntax': ['error', ...parts.flat()] });
 
 const SOURCE = ['packages/*/src/**', 'plugins/*/src/**'];
-const ENTRY_POINTS = ['packages/*/src/index.ts', 'plugins/*/src/index.ts'];
+// The core has a second one, for the other packages of this repository only
+// (CONTRIBUTING.md, "The internal entry point of the core").
+const ENTRY_POINTS = [
+  'packages/*/src/index.ts',
+  'plugins/*/src/index.ts',
+  'packages/core/src/internal.ts',
+];
 const TESTS = ['**/*.test.ts', '**/*.test.tsx'];
 
 export default defineConfig(

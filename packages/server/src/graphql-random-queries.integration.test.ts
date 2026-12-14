@@ -215,13 +215,40 @@ afterAll(async () => {
 });
 
 describe.each(['delivery', 'admin'] as const)('random queries on the %s path', (api) => {
+  // The generator makes such a key only now and then, so the case is here by
+  // name as well: it stays in the test whatever a run happens to generate.
+  test.each([
+    ['a "__proto__" key in the sort', '{"sort":{"__proto__":""}}'],
+    ['a "__proto__" key deep in the filter', '{"filter":{"title":{"eq":{"__proto__":{"a":1}}}}}'],
+    ['a "constructor" that holds a prototype', '{"filter":{"constructor":{"prototype":{}}}}'],
+  ])('%s is refused by the parser of the body, as a 400 of ours', async (_name, variables) => {
+    // Written as text: JSON.stringify would leave "__proto__" out of an object literal.
+    const answer = await server.call(PATH[api], {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"query":' + JSON.stringify(LIST) + ',"variables":' + variables + '}',
+    });
+
+    expect(answer.status).toBe(400);
+    expect(JSON.stringify(answer.body)).not.toMatch(/INTERNAL|DB_/);
+    const requests = server.out.lines().filter((line) => line['event'] === 'request');
+    expect(requests.filter((line) => Number(line['status']) >= 500)).toEqual([]);
+    server.out.clear();
+  });
+
   test('every answer is a list or a refusal of ours', async () => {
     const after = fc.oneof(
       { weight: 16, arbitrary: fc.constant(undefined) },
       { weight: 2, arbitrary: fc.constant(cursor) },
       { weight: 1, arbitrary: text },
     );
-    const seen = { lists: 0, documents: 0, refusedByTheDataLayer: 0, refusedBeforeItRan: 0 };
+    const seen = {
+      lists: 0,
+      documents: 0,
+      refusedByTheDataLayer: 0,
+      refusedBeforeItRan: 0,
+      refusedByTheParser: 0,
+    };
 
     await fc.assert(
       fc.asyncProperty(
@@ -237,6 +264,15 @@ describe.each(['delivery', 'admin'] as const)('random queries on the %s path', (
           const answer = await ask(api, variables);
           const { errors } = answer.body;
 
+          if (answer.status === 400) {
+            // The parser of the body refuses JSON with a "__proto__" key, or a
+            // "constructor" that holds a prototype, before GraphQL sees it
+            // (ADR 0099). That is a refusal of ours too, and the only 400 here.
+            expect(JSON.stringify(variables)).toMatch(/"__proto__"|"constructor"/);
+            expect(JSON.stringify(answer.body)).not.toMatch(/INTERNAL|DB_/);
+            seen.refusedByTheParser += 1;
+            return;
+          }
           expect([200, 422]).toContain(answer.status);
           if (errors !== undefined) {
             // No INTERNAL and no DB_ code: nothing sent reaches the driver as it came.
