@@ -1,5 +1,5 @@
 import { ERROR_CODES } from '../../errors/error-codes.ts';
-import type { MigrationIssue } from './diff-storage.ts';
+import type { MigrationProblem } from './diff-storage.ts';
 
 // What a migration file may not contain (plan repository, ADR 0050).
 //
@@ -261,11 +261,11 @@ function reasonToRefuse(words: readonly string[]): string | undefined {
 }
 
 /**
- * The statements of a migration file that are refused, each as an issue
+ * The statements of a migration file that are refused, each as a problem
  * that names the file, the line and the reason.
  */
-export function findRefusedStatements(fileName: string, sql: string): MigrationIssue[] {
-  const issues: MigrationIssue[] = [];
+export function findRefusedStatements(fileName: string, sql: string): MigrationProblem[] {
+  const problems: MigrationProblem[] = [];
   for (const statement of splitStatements(sql)) {
     const reason =
       reasonToRefuse(statement.words) ??
@@ -276,7 +276,7 @@ export function findRefusedStatements(fileName: string, sql: string): MigrationI
           : undefined);
     if (reason === undefined) continue;
     const shown = statement.words.slice(0, 3).join(' ');
-    issues.push({
+    problems.push({
       code: ERROR_CODES.DB_MIGRATION_REFUSED_STATEMENT,
       subject: fileName + ':' + String(statement.line),
       message:
@@ -291,7 +291,7 @@ export function findRefusedStatements(fileName: string, sql: string): MigrationI
         '.',
     });
   }
-  return issues;
+  return problems;
 }
 
 /**

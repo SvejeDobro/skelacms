@@ -3,8 +3,8 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import { checkSchemaLock } from '../../schema/lockfile/check-schema-lock.ts';
 import { readRetiredIds } from '../../schema/lockfile/schema-lockfile.ts';
 import { checkShape } from '../../schema/validation/check-shape.ts';
-import type { ConfigIssue } from '../../schema/validation/config-issue.ts';
-import { diffStorageModels, type MigrationIssue } from './diff-storage.ts';
+import type { ConfigProblem } from '../../schema/validation/config-problem.ts';
+import { diffStorageModels, type MigrationProblem } from './diff-storage.ts';
 import {
   formatMigration,
   formatSnapshot,
@@ -35,9 +35,9 @@ export interface PlanInput {
 export type MigrationPlan =
   | {
       /** Nothing can be said: the definitions, the lockfile or the migration files have problems. */
-      readonly status: 'issues';
-      readonly configIssues: readonly ConfigIssue[];
-      readonly migrationIssues: readonly MigrationIssue[];
+      readonly status: 'problems';
+      readonly configProblems: readonly ConfigProblem[];
+      readonly migrationProblems: readonly MigrationProblem[];
     }
   | {
       /** The last snapshot is the storage model of the definitions. */
@@ -72,10 +72,10 @@ export function defaultMigrationName(number: number): string {
   return number === 1 ? 'initial' : 'update';
 }
 
-const issues = (
-  configIssues: readonly ConfigIssue[],
-  migrationIssues: readonly MigrationIssue[],
-): MigrationPlan => ({ status: 'issues', configIssues, migrationIssues });
+const problems = (
+  configProblems: readonly ConfigProblem[],
+  migrationProblems: readonly MigrationProblem[],
+): MigrationPlan => ({ status: 'problems', configProblems, migrationProblems });
 
 /**
  * Compares the storage model of the definitions with the last snapshot.
@@ -95,12 +95,12 @@ export function planMigration(input: PlanInput): MigrationPlan {
   if (input.name !== undefined && !isMigrationName(input.name)) {
     throw new RangeError(`Not a name for a migration: ${input.name}`);
   }
-  const lockIssues = checkSchemaLock({
+  const lockProblems = checkSchemaLock({
     lockfileText: input.lockfileText,
     collections: [...input.collections],
     locales: input.locales,
   });
-  if (lockIssues.length > 0) return issues(lockIssues, []);
+  if (lockProblems.length > 0) return problems(lockProblems, []);
 
   // The checks passed, so the shape check returns every collection.
   const definitions: CollectionDefinition[] = [];
@@ -109,10 +109,10 @@ export function planMigration(input: PlanInput): MigrationPlan {
     if (checked !== undefined) definitions.push(checked.collection);
   }
   const built = buildStorageModel(definitions);
-  if (built.model === undefined) return issues(built.issues, []);
+  if (built.model === undefined) return problems(built.problems, []);
 
   const read = readMigrations(input.files);
-  if (read.issues.length > 0) return issues([], read.issues);
+  if (read.problems.length > 0) return problems([], read.problems);
 
   const last = read.migrations.at(-1);
   const before = last?.snapshot ?? EMPTY_STORAGE_MODEL;
@@ -123,11 +123,11 @@ export function planMigration(input: PlanInput): MigrationPlan {
   const diff = diffStorageModels(before, built.model, {
     retired: readRetiredIds(input.lockfileText),
   });
-  if (diff.issues.length > 0) return issues([], diff.issues);
+  if (diff.problems.length > 0) return problems([], diff.problems);
   if (diff.operations.length === 0) {
     // The hash says the models differ and the difference found nothing to
     // do. Writing an empty migration would hide a fault of the engine.
-    return issues(
+    return problems(
       [],
       [
         {

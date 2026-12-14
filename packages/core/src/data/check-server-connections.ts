@@ -73,7 +73,7 @@ async function names(
 }
 
 /** "a, b and 3 more", so that one wrong grant on a hundred tables stays one line. */
-function listed(found: readonly string[]): string {
+function firstFive(found: readonly string[]): string {
   const shown = found.slice(0, 5).join(', ');
   return found.length > 5 ? `${shown} and ${found.length - 5} more` : shown;
 }
@@ -145,7 +145,7 @@ async function commonProblems(client: Queryable, ownRole: string): Promise<strin
   );
   if (others.length > 0) {
     problems.push(
-      `it is a member of ${listed(others)}; it must be a member of ${ownRole} and of nothing else`,
+      `it is a member of ${firstFive(others)}; it must be a member of ${ownRole} and of nothing else`,
     );
   }
 
@@ -162,7 +162,7 @@ async function commonProblems(client: Queryable, ownRole: string): Promise<strin
      order by 1`,
     [OWN_SCHEMAS],
   );
-  if (owned.length > 0) problems.push(`it owns ${listed(owned)}`);
+  if (owned.length > 0) problems.push(`it owns ${firstFive(owned)}`);
 
   const creatable = await names(
     client,
@@ -171,7 +171,7 @@ async function commonProblems(client: Queryable, ownRole: string): Promise<strin
     [OWN_SCHEMAS],
   );
   if (creatable.length > 0) {
-    problems.push(`it may create objects in the schema ${listed(creatable)} (CREATE)`);
+    problems.push(`it may create objects in the schema ${firstFive(creatable)} (CREATE)`);
   }
 
   // A SECURITY DEFINER function runs with the privileges of its owner, so
@@ -188,7 +188,7 @@ async function commonProblems(client: Queryable, ownRole: string): Promise<strin
   );
   if (definerFunctions.length > 0) {
     problems.push(
-      `it may run a SECURITY DEFINER function, which acts with the privileges of its owner: ${listed(definerFunctions)}`,
+      `it may run a SECURITY DEFINER function, which acts with the privileges of its owner: ${firstFive(definerFunctions)}`,
     );
   }
   return problems;
@@ -229,7 +229,7 @@ async function deliveryProblems(client: Queryable): Promise<string[]> {
      where n.nspname = any($1) and has_schema_privilege(n.oid, 'USAGE') order by 1`,
     [CLOSED_TO_DELIVERY],
   );
-  if (open.length > 0) problems.push(`it may use the schema ${listed(open)} (USAGE)`);
+  if (open.length > 0) problems.push(`it may use the schema ${firstFive(open)} (USAGE)`);
 
   // Without USAGE on the schema a grant on a table gives nothing today. It
   // is one grant away from giving everything, so it is refused as well.
@@ -240,7 +240,7 @@ async function deliveryProblems(client: Queryable): Promise<string[]> {
     withFunctions: true,
   });
   if (reachable.length > 0) {
-    problems.push(`it has privileges outside the schema published: on ${listed(reachable)}`);
+    problems.push(`it has privileges outside the schema published: on ${firstFive(reachable)}`);
   }
 
   // MAINTAIN exists since PostgreSQL 17: LOCK TABLE, REINDEX, REFRESH.
@@ -252,7 +252,7 @@ async function deliveryProblems(client: Queryable): Promise<string[]> {
   });
   if (writable.length > 0) {
     problems.push(
-      `it may do more than read in the schema published (one of INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN, or a sequence): on ${listed(writable)}`,
+      `it may do more than read in the schema published (one of INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN, or a sequence): on ${firstFive(writable)}`,
     );
   }
   return problems;
@@ -269,7 +269,7 @@ async function adminProblems(client: Queryable): Promise<string[]> {
   const refused = writable.filter((name) => !ADMIN_WRITES_IN_CMS.includes(name));
   return refused.length > 0
     ? [
-        `it may do more than read in the schema cms (one of INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN, or a sequence): on ${listed(refused)}`,
+        `it may do more than read in the schema cms (one of INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN, or a sequence): on ${firstFive(refused)}`,
       ]
     : [];
 }

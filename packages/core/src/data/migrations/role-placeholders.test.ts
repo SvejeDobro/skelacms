@@ -134,7 +134,7 @@ describe('double braces mean a role and nothing else', () => {
     '{{}}',
   ])('%j is refused before anything is replaced', (text) => {
     const sql = 'GRANT SELECT ON TABLE "published"."articles" TO ' + text + ';';
-    expect(findUnknownPlaceholders('0001_x.sql', sql).map((issue) => issue.code)).toContain(
+    expect(findUnknownPlaceholders('0001_x.sql', sql).map((problem) => problem.code)).toContain(
       ERROR_CODES.DB_MIGRATION_INVALID_FILE,
     );
     expect(codeOf(() => fillRolePlaceholders('0001_x.sql', sql, ROLES))).toBe(

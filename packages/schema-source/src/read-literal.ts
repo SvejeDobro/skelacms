@@ -1,4 +1,9 @@
-import { type ConfigIssue, ERROR_CODES, type ErrorCode, type SourcePosition } from '@skelacms/core';
+import {
+  type ConfigProblem,
+  ERROR_CODES,
+  type ErrorCode,
+  type SourcePosition,
+} from '@skelacms/core';
 import ts from 'typescript';
 
 // The one traversal of a literal (plan repository, ADR 0041 and 0045). For
@@ -12,7 +17,7 @@ export interface Context {
   readonly sourceFile: ts.SourceFile;
   readonly fileName: string;
   readonly collection: string;
-  readonly issues: ConfigIssue[];
+  readonly problems: ConfigProblem[];
   /**
    * Reads a name that stands for a value, in a file that may have one. A
    * definition has none; a configuration names its collections (plan
@@ -28,7 +33,7 @@ export function positionAt(
   sourceFile: ts.SourceFile,
   fileName: string,
   offset: number,
-): NonNullable<ConfigIssue['position']> {
+): NonNullable<ConfigProblem['position']> {
   const { line, character } = sourceFile.getLineAndCharacterOfPosition(offset);
   return { file: fileName, line: line + 1, column: character + 1 };
 }
@@ -40,7 +45,7 @@ export function report(
   code: ErrorCode,
   message: string,
 ): void {
-  context.issues.push({
+  context.problems.push({
     collection: context.collection,
     path,
     code,

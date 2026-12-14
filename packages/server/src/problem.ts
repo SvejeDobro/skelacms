@@ -119,8 +119,8 @@ const OTHER_REFUSAL = refusedRequest(400, 'request', 'http', 'The request cannot
  * `refuse` only, which the server also hands to the API packages (ADR
  * 0110): they cannot choose a code, and no status outside the list.
  */
-class RequestRefused extends Error {
-  override readonly name = 'RequestRefused';
+class RequestRefusedError extends Error {
+  override readonly name = 'RequestRefusedError';
   readonly problem: Problem;
 
   constructor(problem: Problem) {
@@ -135,7 +135,7 @@ class RequestRefused extends Error {
  * client ends.
  */
 export function rateLimited(retryAfterSeconds: number): Error {
-  return new RequestRefused({
+  return new RequestRefusedError({
     status: 429,
     code: ERROR_CODES.RATE_LIMITED,
     retryAfter: Math.max(1, Math.ceil(retryAfterSeconds)),
@@ -144,11 +144,11 @@ export function rateLimited(retryAfterSeconds: number): Error {
 
 /** The error that `problemOf` answers as a refusal of the request, with `VALIDATION_FAILED`. */
 export function refuse(...parts: Parameters<typeof refusedRequest>): Error {
-  return new RequestRefused(refusedRequest(...parts));
+  return new RequestRefusedError(refusedRequest(...parts));
 }
 
 export function problemOf(error: unknown): Problem {
-  if (error instanceof RequestRefused) return error.problem;
+  if (error instanceof RequestRefusedError) return error.problem;
   if (error instanceof CmsError) {
     const outcome = OUTCOMES[error.code];
     // RATE_LIMITED is the server's own answer, made by `rateLimited` with

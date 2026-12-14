@@ -60,7 +60,7 @@ function descriptionOf(schema: unknown): string | undefined {
 }
 
 /**
- * Turns the errors of one validation into issues.
+ * Turns the errors of one validation into problems.
  *
  * @param prefix path of the validated value inside the collection
  * @param what   what was validated, for messages: "a collection", "a text field"

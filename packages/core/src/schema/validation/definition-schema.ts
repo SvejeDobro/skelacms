@@ -208,7 +208,7 @@ export const CollectionShellSchema = Type.Object(
   {
     ...collectionOptions,
     // Any number passes here, so that an unknown version gets its own,
-    // clearer issue from the rules.
+    // clearer problem from the rules.
     schemaVersion: Type.Number({ description: 'a number' }),
     fields: Type.Record(Type.String(), Type.Unknown(), {
       description: 'an object of fields keyed by field name',

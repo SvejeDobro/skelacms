@@ -6,7 +6,7 @@ import {
   createEngine,
   GRAPHQL_LIMITS,
   type GraphqlLimit,
-  LimitExceeded,
+  LimitExceededError,
   OUR_RULES,
   rowsOf,
   RULE_OF_AN_ERROR,
@@ -218,7 +218,7 @@ export function graphqlPath(path: GraphqlPath): (scope: FastifyInstance) => void
       try {
         document = engine.parse(read.query);
       } catch (error) {
-        if (error instanceof LimitExceeded) return overLimit(error.limit);
+        if (error instanceof LimitExceededError) return overLimit(error.limit);
         if (error instanceof GraphQLError) return refused(400, [refusalOf(error, 'syntax')]);
         throw error;
       }
@@ -226,7 +226,7 @@ export function graphqlPath(path: GraphqlPath): (scope: FastifyInstance) => void
       try {
         invalid = engine.validate(document);
       } catch (error) {
-        if (error instanceof LimitExceeded) return overLimit(error.limit);
+        if (error instanceof LimitExceededError) return overLimit(error.limit);
         throw error;
       }
       if (invalid.length > 0) {

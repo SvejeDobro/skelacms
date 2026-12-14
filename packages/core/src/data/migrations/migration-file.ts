@@ -1,7 +1,7 @@
 import { hashBytes, isStoredHash } from '../../schema/canonical-hash.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import { checkSnapshotShape } from '../../schema/validation/check-snapshot-shape.ts';
-import type { MigrationIssue } from './diff-storage.ts';
+import type { MigrationProblem } from './diff-storage.ts';
 import { findUnknownPlaceholders } from './role-placeholders.ts';
 import { findRefusedStatements } from './sql-statements.ts';
 import { hashStorageModel } from './storage-hash.ts';
@@ -104,8 +104,8 @@ function parseSnapshot(fileName: string, text: string): StorageModel | string {
 }
 
 export interface MigrationsResult {
-  readonly issues: MigrationIssue[];
-  /** In order, from 0001. Empty when there are issues. */
+  readonly problems: MigrationProblem[];
+  /** In order, from 0001. Empty when there are problems. */
   readonly migrations: Migration[];
 }
 
@@ -124,16 +124,16 @@ const WRITTEN_BY_TOOLING = 'Snapshots are written by "skelacms db generate" and 
  * - no file contains a statement that controls the transaction, the role
  *   or the session, or a placeholder other than the three for roles.
  *
- * With an issue there are no migrations: a chain is whole or it is not used.
+ * With a problem there are no migrations: a chain is whole or it is not used.
  *
  * @param files the name and the content of every file in the directory
  */
 export function readMigrations(
   files: readonly { readonly name: string; readonly content: string }[],
 ): MigrationsResult {
-  const issues: MigrationIssue[] = [];
-  const invalid = (code: MigrationIssue['code'], subject: string, message: string): void => {
-    issues.push({ code, subject, message });
+  const problems: MigrationProblem[] = [];
+  const invalid = (code: MigrationProblem['code'], subject: string, message: string): void => {
+    problems.push({ code, subject, message });
   };
 
   const sqlFiles = new Map<string, string>();
@@ -204,7 +204,7 @@ export function readMigrations(
       );
       continue;
     }
-    issues.push(...findRefusedStatements(sqlFile, sql), ...findUnknownPlaceholders(sqlFile, sql));
+    problems.push(...findRefusedStatements(sqlFile, sql), ...findUnknownPlaceholders(sqlFile, sql));
 
     migrations.push({
       ...header,
@@ -221,8 +221,8 @@ export function readMigrations(
   }
 
   // The chain. Checked only for files that could be read: a file that could
-  // not has its own issue, and a second one about the gap it leaves helps nobody.
-  if (issues.length === 0) {
+  // not has its own problem, and a second one about the gap it leaves helps nobody.
+  if (problems.length === 0) {
     let expectedFrom = hashStorageModel(EMPTY_STORAGE_MODEL);
     migrations.forEach((migration, index) => {
       const broken = (message: string): void => {
@@ -250,5 +250,5 @@ export function readMigrations(
     });
   }
 
-  return issues.length > 0 ? { issues, migrations: [] } : { issues, migrations };
+  return problems.length > 0 ? { problems, migrations: [] } : { problems, migrations };
 }

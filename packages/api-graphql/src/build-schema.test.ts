@@ -372,7 +372,7 @@ test('two collections that give one field are refused, never built with one of t
   });
   const set = [one('dddddddd', 'articles'), one('eeeeeeee', 'articlesById')];
 
-  expect(validateCollections(set, { locales: ['en'] }).map((issue) => issue.code)).toEqual([
+  expect(validateCollections(set, { locales: ['en'] }).map((problem) => problem.code)).toEqual([
     'CONFIG_GRAPHQL_NAME_CLASH',
   ]);
   expect(() => buildSchema({ api: 'delivery', collections: set, resolvers: nothing })).toThrow(
@@ -457,7 +457,7 @@ describe('the validator and the builder agree on names (ADR 0120)', () => {
         fc.uniqueArray(one, { minLength: 1, maxLength: 4, selector: (entry) => entry.name }),
         (entries) => {
           const set = entries.map((entry, index) => definition(index, entry.name, entry.typeName));
-          const issues = validateCollections(set, { locales: ['en'] });
+          const problems = validateCollections(set, { locales: ['en'] });
           const build = (): void => {
             for (const api of ['delivery', 'admin'] as const) {
               expect(
@@ -466,12 +466,12 @@ describe('the validator and the builder agree on names (ADR 0120)', () => {
             }
           };
 
-          if (issues.length === 0) {
+          if (problems.length === 0) {
             build();
             built += 1;
           } else {
-            expect(issues.map((issue) => issue.code)).toEqual(
-              issues.map(() => 'CONFIG_GRAPHQL_NAME_CLASH'),
+            expect(problems.map((problem) => problem.code)).toEqual(
+              problems.map(() => 'CONFIG_GRAPHQL_NAME_CLASH'),
             );
             // The admin schema has every collection, so it is the one that must fail.
             expect(() => {

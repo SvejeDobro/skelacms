@@ -17,9 +17,9 @@ export function articlesWith(
 
 /** The model of definitions that are expected to have one. */
 export function modelOf(...collections: CollectionDefinition[]): StorageModel {
-  const { model, issues } = buildStorageModel(collections);
+  const { model, problems } = buildStorageModel(collections);
   if (model === undefined) {
-    throw new Error(`No model: ${issues.map((issue) => issue.message).join(' ')}`);
+    throw new Error(`No model: ${problems.map((problem) => problem.message).join(' ')}`);
   }
   return model;
 }

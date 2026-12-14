@@ -21,10 +21,10 @@ function fullLockfile(): string {
 }
 
 function codeAndMessage(text: string): string {
-  const { lockfile, issues } = parseLockfile(text);
+  const { lockfile, problems } = parseLockfile(text);
   expect(lockfile).toBeUndefined();
-  expect(issues).toHaveLength(1);
-  return `${issues[0]?.code ?? ''}: ${issues[0]?.message ?? ''}`;
+  expect(problems).toHaveLength(1);
+  return `${problems[0]?.code ?? ''}: ${problems[0]?.message ?? ''}`;
 }
 
 const collection = (id: string, body: string): string =>
@@ -32,17 +32,17 @@ const collection = (id: string, body: string): string =>
 
 describe('parseLockfile', () => {
   test('a missing file reads as an empty lockfile', () => {
-    const { lockfile, issues } = parseLockfile(undefined);
+    const { lockfile, problems } = parseLockfile(undefined);
 
-    expect(issues).toEqual([]);
+    expect(problems).toEqual([]);
     expect(lockfile?.collections.size).toBe(0);
   });
 
   test('reading and writing a lockfile gives back the same bytes', () => {
     const text = fullLockfile();
-    const { lockfile, issues } = parseLockfile(text);
+    const { lockfile, problems } = parseLockfile(text);
 
-    expect(issues).toEqual([]);
+    expect(problems).toEqual([]);
     if (lockfile === undefined) throw new Error('no lockfile');
     expect(serializeLockfile(lockfile)).toBe(text);
   });
@@ -111,9 +111,9 @@ describe('parseLockfile', () => {
 
 describe('readLockedIds', () => {
   test('returns every id in the lockfile, retired ones included', () => {
-    const { ids, issues } = readLockedIds(fullLockfile());
+    const { ids, problems } = readLockedIds(fullLockfile());
 
-    expect(issues).toEqual([]);
+    expect(problems).toEqual([]);
     expect([...ids].sort()).toEqual([
       'col_eeeeeeee',
       'col_nnnnnnnn',
@@ -124,13 +124,13 @@ describe('readLockedIds', () => {
   });
 
   test('a project without a lockfile has no locked ids', () => {
-    expect(readLockedIds(undefined)).toEqual({ ids: new Set(), issues: [] });
+    expect(readLockedIds(undefined)).toEqual({ ids: new Set(), problems: [] });
   });
 
-  test('a lockfile that cannot be read gives the issue and no ids', () => {
-    const { ids, issues } = readLockedIds('not json');
+  test('a lockfile that cannot be read gives the problem and no ids', () => {
+    const { ids, problems } = readLockedIds('not json');
 
     expect(ids.size).toBe(0);
-    expect(issues.map((issue) => issue.code)).toEqual(['CONFIG_LOCKFILE_INVALID']);
+    expect(problems.map((problem) => problem.code)).toEqual(['CONFIG_LOCKFILE_INVALID']);
   });
 });

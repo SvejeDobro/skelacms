@@ -1,8 +1,12 @@
-import { OWNER_URL_VARIABLE, readDatabaseSettings, runMigrations } from '@skelacms/core';
+import {
+  OWNER_URL_VARIABLE,
+  readDatabaseSettings,
+  runMigrations,
+  UsageError,
+} from '@skelacms/core';
 
 import type { CliIo } from './cli-io.ts';
 import { locateProject, readMigrationsFolder } from './read-project.ts';
-import { UsageError } from './usage-error.ts';
 
 export interface DbMigrateOptions {
   /**

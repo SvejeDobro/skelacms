@@ -22,17 +22,17 @@ ${extra}
 `;
 }
 
-/** The issues as "path: CODE @line:column". */
+/** The problems as "path: CODE @line:column". */
 function found(text: string): string[] {
   return checkSourceText(text, 'notes/collection.ts').map(
-    (issue) =>
-      `${issue.path}: ${issue.code} @${issue.position?.line ?? 0}:${issue.position?.column ?? 0}`,
+    (problem) =>
+      `${problem.path}: ${problem.code} @${problem.position?.line ?? 0}:${problem.position?.column ?? 0}`,
   );
 }
 
 function codes(text: string): string[] {
   return checkSourceText(text, 'notes/collection.ts').map(
-    (issue) => `${issue.path}: ${issue.code}`,
+    (problem) => `${problem.path}: ${problem.code}`,
   );
 }
 
@@ -70,11 +70,11 @@ export const notes = defineCollection({
   });
 });
 
-describe('what an issue contains', () => {
+describe('what a problem contains', () => {
   test('the collection, the path, the code, a message and the position in the file', () => {
-    const issues = checkSourceText(file('  titleField: getTitleField(),'), 'notes/collection.ts');
+    const problems = checkSourceText(file('  titleField: getTitleField(),'), 'notes/collection.ts');
 
-    expect(issues).toEqual([
+    expect(problems).toEqual([
       {
         collection: 'notes',
         path: 'titleField',
@@ -86,7 +86,7 @@ describe('what an issue contains', () => {
     ]);
   });
 
-  test('every issue is reported, not only the first', () => {
+  test('every problem is reported, not only the first', () => {
     const text = file(`
   titleField: TITLE,
   defaultSort: [...sorts],
@@ -131,11 +131,11 @@ describe('values that are not literals', () => {
     ['a negated variable', '-limit', '"-limit"'],
     ['a logical not', '!true', '"!true"'],
   ])('%s', (_description, value, foundText) => {
-    const issues = checkSourceText(file(`  titleField: ${value},`), 'notes/collection.ts');
+    const problems = checkSourceText(file(`  titleField: ${value},`), 'notes/collection.ts');
 
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({ path: 'titleField', code: 'CONFIG_SOURCE_NOT_A_LITERAL' });
-    expect(issues[0]?.message).toContain(`Found ${foundText}.`);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ path: 'titleField', code: 'CONFIG_SOURCE_NOT_A_LITERAL' });
+    expect(problems[0]?.message).toContain(`Found ${foundText}.`);
   });
 
   test('deep inside the definition, with the path to it', () => {
@@ -173,11 +173,11 @@ export const notes = defineCollection({
   fields: { title: { id: 'fld_aaaaaaab', type: 'text' }, ...seoFields },
 });
 `;
-    const issues = checkSourceText(text, 'notes/collection.ts');
+    const problems = checkSourceText(text, 'notes/collection.ts');
 
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({ path: 'fields', code: 'CONFIG_SOURCE_NOT_A_LITERAL' });
-    expect(issues[0]?.message).toContain('Found a spread ("...").');
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ path: 'fields', code: 'CONFIG_SOURCE_NOT_A_LITERAL' });
+    expect(problems[0]?.message).toContain('Found a spread ("...").');
   });
 
   test('a spread or a gap in a list', () => {
@@ -210,10 +210,13 @@ export const notes = defineCollection({
 
 describe('keys the value check cannot see', () => {
   test('a "__proto__" key at the top', () => {
-    const issues = checkSourceText(file('  __proto__: { drafts: false },'), 'notes/collection.ts');
+    const problems = checkSourceText(
+      file('  __proto__: { drafts: false },'),
+      'notes/collection.ts',
+    );
 
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
       collection: 'notes',
       path: '__proto__',
       code: 'CONFIG_SOURCE_PROTO_KEY',
@@ -294,14 +297,14 @@ describe('the file around the definition', () => {
     ['a second export', "export const version = '1';"],
     ['a statement that does something', "console.log('loaded');"],
   ])('%s next to the definition', (_description, statement) => {
-    const issues = checkSourceText(file('', statement), 'notes/collection.ts');
+    const problems = checkSourceText(file('', statement), 'notes/collection.ts');
 
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({
       collection: 'notes',
       code: 'CONFIG_SOURCE_UNEXPECTED_STATEMENT',
     });
-    expect(issues[0]?.message).toContain('Hooks and access control belong in their own files.');
+    expect(problems[0]?.message).toContain('Hooks and access control belong in their own files.');
   });
 
   test('a file without a definition', () => {
@@ -348,33 +351,33 @@ describe('the file around the definition', () => {
 describe('files that do not parse', () => {
   test('a syntax error is reported with its position, and nothing else is checked', () => {
     const text = `${IMPORT}\n\nexport const notes = defineCollection({\n  name: 'notes',\n  fields: {,\n});\n`;
-    const issues = checkSourceText(text, 'notes/collection.ts');
+    const problems = checkSourceText(text, 'notes/collection.ts');
 
-    expect(issues.length).toBeGreaterThan(0);
-    for (const issue of issues) {
-      expect(issue.code).toBe('CONFIG_SOURCE_SYNTAX_ERROR');
-      expect(issue.collection).toBe('(notes/collection.ts)');
+    expect(problems.length).toBeGreaterThan(0);
+    for (const problem of problems) {
+      expect(problem.code).toBe('CONFIG_SOURCE_SYNTAX_ERROR');
+      expect(problem.collection).toBe('(notes/collection.ts)');
     }
-    expect(issues[0]?.position).toEqual({ file: 'notes/collection.ts', line: 5, column: 12 });
+    expect(problems[0]?.position).toEqual({ file: 'notes/collection.ts', line: 5, column: 12 });
   });
 
   test.each(['{', '<<<<<<< HEAD', 'export const = ;', '\u0000', 'defineCollection({'])(
     'the text %j is reported, and nothing throws',
     (text) => {
-      const issues = checkSourceText(text, 'broken.ts');
+      const problems = checkSourceText(text, 'broken.ts');
 
-      expect(issues.length).toBeGreaterThan(0);
+      expect(problems.length).toBeGreaterThan(0);
     },
   );
 });
 
-describe('the name of the collection in an issue', () => {
+describe('the name of the collection in a problem', () => {
   test('is the file name when the definition has no plain name', () => {
     const text = `${IMPORT}\n\nexport const notes = defineCollection({ name: NAME });\n`;
 
-    expect(checkSourceText(text, 'notes/collection.ts').map((issue) => issue.collection)).toEqual([
-      '(notes/collection.ts)',
-    ]);
+    expect(
+      checkSourceText(text, 'notes/collection.ts').map((problem) => problem.collection),
+    ).toEqual(['(notes/collection.ts)']);
   });
 });
 
@@ -389,12 +392,12 @@ describe('where defineCollection comes from (ADR 0045)', () => {
   ])(
     '%s is refused: only @skelacms/core is known to return the definition unchanged',
     (_name, line) => {
-      const issues = checkSourceText(`${line}\n${definition}`, 'notes/collection.ts');
+      const problems = checkSourceText(`${line}\n${definition}`, 'notes/collection.ts');
 
-      expect(issues.map((issue) => `${issue.code} @${issue.position?.line ?? 0}`)).toEqual([
+      expect(problems.map((problem) => `${problem.code} @${problem.position?.line ?? 0}`)).toEqual([
         'CONFIG_SOURCE_UNEXPECTED_STATEMENT @1',
       ]);
-      expect(issues[0]?.message).toContain("from '@skelacms/core'");
+      expect(problems[0]?.message).toContain("from '@skelacms/core'");
     },
   );
 

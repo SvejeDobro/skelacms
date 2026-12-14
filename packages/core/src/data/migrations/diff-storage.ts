@@ -16,7 +16,7 @@ import {
 // (plan repository, ADR 0050). SQL is rendered from the operations and from
 // nothing else.
 //
-// What cannot be expressed yet is an issue that names it. With an issue
+// What cannot be expressed yet is a problem that names it. With a problem
 // there are no operations: a migration is whole or it is not written.
 
 /** One step of a migration. Tables are named as they are when the step runs. */
@@ -77,7 +77,7 @@ export type StorageOperation =
     };
 
 /** Something between two models that no migration is written for. */
-export interface MigrationIssue {
+export interface MigrationProblem {
   readonly code: ErrorCode;
   /** The table or column it is about, as `schema.table` or `schema.table.column`. */
   readonly subject: string;
@@ -85,8 +85,8 @@ export interface MigrationIssue {
 }
 
 export interface StorageDiff {
-  readonly issues: MigrationIssue[];
-  /** In the order in which they run. Empty when there are issues. */
+  readonly problems: MigrationProblem[];
+  /** In the order in which they run. Empty when there are problems. */
   readonly operations: StorageOperation[];
 }
 
@@ -170,7 +170,7 @@ const hasForeignKey = (table: StorageTable): boolean =>
  *
  * Tables and columns are matched by key, so a rename is a rename. A column
  * or a table is dropped only when its id is retired. Refused for now, each
- * with an issue: a change of a column's type, a field that moves between
+ * with a problem: a change of a column's type, a field that moves between
  * the main and the locale table ("localized"), a field that becomes private
  * or stops being private, and a rename to a name that is in use.
  */
@@ -179,9 +179,9 @@ export function diffStorageModels(
   after: StorageModel,
   options: DiffOptions,
 ): StorageDiff {
-  const issues: MigrationIssue[] = [];
+  const problems: MigrationProblem[] = [];
   const notSupported = (subject: string, message: string): void => {
-    issues.push({ code: ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED, subject, message });
+    problems.push({ code: ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED, subject, message });
   };
 
   const beforeById = new Map(before.tables.map((table) => [tableId(table), table]));
@@ -191,7 +191,7 @@ export function diffStorageModels(
 
   const locationsBefore = fieldLocations(before);
   const locationsAfter = fieldLocations(after);
-  /** `schema:fieldId` of columns the loops below must leave alone: their issue is raised here. */
+  /** `schema:fieldId` of columns the loops below must leave alone: their problem is raised here. */
   const refused = new Set<string>();
 
   for (const [location, tableKey] of locationsBefore) {
@@ -311,7 +311,7 @@ export function diffStorageModels(
       fieldIds.every((fieldId) => options.retired.has(fieldId));
 
     if (!isCollectionRetired && !areFieldsRetired) {
-      issues.push({
+      problems.push({
         code: ERROR_CODES.DB_MIGRATION_NOT_RETIRED,
         subject: `${previous.schema}.${previous.name}`,
         message: `The table "${previous.name}" would be dropped, and nothing that allows it is retired. A table is dropped only when its collection is retired with "skelacms schema lock --retire ${collectionId}", or, for a locale table, when each of its fields is.`,
@@ -360,7 +360,7 @@ export function diffStorageModels(
       }
       if (isRefused(column)) continue;
       if (!options.retired.has(column.key)) {
-        issues.push({
+        problems.push({
           code: ERROR_CODES.DB_MIGRATION_NOT_RETIRED,
           subject: `${subject}.${column.name}`,
           message: `The column "${column.name}" would be dropped, and its field ${column.key} is not retired. A column is dropped only for a field retired with "skelacms schema lock --retire ${column.key}".`,
@@ -413,7 +413,7 @@ export function diffStorageModels(
     }
   }
 
-  if (issues.length > 0) return { issues, operations: [] };
+  if (problems.length > 0) return { problems, operations: [] };
 
   const byDependency = (left: StorageTable, right: StorageTable): number =>
     Number(hasForeignKey(left)) - Number(hasForeignKey(right)) ||
@@ -421,7 +421,7 @@ export function diffStorageModels(
     compareText(left.name, right.name);
 
   return {
-    issues,
+    problems,
     operations: [
       ...renames,
       ...columnRenames,

@@ -21,7 +21,7 @@ test('the articles collection of the prototype is written with literals only', (
   expect(checkSourceFile(path)).toEqual([]);
 });
 
-test('a file on disk is checked, and issues carry its path', () => {
+test('a file on disk is checked, and problems carry its path', () => {
   const path = join(directory, 'collection.ts');
   writeFileSync(
     path,
@@ -40,6 +40,6 @@ test('a file on disk is checked, and issues carry its path', () => {
   ]);
 });
 
-test('a file that does not exist is an error of the caller, not an issue', () => {
+test('a file that does not exist is an error of the caller, not a problem', () => {
   expect(() => checkSourceFile(join(directory, 'missing.ts'))).toThrow(/ENOENT/);
 });

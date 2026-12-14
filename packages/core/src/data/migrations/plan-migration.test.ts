@@ -26,7 +26,7 @@ function locked(states: unknown[][], retire: string[] = []): string {
       locales: LOCALES,
       retire: index === states.length - 1 ? retire : [],
     });
-    if (result.lockfileText === undefined) throw new Error(JSON.stringify(result.issues));
+    if (result.lockfileText === undefined) throw new Error(JSON.stringify(result.problems));
     text = result.lockfileText;
   });
   return text ?? '';
@@ -46,8 +46,8 @@ function pending(result: MigrationPlan): Extract<MigrationPlan, { status: 'pendi
   return result;
 }
 
-function refused(result: MigrationPlan): Extract<MigrationPlan, { status: 'issues' }> {
-  if (result.status !== 'issues') throw new Error(JSON.stringify(result));
+function refused(result: MigrationPlan): Extract<MigrationPlan, { status: 'problems' }> {
+  if (result.status !== 'problems') throw new Error(JSON.stringify(result));
   return result;
 }
 
@@ -66,8 +66,8 @@ const FIRST: Files = [
 
 describe('the next migration of a project', () => {
   test('the first one starts from the empty model and ends at the model of the definitions', () => {
-    const { migrations, issues } = readMigrations(FIRST);
-    expect(issues).toEqual([]);
+    const { migrations, problems } = readMigrations(FIRST);
+    expect(problems).toEqual([]);
     expect(migrations).toHaveLength(1);
     expect(FIRST.map((file) => file.name)).toEqual([
       '0001_create_articles.sql',
@@ -90,7 +90,7 @@ describe('the next migration of a project', () => {
     expect(next.destructive).toBe(0);
     expect(next.files[0].name).toBe('0002_update.sql');
     expect(next.files[0].content).toContain('ADD COLUMN "teaser"');
-    expect(readMigrations([...FIRST, ...next.files]).issues).toEqual([]);
+    expect(readMigrations([...FIRST, ...next.files]).problems).toEqual([]);
   });
 
   test('the same input gives the same bytes', () => {
@@ -113,34 +113,34 @@ describe('the next migration of a project', () => {
 describe('what stops it, in order', () => {
   test('a stale lockfile, before anything else', () => {
     const result = refused(plan([withTeaser], locked([[ARTICLES]]), FIRST));
-    expect(result.configIssues.map((issue) => issue.code)).toEqual([
+    expect(result.configProblems.map((problem) => problem.code)).toEqual([
       ERROR_CODES.CONFIG_LOCKFILE_OUT_OF_DATE,
     ]);
-    expect(result.migrationIssues).toEqual([]);
+    expect(result.migrationProblems).toEqual([]);
   });
 
   test('a field that is gone and not retired, exactly as it stops the lock', () => {
     const result = refused(plan([withoutBody], locked([[ARTICLES]]), FIRST));
-    expect(result.configIssues).toHaveLength(1);
-    expect(result.configIssues[0]?.message).toContain(`--retire ${BODY_ID}`);
+    expect(result.configProblems).toHaveLength(1);
+    expect(result.configProblems[0]?.message).toContain(`--retire ${BODY_ID}`);
   });
 
   test('a definition that fails the value check', () => {
     const broken = { ...ARTICLES, name: 'Not A Name' };
     expect(
-      refused(plan([broken], locked([[ARTICLES]]), FIRST)).configIssues.length,
+      refused(plan([broken], locked([[ARTICLES]]), FIRST)).configProblems.length,
     ).toBeGreaterThan(0);
   });
 
   test('something that is not a definition at all', () => {
-    expect(refused(plan([42], locked([[ARTICLES]]), FIRST)).configIssues.length).toBeGreaterThan(0);
+    expect(refused(plan([42], locked([[ARTICLES]]), FIRST)).configProblems.length).toBeGreaterThan(0);
   });
 
   test('what the engine cannot express yet', () => {
     const withoutDrafts = { ...ARTICLES, drafts: false };
     const result = refused(plan([withoutDrafts], locked([[withoutDrafts]]), []));
-    expect(result.configIssues.length).toBeGreaterThan(0);
-    expect(JSON.stringify(result.configIssues)).toContain('drafts');
+    expect(result.configProblems.length).toBeGreaterThan(0);
+    expect(JSON.stringify(result.configProblems)).toContain('drafts');
   });
 
   test('migration files that are not a whole chain', () => {
@@ -150,8 +150,8 @@ describe('what stops it, in order', () => {
         : file,
     );
     const result = refused(plan([withTeaser], locked([[ARTICLES], [withTeaser]]), files));
-    expect(result.configIssues).toEqual([]);
-    expect(result.migrationIssues[0]?.code).toBe(ERROR_CODES.DB_MIGRATION_BROKEN_CHAIN);
+    expect(result.configProblems).toEqual([]);
+    expect(result.migrationProblems[0]?.code).toBe(ERROR_CODES.DB_MIGRATION_BROKEN_CHAIN);
   });
 
   test('a change of type, which no migration is written for', () => {
@@ -160,7 +160,7 @@ describe('what stops it, in order', () => {
       body: { id: ARTICLE_FIELDS.body.id, type: 'date', localized: true },
     });
     const result = refused(plan([retyped], locked([[ARTICLES], [retyped]]), FIRST));
-    expect(result.migrationIssues[0]?.code).toBe(ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED);
+    expect(result.migrationProblems[0]?.code).toBe(ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED);
   });
 });
 
@@ -192,7 +192,7 @@ describe('a drop is written only for a retired id', () => {
     const next = pending(plan([], locked([[ARTICLES], []], [ARTICLES.id]), FIRST, 'drop_articles'));
     expect(next.destructive).toBe(4);
     expect(next.files[0].content).toContain('DROP TABLE "content"."articles"');
-    expect(readMigrations([...FIRST, ...next.files]).issues).toEqual([]);
+    expect(readMigrations([...FIRST, ...next.files]).problems).toEqual([]);
   });
 
   test('a field with a new id and the same name is a drop and an add, never an empty migration', () => {
@@ -200,7 +200,7 @@ describe('a drop is written only for a retired id', () => {
       ...ARTICLE_FIELDS,
       body: { ...ARTICLE_FIELDS.body, id: 'fld_cccccccc' },
     });
-    expect(refused(plan([reborn], locked([[ARTICLES]]), FIRST)).configIssues[0]?.message).toContain(
+    expect(refused(plan([reborn], locked([[ARTICLES]]), FIRST)).configProblems[0]?.message).toContain(
       `--retire ${BODY_ID}`,
     );
 

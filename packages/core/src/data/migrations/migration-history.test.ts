@@ -15,7 +15,7 @@ const second = modelOf(
     teaser: { id: 'fld_aaaaaaaa', type: 'text', localized: true },
   }),
 );
-const { migrations, issues } = readMigrations([
+const { migrations, problems } = readMigrations([
   ...migrationBetween(1, 'create_articles', EMPTY_STORAGE_MODEL, first),
   ...migrationBetween(2, 'add_teaser', first, second),
 ]);
@@ -34,7 +34,7 @@ const changed = (index: number, change: Partial<AppliedMigration>): AppliedMigra
 
 describe('the record of applied migrations against the files', () => {
   test('the fixture is a whole chain', () => {
-    expect(issues).toEqual([]);
+    expect(problems).toEqual([]);
     expect(migrations).toHaveLength(2);
   });
 
