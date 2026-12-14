@@ -8,6 +8,8 @@
 # scanner's own, so nothing here is a secret.
 
 SAMPLES_OF_A_STATUS = 4
+# The operations ZAP generates from the schema are the first it sends.
+FIRST_REQUESTS = 30
 LENGTH_OF_A_SAMPLE = 400
 PAGE = 200
 
@@ -24,6 +26,7 @@ def zap_pre_shutdown(zap):
         return
     counts = {}
     samples = {}
+    first = []
     start = 0
     while True:
         messages = zap.core.messages(baseurl=target_of_the_scan, start=start, count=PAGE)
@@ -35,15 +38,24 @@ def zap_pre_shutdown(zap):
             counts[status] = counts.get(status, 0) + 1
             kept = samples.setdefault(status, [])
             body = message.get('requestBody', '')
+            if len(first) < FIRST_REQUESTS and body != '':
+                first.append(status + ' ' + body)
             # Not the first few only: the generated operations come first, the attacks later.
             if len(kept) < SAMPLES_OF_A_STATUS and counts[status] in (1, 2, 20, 200):
                 kept.append(body)
         start += len(messages)
     print('What ZAP sent to ' + target_of_the_scan + ':')
+    print('  The first ' + str(len(first)) + ' requests with a body, with the status of the answer:')
+    for body in first:
+        print('    ' + shortened(body))
     for status in sorted(counts):
         print('  ' + status + ': ' + str(counts[status]) + ' requests. A sample:')
         for body in samples[status]:
-            line = ' '.join(body.split())
-            if len(line) > LENGTH_OF_A_SAMPLE:
-                line = line[:LENGTH_OF_A_SAMPLE] + ' ... (' + str(len(line)) + ' characters)'
-            print('    ' + line)
+            print('    ' + shortened(body))
+
+
+def shortened(body):
+    line = ' '.join(body.split())
+    if len(line) > LENGTH_OF_A_SAMPLE:
+        line = line[:LENGTH_OF_A_SAMPLE] + ' ... (' + str(len(line)) + ' characters)'
+    return line
