@@ -11,6 +11,8 @@ import { type Choices, differencesOf, mergedValues, unchosen } from './merge.ts'
 
 export interface MergeScreenProps {
   readonly collection: CollectionDescription;
+  /** The locale of the content: the language of the localized texts shown here. */
+  readonly locale: string;
   /** The values the form was loaded with. */
   readonly base: FormValues;
   /** The values the server has now. */
@@ -30,6 +32,7 @@ export interface MergeScreenProps {
  */
 export function MergeScreen({
   collection,
+  locale,
   base,
   theirs,
   mine,
@@ -57,6 +60,10 @@ export function MergeScreen({
     const option = field.options?.find((one) => one.value === value);
     return option === undefined ? value : label(option.label, option.value);
   };
+
+  /** The language of a value that is shown, when it is content: a localized text that is not empty (WCAG 3.1.2). */
+  const langOf = (field: FieldDescription, value: string): string | undefined =>
+    field.type === 'text' && field.localized && value !== '' ? locale : undefined;
 
   const confirm = (): void => {
     const open = unchosen(differences, choices);
@@ -100,11 +107,13 @@ export function MergeScreen({
                   value: 'mine',
                   label: texts.mergeKeepMine,
                   text: shown(field, difference.mine),
+                  ...(langOf(field, difference.mine) === undefined ? {} : { textLang: locale }),
                 },
                 {
                   value: 'theirs',
                   label: texts.mergeTakeTheirs,
                   text: shown(field, difference.theirs),
+                  ...(langOf(field, difference.theirs) === undefined ? {} : { textLang: locale }),
                 },
               ]}
               onChange={(choice) => {
@@ -124,9 +133,11 @@ export function MergeScreen({
             <p>{byMe ? texts.mergeByMe : texts.mergeByThem}</p>
             <dl>
               <dt>{texts.mergeWas}</dt>
-              <dd>{shown(field, difference.base)}</dd>
+              <dd lang={langOf(field, difference.base)}>{shown(field, difference.base)}</dd>
               <dt>{byMe ? texts.mergeMine : texts.mergeTheirs}</dt>
-              <dd>{shown(field, byMe ? difference.mine : difference.theirs)}</dd>
+              <dd lang={langOf(field, byMe ? difference.mine : difference.theirs)}>
+                {shown(field, byMe ? difference.mine : difference.theirs)}
+              </dd>
             </dl>
           </div>
         );

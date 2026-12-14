@@ -459,12 +459,17 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
 
   const title =
     collection.titleField === undefined ? '' : (baseValues[collection.titleField] ?? '');
+  const titleIsLocalized =
+    fields.find((field) => field.name === collection.titleField)?.localized === true;
   const status = collection.drafts ? base?._status : undefined;
   const publishedAt = base?._publishedAt ?? undefined;
 
   return (
     <>
-      <h1>{base === undefined ? texts.newDocument : title === '' ? texts.untitled : title}</h1>
+      {/* A localized title is content, in the locale being edited (WCAG 3.1.2); the other two are texts of the interface. */}
+      <h1 lang={base !== undefined && title !== '' && titleIsLocalized ? locale : undefined}>
+        {base === undefined ? texts.newDocument : title === '' ? texts.untitled : title}
+      </h1>
       <div className={styles['tools']}>
         <Link to="/collections/$collection" params={{ collection: collection.name }} search={kept}>
           {texts.backToList}
@@ -499,6 +504,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
       {theirs === undefined || base === undefined ? null : (
         <MergeScreen
           collection={collection}
+          locale={locale}
           base={baseValues}
           theirs={valuesOf(theirs, fields)}
           mine={values}
@@ -583,6 +589,8 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
                   key={field.name}
                   {...shared}
                   multiline={field.multiline === true}
+                  // A localized text is in the locale being edited, whatever the language of the interface.
+                  {...(field.localized ? { lang: locale } : {})}
                   {...(hints.length === 0 ? {} : { description: hints.join(' ') })}
                 />
               );

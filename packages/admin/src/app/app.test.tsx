@@ -138,6 +138,22 @@ describe('the list of a collection', () => {
     expect(list.mock.calls[0]?.[1]).not.toHaveProperty('after');
   });
 
+  // WCAG 3.1.2: the interface is English, the titles are in the locale of the list.
+  test('says the language of each title, and not of the words for a document without one', async () => {
+    open(
+      '/admin/collections/articles?locale=hr',
+      vi.fn<List>(() => done(FIVE)),
+    );
+
+    await screen.findByRole('table');
+
+    expect(screen.getByText('Zeleni čaj').getAttribute('lang')).toBe('hr');
+    expect(screen.getByText('Kava').getAttribute('lang')).toBe('hr');
+    // Nothing nearer than the page says a language for it.
+    expect(screen.getByText('Untitled').closest('[lang]')).toBe(document.documentElement);
+    expect(screen.getByRole('link', { name: 'Zeleni čaj' })).toBeDefined();
+  });
+
   test('a title, a locale and a cursor in the URL are what the server is asked for', async () => {
     const list = vi.fn<List>(() => done(FIVE));
     open('/admin/collections/articles?locale=en&title=tea&after=eyJ2IjoxfQ', list);
