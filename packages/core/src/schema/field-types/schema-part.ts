@@ -19,4 +19,10 @@ export interface SchemaPart<Type extends FieldType> {
    * (ADR 0068). Documentation: it is never compiled to check a request.
    */
   readonly describeWrite: (rules: FieldRulesByType[Type]) => JsonSchema;
+  /**
+   * The name of the input a GraphQL schema filters a field of this type
+   * with (ADR 0075, 0120). The config validator counts it among the names
+   * no collection may give.
+   */
+  readonly graphqlFilter: string;
 }

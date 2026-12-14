@@ -8,10 +8,12 @@ import {
 } from '@skelacms/sdk';
 import { useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useBlocker, useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useAdminClient } from '../data/admin-client-context.tsx';
 import { useDocument, useProject } from '../data/queries.ts';
+import type { ControlValue } from '../field-types/form-part.ts';
+import { FORM_PARTS } from '../field-types/form-parts.ts';
 import { DOCUMENT_ID } from '../routes/document-search.ts';
 import { useDocumentSearch, useNewDocumentSearch } from '../routes/use-document-search.ts';
 import { readPreferences, writePreferences } from '../storage/preferences.ts';
@@ -19,9 +21,7 @@ import { useSpeech } from '../texts/texts-context.tsx';
 import type { KnownRule } from '../texts/texts.ts';
 import { Button } from '../ui/button.tsx';
 import { ConfirmDialog } from '../ui/confirm-dialog.tsx';
-import { DateField } from '../ui/date-field.tsx';
 import { Picker } from '../ui/picker.tsx';
-import { TextField } from '../ui/text-field.tsx';
 
 import { useContentLocale } from './content-locale.ts';
 import styles from './document.module.css';
@@ -442,12 +442,8 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
 
   /** The sentence for a problem: ours by the name of the rule, else the server's own (ADR 0136). */
   const sentenceOf = (problem: RequestProblem, field?: FieldDescription): string => {
-    const rule =
-      problem.rule === 'format' && field?.type === 'slug'
-        ? 'formatSlug'
-        : problem.rule === 'format' && field?.type === 'date'
-          ? 'formatDate'
-          : problem.rule;
+    // A rule that reads differently for a type, the part of the type names (ADR 0146).
+    const rule = field === undefined ? problem.rule : FORM_PARTS[field.type].ruleOf(problem.rule);
     return Object.hasOwn(texts.problems, rule)
       ? texts.problems[rule as KnownRule]
       : problem.message;
@@ -563,7 +559,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
         </div>
 
         {fields.map((field) => {
-          const shared = {
+          const shared: ControlValue = {
             label: label(field.label, field.name),
             value: values[field.name] ?? '',
             onChange: set(field.name),
@@ -576,44 +572,12 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
               sentenceOf(problem, field),
             ),
           };
-          switch (field.type) {
-            case 'text': {
-              const hints = [
-                ...(field.private ? [texts.privateField] : []),
-                ...(field.maxLength === undefined
-                  ? []
-                  : [`${Array.from(shared.value).length} / ${field.maxLength}`]),
-              ];
-              return (
-                <TextField
-                  key={field.name}
-                  {...shared}
-                  multiline={field.multiline === true}
-                  // A localized text is in the locale being edited, whatever the language of the interface.
-                  {...(field.localized ? { lang: locale } : {})}
-                  {...(hints.length === 0 ? {} : { description: hints.join(' ') })}
-                />
-              );
-            }
-            case 'slug':
-              return <TextField key={field.name} {...shared} description={texts.slugHint} />;
-            case 'enum':
-              return (
-                <Picker
-                  key={field.name}
-                  {...shared}
-                  options={[
-                    { value: '', label: texts.notChosen },
-                    ...(field.options ?? []).map((option) => ({
-                      value: option.value,
-                      label: label(option.label, option.value),
-                    })),
-                  ]}
-                />
-              );
-            case 'date':
-              return <DateField key={field.name} {...shared} />;
-          }
+          // The control of a type is in the part of the type (ADR 0146).
+          return (
+            <Fragment key={field.name}>
+              {FORM_PARTS[field.type].control({ field, shared, locale, texts, label })}
+            </Fragment>
+          );
         })}
 
         <div className={styles['actions']}>

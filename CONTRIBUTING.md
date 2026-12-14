@@ -108,7 +108,7 @@ Rules, enforced by `pnpm boundaries` (dependency-cruiser):
 
 A workspace package exports its public API from `src/index.ts`. Anything not exported there is internal.
 
-**The internal entry point of the core.** A helper that only our own packages need (`UsageError`, `quoteList`) is not public API just because another package imports it. It is exported from `packages/core/src/internal.ts`, as `@skelacms/core/internal`:
+**The internal entry point of the core.** A helper that only our own packages need (`UsageError`, `quoteList`, `filterOperatorsOf`) is not public API just because another package imports it. It is exported from `packages/core/src/internal.ts`, as `@skelacms/core/internal`:
 
 - **It is not stable.** What is there may change or go in any release, without a major version. A project and a plugin import `@skelacms/core`, never this.
 - **Only the packages under `packages/` import it.** `pnpm boundaries` refuses the import from a plugin, and from the core itself, which imports the file that defines the thing.

@@ -22,16 +22,6 @@ const TYPES = Object.keys(SCHEMA_PARTS);
 const isPartFile = (path: string): boolean => path.includes('/field-types/');
 
 /**
- * Files that still decide by the type of a field, and the part of 13c that
- * moves them. **An entry that no longer names a type fails the test,** so
- * the list only shrinks, and is empty when the three parts are merged.
- */
-const NOT_MOVED_YET: Readonly<Record<string, string>> = {
-  'packages/admin/src/app/screens/document.tsx': 'part three: the admin',
-  'packages/admin/src/app/screens/merge-screen.tsx': 'part three: the admin',
-};
-
-/**
  * Lines that name what is no field type, though it reads like one: each
  * with the reason. Keyed by file, then by the text of the line, trimmed.
  */
@@ -41,7 +31,7 @@ const names = TYPES.join('|');
 const NAMED = new RegExp(
   [
     `\\bcase '(?:${names})'`,
-    `\\.(?:type|kind)\\s*[!=]==\\s*'(?:${names})'`,
+    `(?:\\.(?:type|kind)|\\[['"](?:type|kind)['"]\\])\\s*[!=]==\\s*'(?:${names})'`,
     `'(?:${names})'\\s*[!=]==\\s*\\w+(?:\\??\\.\\w+)*\\.(?:type|kind)\\b`,
     `\\{\\s*type:\\s*'(?:${names})'(?:\\s*\\|\\s*'(?:${names})')*\\s*\\}`,
   ].join('|'),
@@ -77,19 +67,11 @@ function namedIn(): Map<string, string[]> {
 describe('the name of a field type', () => {
   const found = namedIn();
 
-  test('is in no branch outside the files of the parts, except in files that are not moved yet', () => {
-    const unexpected = [...found].filter(([file]) => !Object.hasOwn(NOT_MOVED_YET, file));
-
+  test('is in no branch outside the files of the parts', () => {
     expect(
-      unexpected.map(([file, lines]) => `${file}: ${lines.join(' | ')}`),
+      [...found].map(([file, lines]) => `${file}: ${lines.join(' | ')}`),
       'Ask the registry of the layer (field-types/) instead of naming the type.',
     ).toEqual([]);
-  });
-
-  test('a file that was moved is taken off the list', () => {
-    const moved = Object.keys(NOT_MOVED_YET).filter((file) => !found.has(file));
-
-    expect(moved, 'These no longer name a field type: remove them from NOT_MOVED_YET.').toEqual([]);
   });
 
   test('an exception names a line that is still there', () => {
@@ -110,6 +92,7 @@ describe('the name of a field type', () => {
       "case 'date':",
       "if (field.type === 'enum') return;",
       "return rules.kind !== 'slug';",
+      "if (value['type'] === 'enum' && value['options'] === undefined) return false;",
       "const isText = 'text' === condition.field.type;",
       "fields.get(name)?.type === 'text'",
       ": Field extends { type: 'text' | 'slug' | 'date' }",

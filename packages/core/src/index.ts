@@ -154,7 +154,6 @@ export { readableFields } from './data/reads/readable-fields.ts';
 export type { ReadableField, ReadableType } from './data/reads/readable-field.ts';
 export { isSortable } from './data/reads/sort-key.ts';
 export { DEFAULT_LIMIT } from './data/reads/check-query.ts';
-export { filterOperatorsOf } from './data/reads/read-parts.ts';
 export type { FilterOperator } from './data/reads/filter-operator.ts';
 export { writableFields } from './schema/writable-fields.ts';
 export { CONFIG_PROBLEM_OWNER, validateConfig } from './schema/validation/validate-config.ts';

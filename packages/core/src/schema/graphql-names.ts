@@ -1,3 +1,5 @@
+import { GRAPHQL_FILTER_NAMES } from './field-types/schema-parts.ts';
+
 /**
  * Every name the GraphQL schemas make from a collection (plan repository,
  * ADR 0119, 0120, 0121).
@@ -36,10 +38,9 @@ export const SHARED_GRAPHQL_TYPES = {
   documentStatus: 'DocumentStatus',
   /** The operators of a filter, one input for each type of value (ADR 0075). */
   filters: {
-    text: 'TextFilter',
-    slug: 'SlugFilter',
-    enum: 'EnumFilter',
-    date: 'DateFilter',
+    // Of the field types: each part of the schema layer gives its own (ADR 0146).
+    ...GRAPHQL_FILTER_NAMES,
+    // Of the system fields, which are no field types.
     id: 'IdFilter',
     time: 'TimeFilter',
   },

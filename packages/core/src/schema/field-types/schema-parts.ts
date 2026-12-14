@@ -17,6 +17,17 @@ export const SCHEMA_PARTS = {
   date: dateSchema,
 } satisfies { readonly [Type in FieldType]: SchemaPart<Type> };
 
+/**
+ * The name of the GraphQL filter of every field type, for the one module
+ * that gives the names of a schema (`graphql-names.ts`).
+ */
+export const GRAPHQL_FILTER_NAMES: Readonly<Record<FieldType, string>> = {
+  text: textSchema.graphqlFilter,
+  slug: slugSchema.graphqlFilter,
+  enum: enumSchema.graphqlFilter,
+  date: dateSchema.graphqlFilter,
+};
+
 /** What is done with a field and the part of its type. */
 export type WithSchemaPart<Result> = <Type extends FieldType>(
   part: SchemaPart<Type>,
