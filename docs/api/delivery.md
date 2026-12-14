@@ -1,6 +1,6 @@
 # The delivery API
 
-The delivery API is the public, read-only REST API of a skela cms server. It serves the **published** state of a project and nothing else: no draft, no change that was not published, no private field. It has no login. A storefront, a site generator or a browser reads it.
+The delivery API is the public, read-only API of a skela cms server, over REST and over GraphQL. It serves the **published** state of a project and nothing else: no draft, no change that was not published, no private field. It has no login. A storefront, a site generator or a browser reads it.
 
 It lives under `/api`. The admin API, which reads and writes the working state, is a different API under `/admin/api`.
 
@@ -52,6 +52,41 @@ An error is `application/problem+json` (RFC 9457) with a `code`, a `status` and 
 | 429           | `RATE_LIMITED`                  | Too many requests from this address. `Retry-After` says when to come back.                                        |
 | 503           | `DB_QUERY_CANCELLED` and others | The read took too long or the server is busy. `Retry-After` says when to try again.                               |
 | 500           | `INTERNAL`                      | A defect of the server.                                                                                           |
+
+## GraphQL
+
+The same published state is read with `POST /api/graphql`. The schema is made from the collections of the project: a collection `articles` gives the queries `articles` (a list) and `articlesById`, with the arguments `locale`, `fallback`, `filter`, `sort`, `limit` and `after` that mean what the parameters above mean. The schema has no mutation, and introspection is on.
+
+```graphql
+query {
+  articles(
+    filter: { status: { eq: "ready" } }
+    sort: [{ field: publishedOn, direction: desc }]
+    limit: 10
+  ) {
+    items {
+      id
+      title
+    }
+    nextCursor
+  }
+}
+```
+
+**The request** is JSON with `query`, and optionally `variables` (an object) and `operationName`. Nothing else: an unknown key, `extensions` (there are no persisted queries), a list of operations and a parameter in the URL are refused. There is no `GET`.
+
+**The response** is `application/graphql-response+json`. A client that accepts only `application/json` gets a success as `application/json`, with the same statuses. A client that accepts neither gets `406`.
+
+| Status | When                                                                                                                              |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| 200    | The operation ran. `errors` may stand beside `data`, and `data` may be `null`.                                                    |
+| 400    | The document does not parse, or has more than 1000 tokens.                                                                        |
+| 422    | The request or the document was refused before anything ran: not valid for the schema, over a limit, a mutation, wrong variables. |
+| 503    | Nothing came back, and every error says the request may be sent again. `Retry-After` says when.                                   |
+
+Every error has `extensions.code`, one of the codes of the table above, and `extensions.requestId`. A refusal before the run is `VALIDATION_FAILED` with `extensions.rule`: `request`, `syntax`, `document`, `operationType`, `operation`, or the name of a limit (`tokens`, `depth`, `introspectionDepth`, `aliases`, `directives`, `cost`). An error that may be sent again has `extensions.retryAfter`, in seconds, whatever the status and the media type. A document that does not exist is `null`, not an error.
+
+**Limits of an operation:** 1000 tokens, a depth of 8 (20 for an introspection query), 10 aliases, 10 directives and a cost of 1000. A filter has the limits it has over REST as well. A message never suggests a name.
 
 ## Limits
 

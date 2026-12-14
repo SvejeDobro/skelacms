@@ -56,6 +56,8 @@ export interface LogLine {
   readonly actor?: string;
   /** The code of a problem, of a warning or of a refusal. */
   readonly code?: string;
+  /** The rule a GraphQL request was refused by: a word of ours, never one of the client (ADR 0124). */
+  readonly rule?: string;
   readonly contentType?: string;
   readonly contentLength?: string;
   readonly userAgent?: string;
@@ -83,6 +85,7 @@ const MEMBERS = [
   'durationMs',
   'actor',
   'code',
+  'rule',
   'contentType',
   'contentLength',
   'userAgent',

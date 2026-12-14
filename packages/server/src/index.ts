@@ -1,5 +1,6 @@
 export { buildServer } from './build-server.ts';
 export { restApis } from './rest-apis.ts';
+export { apis, graphqlApis } from './graphql-apis.ts';
 export { ADMIN_PREFIX, DELIVERY_PREFIX, LIMITS } from './http-baseline.ts';
 export type { ApiMount, ServerInput } from './build-server.ts';
 export type { LogDestination, LogEvent, LoggedError, LogLine } from './log.ts';

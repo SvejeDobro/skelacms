@@ -74,3 +74,90 @@ test('a read that waits is cancelled by the statement timeout: 503, DB_QUERY_CAN
     expect((await server.call('/api/articles')).status).toBe(200);
   }
 });
+
+// The same through GraphQL (ADR 0124): the code and the seconds are those of
+// REST, and the status says "again" only when nothing came back.
+test.each([
+  ['application/graphql-response+json', 'application/graphql-response+json; charset=utf-8'],
+  ['application/json', 'application/graphql-response+json; charset=utf-8'],
+])(
+  'a GraphQL list that waits, for a client that accepts %s: 503, Retry-After, and retryAfter in the body',
+  async (accept, type) => {
+    const { installation } = server;
+    server.out.clear();
+    const holder = await installation.connect(installation.superuserUrl);
+    await holder.query('BEGIN');
+    await holder.query('LOCK TABLE "published"."articles" IN ACCESS EXCLUSIVE MODE');
+    let answer;
+    try {
+      answer = await server.call('/api/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept },
+        body: JSON.stringify({ query: '{ articles { items { title } } }' }),
+      });
+    } finally {
+      await holder.query('ROLLBACK');
+    }
+
+    expect(answer.status).toBe(503);
+    expect(answer.headers.get('retry-after')).toBe('10');
+    expect(answer.headers.get('content-type')).toBe(type);
+    expect(answer.body.data).toBeNull();
+    expect(answer.body.errors).toEqual([
+      {
+        message: 'The request took too long and was stopped.',
+        locations: [{ line: 1, column: 3 }],
+        path: ['articles'],
+        extensions: {
+          code: 'DB_QUERY_CANCELLED',
+          // The details REST gives for the code.
+          details: { sqlState: '57014' },
+          retryAfter: 10,
+          requestId: expect.any(String) as unknown,
+        },
+      },
+    ]);
+    expect(JSON.stringify(answer.body)).not.toMatch(/published|select|lock|statement/i);
+
+    // One line of the request with the code, and one for the operator, as for REST.
+    const lines = server.out.lines();
+    expect(
+      lines
+        .filter((line) => line['event'] === 'request')
+        .map((line) => [line['route'], line['status'], line['code']]),
+    ).toEqual([['/api/graphql', 503, 'DB_QUERY_CANCELLED']]);
+    expect(lines.filter((line) => line['event'] === 'error')).toHaveLength(1);
+  },
+);
+
+test('a GraphQL read of one document that waits leaves data, so the status is 200 and retryAfter is in the body only', async () => {
+  const { installation } = server;
+  const holder = await installation.connect(installation.superuserUrl);
+  await holder.query('BEGIN');
+  await holder.query('LOCK TABLE "published"."articles" IN ACCESS EXCLUSIVE MODE');
+  let answer;
+  try {
+    answer = await server.call('/api/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        query: '{ __typename articlesById(id: "0198a0b6-0000-7000-8000-000000000001") { title } }',
+      }),
+    });
+  } finally {
+    await holder.query('ROLLBACK');
+  }
+
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get('retry-after')).toBeNull();
+  expect(answer.body.data).toEqual({ __typename: 'Query', articlesById: null });
+  expect(answer.body.errors?.map((error) => error.extensions)).toEqual([
+    {
+      code: 'DB_QUERY_CANCELLED',
+      details: { sqlState: '57014' },
+      retryAfter: 10,
+      requestId: expect.any(String) as unknown,
+    },
+  ]);
+  expect((await server.call('/api/articles')).status).toBe(200);
+});

@@ -13,10 +13,18 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@envelop/core": "5.6.1",
+    "@escape.tech/graphql-armor-block-field-suggestions": "3.0.2",
+    "@escape.tech/graphql-armor-cost-limit": "2.4.4",
+    "@escape.tech/graphql-armor-max-aliases": "2.6.3",
+    "@escape.tech/graphql-armor-max-depth": "2.4.3",
+    "@escape.tech/graphql-armor-max-directives": "2.3.2",
+    "@escape.tech/graphql-armor-max-tokens": "2.5.2",
     "@skelacms/core": "workspace:*",
     "graphql": "16.15.0"
   },
   "devDependencies": {
-    "fast-check": "4.11.0"
+    "fast-check": "4.11.0",
+    "fastify": "5.12.8"
   }
 }
