@@ -5,6 +5,7 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import type { FieldDefinition } from '../../schema/field-definition.ts';
 import type { InferDocument } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
+import { withDataPart } from '../field-types/data-parts.ts';
 import { columnName } from '../migrations/database-names.ts';
 
 /** The schema of the working state (plan repository, ADR 0026). Always written out. */
@@ -183,7 +184,8 @@ export function readColumn(
   field: FieldDefinition,
   column: string,
 ) {
-  return field.type === 'date'
+  // Keyed by the type of the column, not of the field: whatever is stored as a date is read so.
+  return withDataPart(field, (part) => part.columnType) === 'date'
     ? sql<string | null>`pg_catalog.to_char(${expression.ref(column)}, 'YYYY-MM-DD')`.as(column)
     : expression.ref(column).as(column);
 }

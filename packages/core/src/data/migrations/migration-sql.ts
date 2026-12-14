@@ -1,18 +1,8 @@
 import { escapeIdentifier, escapeLiteral } from 'pg';
 
 import type { StorageOperation } from './diff-storage.ts';
-import type {
-  ColumnCollation,
-  ColumnDefault,
-  ColumnType,
-  GrantedRole,
-  StorageColumn,
-  StorageConstraint,
-  StorageIndex,
-  StorageSchema,
-  StorageTable,
-  TablePrivilege,
-} from './storage-model.ts';
+import type { ColumnDefault, GrantedRole, StorageColumn, StorageConstraint, StorageIndex, StorageSchema, StorageTable, TablePrivilege } from './storage-model.ts';
+import type { ColumnCollation, ColumnType } from './storage-column.ts';
 
 // SQL from the operations of a migration (plan repository, ADR 0050, 0053).
 //

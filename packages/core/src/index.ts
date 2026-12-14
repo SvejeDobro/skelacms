@@ -128,7 +128,8 @@ export type {
   SystemFields,
   WrittenDocument,
 } from './data/writes/written-document.ts';
-export type { WriteProblem, WriteRule } from './data/writes/check-write.ts';
+export type { WriteProblem } from './data/writes/check-write.ts';
+export type { WriteRule } from './data/writes/write-rule.ts';
 export { updateDocument } from './data/writes/update-document.ts';
 export { publishDocument } from './data/publishing/publish-document.ts';
 export { unpublishDocument } from './data/publishing/unpublish-document.ts';
@@ -145,16 +146,16 @@ export type { GraphqlNames } from './schema/graphql-names.ts';
 export { describeProject } from './data/reads/describe-project.ts';
 export type {
   CollectionDescription,
-  FieldDescription,
-  OptionDescription,
   ProjectDescription,
   ProjectToDescribe,
 } from './data/reads/describe-project.ts';
+export type { FieldDescription, OptionDescription } from './data/reads/field-description.ts';
 export { readableFields } from './data/reads/readable-fields.ts';
-export type { ReadableField, ReadableType } from './data/reads/readable-fields.ts';
+export type { ReadableField, ReadableType } from './data/reads/readable-field.ts';
 export { isSortable } from './data/reads/sort-key.ts';
-export { DEFAULT_LIMIT, FILTER_OPERATORS } from './data/reads/check-query.ts';
-export type { FilterOperator } from './data/reads/check-query.ts';
+export { DEFAULT_LIMIT } from './data/reads/check-query.ts';
+export { filterOperatorsOf } from './data/reads/read-parts.ts';
+export type { FilterOperator } from './data/reads/filter-operator.ts';
 export { writableFields } from './schema/writable-fields.ts';
 export { CONFIG_PROBLEM_OWNER, validateConfig } from './schema/validation/validate-config.ts';
 export type { ValidationOptions } from './schema/validation/validate-collections.ts';

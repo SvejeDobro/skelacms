@@ -1,0 +1,47 @@
+import type { FieldDefinitionByType, FieldType } from '../../schema/field-definition.ts';
+import type { CheckRule, ColumnCollation, ColumnType } from '../migrations/storage-column.ts';
+import type { FieldDescriptionByType } from '../reads/field-description.ts';
+import type { ReadableField } from '../reads/readable-field.ts';
+import type { ReadPart } from '../reads/read-part.ts';
+import type { Found } from '../writes/write-rule.ts';
+
+/**
+ * What the data layer knows of one field type (plan repository, ADR 0146):
+ * how it is stored, what a write of it must keep, and how it is read. Each
+ * type has one, in a file of its own beside this one, and `DATA_PARTS`
+ * holds them all.
+ */
+export interface DataPart<Type extends FieldType> {
+  /** The type of its column. */
+  readonly columnType: ColumnType;
+  /** The collation its column is declared with, or null for that of the database (ADR 0077). */
+  readonly collation: ColumnCollation | null;
+  /** The CHECK constraints of its column, in the order they are named. */
+  readonly checks: (field: FieldDefinitionByType[Type], column: string) => readonly CheckRule[];
+  /** Whether `index: true` is built for it in this slice, when it is not localized (ADR 0100). */
+  readonly canBeIndexed: boolean;
+  /** What of a definition PostgreSQL cannot store, if anything: the option at fault and why. */
+  readonly notStorable: (
+    field: FieldDefinitionByType[Type],
+  ) => { readonly option: string; readonly message: string } | undefined;
+  /** Whether a write of the empty string is a write of no value (ADR 0097). */
+  readonly emptyStringIsNoValue: boolean;
+  /**
+   * Checks a value against the rules of the field: what comes after the
+   * checks every value gets (its size, and that it is text), in the fixed
+   * order of a write (ADR 0061).
+   */
+  readonly checkWrite: (
+    name: string,
+    field: FieldDefinitionByType[Type],
+    value: string,
+  ) => Found | undefined;
+  /** What the admin is told of a field of this type, besides what it is told of every field. */
+  readonly describe: (field: FieldDefinitionByType[Type]) => FieldDescriptionByType;
+  /** What a query must know of the field to check a value against it. */
+  readonly readable: (
+    field: FieldDefinitionByType[Type],
+  ) => Pick<ReadableField, 'options' | 'maxLength'>;
+  /** How a query filters by it, sorts by it and selects it. */
+  readonly read: ReadPart;
+}

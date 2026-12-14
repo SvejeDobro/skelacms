@@ -1,7 +1,7 @@
 import {
   type CollectionDefinition,
-  FILTER_OPERATORS,
   type FilterOperator,
+  filterOperatorsOf,
   graphqlNames,
   isSortable,
   type ReadableField,
@@ -43,7 +43,7 @@ import {
 //   perspective, so a field that is private in `published` has no member
 //   anywhere in the delivery schema (ADR 0074);
 // - what a list may be sorted by: `isSortable`;
-// - the operators of a filter: `FILTER_OPERATORS`;
+// - the operators of a filter: `filterOperatorsOf`;
 // - the fields of a write: `writableFields`.
 //
 // It runs nothing either: what a field does is given, as `Resolvers`.
@@ -99,7 +99,7 @@ function sharedTypes(): {
     new GraphQLInputObjectType({
       name: SHARED_GRAPHQL_TYPES.filters[type],
       fields: Object.fromEntries(
-        FILTER_OPERATORS[type].map((operator) => [operator, { type: operatorType(operator) }]),
+        filterOperatorsOf(type).map((operator) => [operator, { type: operatorType(operator) }]),
       ),
     });
   return {

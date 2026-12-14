@@ -14,15 +14,12 @@ import {
   type SystemFields,
   type WrittenDocument,
 } from '../writes/written-document.ts';
-import {
-  type CheckedQuery,
-  checkQuery,
-  type Comparison,
-  type Condition,
-  queryRefused,
-} from './check-query.ts';
+import { type CheckedQuery, checkQuery, type Condition, queryRefused } from './check-query.ts';
+import type { Comparison } from './filter-operator.ts';
 import { writeCursor } from './cursor.ts';
-import { type ReadableField, schemaOf } from './readable-fields.ts';
+import type { ReadableField } from './readable-field.ts';
+import { schemaOf } from './readable-fields.ts';
+import { readPartOf } from './read-parts.ts';
 import type { SortKey } from './sort-key.ts';
 
 /**
@@ -373,7 +370,7 @@ function columnOf(field: ReadableField, build: Build) {
   const requested = sql.ref(`${LOCALE}.${field.column}`);
   if (!build.fallsBack) return sql`${requested}`;
   const fallback = sql.ref(`${DEFAULT_LOCALE}.${field.column}`);
-  return field.type === 'text' || field.type === 'slug'
+  return readPartOf(field).emptyStringIsNoValue
     ? sql`COALESCE(NULLIF(${requested}, ${''}), ${fallback})`
     : sql`COALESCE(${requested}, ${fallback})`;
 }
@@ -381,15 +378,12 @@ function columnOf(field: ReadableField, build: Build) {
 /** A column as it is selected: dates and times as text the database formatted. */
 function selected(field: ReadableField, build: Build) {
   const column = columnOf(field, build);
-  switch (field.type) {
-    case 'date':
+  switch (readPartOf(field).selectedAs) {
+    case 'asDate':
       return sql<string | null>`pg_catalog.to_char(${column}, 'YYYY-MM-DD')`;
-    case 'time':
+    case 'asTime':
       return sql<string>`pg_catalog.to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
-    case 'text':
-    case 'slug':
-    case 'enum':
-    case 'id':
+    case 'stored':
       return sql<string | null>`${column}`;
   }
 }
@@ -417,7 +411,7 @@ type Collation = ReturnType<typeof sql.id>;
  * only, where its column is NOT NULL.
  */
 function canBeEmpty(field: ReadableField): boolean {
-  return field.type !== 'id' && field.type !== 'time';
+  return readPartOf(field).canBeEmpty;
 }
 
 /**
@@ -429,16 +423,9 @@ function canBeEmpty(field: ReadableField): boolean {
  */
 function ordered(field: ReadableField, build: Build) {
   const column = columnOf(field, build);
-  switch (field.type) {
-    case 'text':
-      return sql`${column} COLLATE ${build.collation}`;
-    case 'slug':
-    case 'enum':
-    case 'date':
-    case 'time':
-    case 'id':
-      return sql`${column}`;
-  }
+  return readPartOf(field).ordersByLocale
+    ? sql`${column} COLLATE ${build.collation}`
+    : sql`${column}`;
 }
 
 /** A value as the pattern of LIKE takes it literally: its three special characters escaped. */
@@ -498,7 +485,7 @@ function translated(
     case 'empty': {
       const column = columnOf(condition.field, build);
       // For text, empty is no value or the empty string (ADR 0079).
-      const isText = condition.field.type === 'text' || condition.field.type === 'slug';
+      const isText = readPartOf(condition.field).emptyStringIsNoValue;
       if (condition.isEmpty) {
         return isText
           ? sql<SqlBool>`(${column} IS NULL OR ${column} = ${''})`

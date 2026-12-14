@@ -1,5 +1,6 @@
 import { MAX_SORTABLE_TEXT_LENGTH } from '../../schema/field-rules.ts';
-import type { ReadableField } from './readable-fields.ts';
+import type { ReadableField } from './readable-field.ts';
+import { readPartOf } from './read-parts.ts';
 
 export const MAX_SORT_KEYS = 3;
 
@@ -19,17 +20,7 @@ const codePoints = (text: string): number => Array.from(text).length;
  * list can be paged, never the data.
  */
 export function isSortable(field: ReadableField): boolean {
-  switch (field.type) {
-    case 'text':
-    case 'slug':
-      return field.maxLength !== undefined && field.maxLength <= MAX_SORTABLE_TEXT_LENGTH;
-    // No value of an enum is longer: the config validator sees to it (`MAX_ENUM_VALUE_LENGTH`).
-    case 'enum':
-    case 'date':
-    case 'time':
-    case 'id':
-      return true;
-  }
+  return readPartOf(field).isSortable(field);
 }
 
 /** Whether a value could be the value of a sort key of this type, by its length. */

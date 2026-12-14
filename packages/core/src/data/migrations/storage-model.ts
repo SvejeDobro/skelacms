@@ -1,7 +1,8 @@
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { FieldDefinition } from '../../schema/field-definition.ts';
-import { slugLimit } from '../../schema/field-rules.ts';
+import { compareText } from '../compare-text.ts';
+import { withDataPart } from '../field-types/data-parts.ts';
 import type { ConfigProblem } from '../../schema/validation/config-problem.ts';
 import {
   columnName,
@@ -11,6 +12,7 @@ import {
   MAX_IDENTIFIER_BYTES,
   OBJECT_NAMES,
 } from './database-names.ts';
+import type { CheckRule, ColumnCollation, ColumnType } from './storage-column.ts';
 
 // The storage model (plan repository, ADR 0052): what a set of definitions
 // means for the database. Every table, column, constraint, index and grant,
@@ -25,11 +27,6 @@ import {
 // are sorted, so reordering the fields of a definition is not a change.
 
 export type StorageSchema = 'content' | 'published';
-
-export type ColumnType = 'uuid' | 'text' | 'date' | 'integer' | 'timestamptz(3)';
-
-/** The collations a column may be declared with. A name from this list, never SQL text. */
-export type ColumnCollation = 'C';
 
 /** The defaults a column may have. A name from this list, never SQL text. */
 export type ColumnDefault = 'uuidv7';
@@ -53,14 +50,6 @@ export interface StorageColumn {
    */
   readonly collation: ColumnCollation | null;
 }
-
-/** What a CHECK constraint enforces. A rule from this list, never SQL text. */
-export type CheckRule =
-  | { readonly rule: 'maxLength'; readonly column: string; readonly max: number }
-  | { readonly rule: 'slugFormat'; readonly column: string }
-  /** The column never holds the empty string: an empty text is no value (ADR 0097). */
-  | { readonly rule: 'notEmpty'; readonly column: string }
-  | { readonly rule: 'oneOf'; readonly column: string; readonly values: readonly string[] };
 
 export type StorageConstraint =
   | { readonly kind: 'primaryKey'; readonly name: string; readonly columns: readonly string[] }
@@ -140,11 +129,6 @@ export function isLocaleTable(table: StorageTable): boolean {
 }
 
 /** Order by UTF-16 code unit: the same on every machine, whatever its locale. */
-export function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
-/** `id` first, then by name. System columns start with `_`, which sorts before every letter. */
 function compareColumns(left: StorageColumn, right: StorageColumn): number {
   if (left.name === 'id') return right.name === 'id' ? 0 : -1;
   if (right.name === 'id') return 1;
@@ -214,82 +198,40 @@ interface FieldStorage {
   readonly indexes: readonly StorageIndex[];
 }
 
-function columnTypeOf(field: FieldDefinition): ColumnType {
-  switch (field.type) {
-    case 'text':
-    case 'slug':
-    case 'enum':
-      return 'text';
-    case 'date':
-      return 'date';
+/** The name of the constraint that holds a rule of a field. */
+function checkName(collectionId: string, fieldId: string, check: CheckRule): string {
+  switch (check.rule) {
+    case 'maxLength':
+      return OBJECT_NAMES.maxLength(collectionId, fieldId);
+    case 'notEmpty':
+      return OBJECT_NAMES.notEmpty(collectionId, fieldId);
+    case 'slugFormat':
+      return OBJECT_NAMES.slugFormat(collectionId, fieldId);
+    case 'oneOf':
+      return OBJECT_NAMES.enumOptions(collectionId, fieldId);
   }
-}
-
-function checksOf(
-  collectionId: string,
-  field: FieldDefinition,
-  column: string,
-): StorageConstraint[] {
-  const checks: StorageConstraint[] = [];
-  const maxLength = (max: number): StorageConstraint => ({
-    kind: 'check',
-    name: OBJECT_NAMES.maxLength(collectionId, field.id),
-    check: { rule: 'maxLength', column, max },
-  });
-
-  switch (field.type) {
-    case 'text':
-      if (field.maxLength !== undefined) checks.push(maxLength(field.maxLength));
-      // An empty text is stored as no value (ADR 0097). The data layer
-      // makes it so; the database holds the rule too.
-      checks.push({
-        kind: 'check',
-        name: OBJECT_NAMES.notEmpty(collectionId, field.id),
-        check: { rule: 'notEmpty', column },
-      });
-      break;
-    case 'slug':
-      // Every slug has a limit (ADR 0071).
-      checks.push(maxLength(slugLimit(field)));
-      checks.push({
-        kind: 'check',
-        name: OBJECT_NAMES.slugFormat(collectionId, field.id),
-        check: { rule: 'slugFormat', column },
-      });
-      break;
-    case 'enum':
-      checks.push({
-        kind: 'check',
-        name: OBJECT_NAMES.enumOptions(collectionId, field.id),
-        check: {
-          rule: 'oneOf',
-          column,
-          // The order of options is for the form. In the database they are a set.
-          values: field.options.map((option) => option.value).sort(compareText),
-        },
-      });
-      break;
-    case 'date':
-      break;
-  }
-  return checks;
 }
 
 /**
- * Whether `index: true` on the field is built in this slice (ADR 0100): an
- * enum, a date or a slug that is not localized. Anything else with
- * `index: true` is refused by name where the tables are built.
+ * Whether `index: true` on the field is built in this slice (ADR 0100): a
+ * field that is not localized, of a type whose part says so. Anything else
+ * with `index: true` is refused by name where the tables are built.
  */
 function isIndexable(field: FieldDefinition): boolean {
   return (
     field.index === true &&
     field.localized !== true &&
-    (field.type === 'enum' || field.type === 'date' || field.type === 'slug')
+    withDataPart<boolean>(field, (part) => part.canBeIndexed)
   );
 }
 
 function storageOf(collectionId: string, name: string, field: FieldDefinition): FieldStorage {
   const column = columnName(name);
+  const stored = withDataPart(field, (part, one) => ({
+    columnType: part.columnType,
+    collation: part.collation,
+    checks: part.checks(one, column),
+  }));
 
   const indexes: StorageIndex[] = [];
   if (field.unique !== undefined) {
@@ -329,12 +271,16 @@ function storageOf(collectionId: string, name: string, field: FieldDefinition): 
     column: {
       key: field.id,
       name: column,
-      type: columnTypeOf(field),
+      type: stored.columnType,
       isNullable: true,
       default: null,
-      collation: field.type === 'enum' || field.type === 'slug' ? 'C' : null,
+      collation: stored.collation,
     },
-    constraints: checksOf(collectionId, field, column),
+    constraints: stored.checks.map((check) => ({
+      kind: 'check',
+      name: checkName(collectionId, field.id, check),
+      check,
+    })),
     indexes,
   };
 }
@@ -415,11 +361,9 @@ function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): 
           : `An index on a field of type "${field.type}" cannot be migrated yet: it needs one collation per locale. Remove "index" until the migration engine supports it.`,
       );
     }
-    if (field.type === 'enum' && field.options.some((option) => option.value.includes('\0'))) {
-      notSupported(
-        `fields.${name}.options`,
-        'An option value contains the NUL character, which PostgreSQL cannot store.',
-      );
+    const notStorable = withDataPart(field, (part, one) => part.notStorable(one));
+    if (notStorable !== undefined) {
+      notSupported(`fields.${name}.${notStorable.option}`, notStorable.message);
     }
     fields.push(storageOf(definition.id, name, field));
   }

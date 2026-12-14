@@ -1,0 +1,37 @@
+export type WriteRule =
+  /** The input is not a plain object. */
+  | 'notAnObject'
+  /** `__proto__`, `constructor` or `prototype` as a key. */
+  | 'forbiddenKey'
+  /** A key that is not a field of the collection. System fields are among them. */
+  | 'unknownField'
+  /** A field that only hooks and the system set. */
+  | 'readOnly'
+  /** A value of another type than the field's. */
+  | 'type'
+  /** A string that is not text: a NUL character, or half of a surrogate pair. */
+  | 'invalidText'
+  /** A text above the limit in bytes. */
+  | 'tooLarge'
+  | 'required'
+  | 'minLength'
+  | 'maxLength'
+  | 'pattern'
+  /** Not one of the options of an enum. */
+  | 'option'
+  /** Not the format of the field: a slug, a date. */
+  | 'format'
+  | 'min'
+  | 'max'
+  /** The locale of the write is not a locale of the project. */
+  | 'locale'
+  /** An update did not say which version it was based on, or what it said is no version. */
+  | 'version'
+  /** A value that the system generates could not be generated from what was sent. */
+  | 'generated';
+
+/** What a check of one value found wrong: the rule it broke, and a message that never repeats the value. */
+export interface Found {
+  readonly rule: WriteRule;
+  readonly message: string;
+}

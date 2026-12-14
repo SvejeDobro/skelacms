@@ -1,15 +1,8 @@
 import { SLUG_PATTERN } from './migration-sql.ts';
 import type { CatalogConstraint, CatalogIndex, CatalogRelation } from './read-catalog.ts';
-import {
-  type CheckRule,
-  type ColumnDefault,
-  type ColumnType,
-  compareText,
-  type StorageConstraint,
-  type StorageIndex,
-  type StorageModel,
-  type StorageTable,
-} from './storage-model.ts';
+import type { ColumnDefault, StorageConstraint, StorageIndex, StorageModel, StorageTable } from './storage-model.ts';
+import { compareText } from '../compare-text.ts';
+import type { CheckRule, ColumnType } from './storage-column.ts';
 
 // The comparison of a database with a storage model (plan repository, ADR
 // 0050): the runner makes it before and after every migration, and the

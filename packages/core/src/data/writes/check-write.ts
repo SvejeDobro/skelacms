@@ -2,15 +2,11 @@ import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { FieldDefinition } from '../../schema/field-definition.ts';
-import {
-  type FieldRules,
-  MAX_TEXT_BYTES,
-  PATTERN_FLAGS,
-  SLUG_PATTERN,
-} from '../../schema/field-rules.ts';
+import { MAX_TEXT_BYTES } from '../../schema/field-rules.ts';
 import { fieldRules } from '../../schema/writable-fields.ts';
-import { isIsoDate } from '../../schema/validation/identifiers.ts';
+import { withDataPart } from '../field-types/data-parts.ts';
 import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
+import type { Found, WriteRule } from './write-rule.ts';
 
 /**
  * What a write accepts (plan repository, ADR 0058, 0059, 0061).
@@ -36,40 +32,6 @@ import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
  */
 
 export { MAX_TEXT_BYTES };
-
-const SLUG_FORMAT = new RegExp(SLUG_PATTERN);
-
-export type WriteRule =
-  /** The input is not a plain object. */
-  | 'notAnObject'
-  /** `__proto__`, `constructor` or `prototype` as a key. */
-  | 'forbiddenKey'
-  /** A key that is not a field of the collection. System fields are among them. */
-  | 'unknownField'
-  /** A field that only hooks and the system set. */
-  | 'readOnly'
-  /** A value of another type than the field's. */
-  | 'type'
-  /** A string that is not text: a NUL character, or half of a surrogate pair. */
-  | 'invalidText'
-  /** A text above the limit in bytes. */
-  | 'tooLarge'
-  | 'required'
-  | 'minLength'
-  | 'maxLength'
-  | 'pattern'
-  /** Not one of the options of an enum. */
-  | 'option'
-  /** Not the format of the field: a slug, a date. */
-  | 'format'
-  | 'min'
-  | 'max'
-  /** The locale of the write is not a locale of the project. */
-  | 'locale'
-  /** An update did not say which version it was based on, or what it said is no version. */
-  | 'version'
-  /** A value that the system generates could not be generated from what was sent. */
-  | 'generated';
 
 export interface WriteProblem {
   /** The name of the field, or the key that was sent, shortened and without control characters. */
@@ -152,7 +114,7 @@ export function checkWrite(write: WriteToCheck): CheckedWrite {
   for (const [name, field] of Object.entries(collection.fields)) {
     // Before anything is read: a definition that cannot be checked fails
     // here whatever was sent, and not only when its field is written.
-    const rules = fieldRules(field);
+    fieldRules(field);
     const sent = Object.hasOwn(input, name);
     const problem = (rule: WriteRule, message: string, locale = write.locale): void => {
       problems.push({
@@ -171,7 +133,10 @@ export function checkWrite(write: WriteToCheck): CheckedWrite {
     let value: WriteValue | undefined;
     if (sent) {
       const raw: unknown = input[name];
-      if (raw === null || (raw === '' && field.type === 'text')) {
+      if (
+        raw === null ||
+        (raw === '' && withDataPart(field, (part) => part.emptyStringIsNoValue))
+      ) {
         // An empty text is no value (ADR 0097): it is stored as null, and
         // clears as null does. Only the empty string; nothing is trimmed.
         value = null;
@@ -181,7 +146,7 @@ export function checkWrite(write: WriteToCheck): CheckedWrite {
         problem('type', `"${name}" takes a string or null.`);
         continue;
       } else {
-        const found = checkValue(name, rules, raw);
+        const found = checkValue(name, field, raw);
         if (found !== undefined) {
           problem(found.rule, found.message);
           continue;
@@ -252,11 +217,6 @@ function checkRequired(
   return missing ? { locale: write.locale, message: `"${name}" is required.` } : undefined;
 }
 
-interface Found {
-  readonly rule: WriteRule;
-  readonly message: string;
-}
-
 /**
  * Checks a value that is already stored against the rules of its field as
  * they are now: the same rules, in the same order, as for a value that is
@@ -267,10 +227,10 @@ export function checkStored(
   field: FieldDefinition,
   value: string,
 ): Found | undefined {
-  return checkValue(name, fieldRules(field), value);
+  return checkValue(name, field, value);
 }
 
-function checkValue(name: string, rules: FieldRules, value: string): Found | undefined {
+function checkValue(name: string, field: FieldDefinition, value: string): Found | undefined {
   // The size comes first: nothing below may look at a text of any size.
   // A UTF-16 code unit is at least one byte in UTF-8, so a longer string
   // is too large without being measured.
@@ -282,61 +242,5 @@ function checkValue(name: string, rules: FieldRules, value: string): Found | und
     return { rule: 'invalidText', message: `"${name}" contains a character that is not text.` };
   }
 
-  switch (rules.type) {
-    case 'text':
-    case 'slug': {
-      const length = lengthOf(value);
-      if (rules.maxLength !== undefined && length > rules.maxLength) {
-        return {
-          rule: 'maxLength',
-          message: `"${name}" is longer than ${rules.maxLength} characters.`,
-        };
-      }
-      if (rules.type === 'slug') {
-        // A slug that was sent is checked and never adjusted (ADR 0064).
-        // An empty string is refused as well: the generator runs before
-        // this check, so an empty slug here is one nothing will fill in.
-        // The pattern is ours and linear.
-        return SLUG_FORMAT.test(value)
-          ? undefined
-          : {
-              rule: 'format',
-              message: `"${name}" is a slug: lowercase letters a to z and digits, in groups joined by single hyphens.`,
-            };
-      }
-      if (rules.minLength !== undefined && length < rules.minLength) {
-        return {
-          rule: 'minLength',
-          message: `"${name}" is shorter than ${rules.minLength} characters.`,
-        };
-      }
-      // Last, and only on a value that passed the length check. The rules
-      // hold a pattern only for a field with a small maxLength (ADR 0061):
-      // that bound is what limits how long a bad pattern can run.
-      if (rules.pattern !== undefined && !new RegExp(rules.pattern, PATTERN_FLAGS).test(value)) {
-        return { rule: 'pattern', message: `"${name}" does not match its pattern.` };
-      }
-      return undefined;
-    }
-    case 'enum':
-      return rules.options.includes(value)
-        ? undefined
-        : { rule: 'option', message: `"${name}" is not one of the options of the field.` };
-    case 'date':
-      if (!isIsoDate(value)) {
-        return { rule: 'format', message: `"${name}" is a date, written as YYYY-MM-DD.` };
-      }
-      if (rules.min !== undefined && value < rules.min) {
-        return { rule: 'min', message: `"${name}" is before ${rules.min}.` };
-      }
-      if (rules.max !== undefined && value > rules.max) {
-        return { rule: 'max', message: `"${name}" is after ${rules.max}.` };
-      }
-      return undefined;
-  }
-}
-
-/** Counted in code points, as the config validator and PostgreSQL count. */
-function lengthOf(value: string): number {
-  return Array.from(value).length;
+  return withDataPart(field, (part, one) => part.checkWrite(name, one, value));
 }
