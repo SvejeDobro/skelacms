@@ -1,0 +1,34 @@
+import type { FieldType } from '@skelacms/core';
+
+import { dateGraphql } from './date.ts';
+import { enumGraphql } from './enum.ts';
+import type { GraphqlPart } from './graphql-part.ts';
+import { slugGraphql } from './slug.ts';
+import { textGraphql } from './text.ts';
+
+/**
+ * What the GraphQL schemas know of every field type (plan repository,
+ * ADR 0146). A type that is missing here does not compile.
+ */
+export const GRAPHQL_PARTS = {
+  text: textGraphql,
+  slug: slugGraphql,
+  enum: enumGraphql,
+  date: dateGraphql,
+} satisfies Readonly<Record<FieldType, GraphqlPart>>;
+
+/**
+ * One value for every field type, made from the type and its part. In the
+ * order of the registry, which is the order the types of a schema are
+ * printed in.
+ */
+export function forEveryFieldType<Value>(
+  make: (type: FieldType, part: GraphqlPart) => Value,
+): Record<FieldType, Value> {
+  return {
+    text: make('text', GRAPHQL_PARTS.text),
+    slug: make('slug', GRAPHQL_PARTS.slug),
+    enum: make('enum', GRAPHQL_PARTS.enum),
+    date: make('date', GRAPHQL_PARTS.date),
+  };
+}

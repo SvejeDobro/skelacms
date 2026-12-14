@@ -1,7 +1,6 @@
 import {
   type CollectionDefinition,
   type FilterOperator,
-  filterOperatorsOf,
   graphqlNames,
   isSortable,
   type ReadableField,
@@ -10,8 +9,10 @@ import {
   SHARED_GRAPHQL_TYPES,
   writableFields,
 } from '@skelacms/core';
+import { filterOperatorsOf } from '@skelacms/core/internal';
 
 import { PAGE_OF_A_LIST } from './engine.ts';
+import { forEveryFieldType, GRAPHQL_PARTS } from './field-types/graphql-parts.ts';
 import {
   GraphQLBoolean,
   GraphQLEnumType,
@@ -25,6 +26,7 @@ import {
   GraphQLNonNull,
   GraphQLObjectType,
   type GraphQLOutputType,
+  type GraphQLScalarType,
   GraphQLSchema,
   GraphQLString,
 } from 'graphql';
@@ -45,6 +47,9 @@ import {
 // - what a list may be sorted by: `isSortable`;
 // - the operators of a filter: `filterOperatorsOf`;
 // - the fields of a write: `writableFields`.
+//
+// How a value of a field type travels it asks `GRAPHQL_PARTS`, the
+// registry of this package (ADR 0146). No field type is named here.
 //
 // It runs nothing either: what a field does is given, as `Resolvers`.
 
@@ -82,11 +87,11 @@ const listOf = <Type extends GraphQLInputType | GraphQLOutputType>(
   type: Type,
 ): GraphQLList<GraphQLNonNull<Type>> => new GraphQLList(required(type));
 
-/** An operator of a filter as a member of an input. Every value travels as it does in REST: as text. */
-function operatorType(operator: FilterOperator): GraphQLInputType {
-  if (operator === 'in') return listOf(GraphQLString);
+/** An operator of a filter as a member of an input, for values that travel as `value`. */
+function operatorType(operator: FilterOperator, value: GraphQLScalarType): GraphQLInputType {
+  if (operator === 'in') return listOf(value);
   if (operator === 'null') return GraphQLBoolean;
-  return GraphQLString;
+  return value;
 }
 
 /** The types that belong to no collection. Made anew for each schema: a type belongs to one. */
@@ -95,11 +100,14 @@ function sharedTypes(): {
   documentStatus: GraphQLEnumType;
   filters: Readonly<Record<ReadableType, GraphQLInputObjectType>>;
 } {
-  const filter = (type: ReadableType): GraphQLInputObjectType =>
+  const filter = (type: ReadableType, value: GraphQLScalarType): GraphQLInputObjectType =>
     new GraphQLInputObjectType({
       name: SHARED_GRAPHQL_TYPES.filters[type],
       fields: Object.fromEntries(
-        filterOperatorsOf(type).map((operator) => [operator, { type: operatorType(operator) }]),
+        filterOperatorsOf(type).map((operator) => [
+          operator,
+          { type: operatorType(operator, value) },
+        ]),
       ),
     });
   return {
@@ -117,12 +125,10 @@ function sharedTypes(): {
       },
     }),
     filters: {
-      text: filter('text'),
-      slug: filter('slug'),
-      enum: filter('enum'),
-      date: filter('date'),
-      id: filter('id'),
-      time: filter('time'),
+      ...forEveryFieldType((type, part) => filter(type, part.value)),
+      // The system fields are no field types. Their values travel as text, as in REST.
+      id: filter('id', GraphQLString),
+      time: filter('time', GraphQLString),
     },
   };
 }
@@ -146,7 +152,7 @@ function unnamedSystemFields(
 function outputType(field: ReadableField): GraphQLOutputType {
   if (field.type === 'id') return required(GraphQLID);
   if (field.type === 'time') return required(GraphQLString);
-  return GraphQLString;
+  return GRAPHQL_PARTS[field.type].value;
 }
 
 const READ_ARGUMENTS: GraphQLFieldConfigArgumentMap = {
@@ -254,7 +260,10 @@ export function buildSchema(options: SchemaOptions): GraphQLSchema {
         new GraphQLInputObjectType({
           name,
           fields: Object.fromEntries(
-            writableFields(collection).map(({ name: field }) => [field, { type: GraphQLString }]),
+            writableFields(collection).map(({ name: field, rules }) => [
+              field,
+              { type: GRAPHQL_PARTS[rules.type].value },
+            ]),
           ),
         });
       const id = { type: required(GraphQLID) };

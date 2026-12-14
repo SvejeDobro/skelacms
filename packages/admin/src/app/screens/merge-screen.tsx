@@ -1,6 +1,7 @@
 import type { CollectionDescription, FieldDescription } from '@skelacms/sdk';
 import { useEffect, useRef, useState } from 'react';
 
+import { FORM_PARTS } from '../field-types/form-parts.ts';
 import { useSpeech } from '../texts/texts-context.tsx';
 import { Button } from '../ui/button.tsx';
 import { Choice } from '../ui/choice.tsx';
@@ -63,7 +64,7 @@ export function MergeScreen({
 
   /** The language of a value that is shown, when it is content: a localized text that is not empty (WCAG 3.1.2). */
   const langOf = (field: FieldDescription, value: string): string | undefined =>
-    field.type === 'text' && field.localized && value !== '' ? locale : undefined;
+    FORM_PARTS[field.type].isLanguage && field.localized && value !== '' ? locale : undefined;
 
   const confirm = (): void => {
     const open = unchosen(differences, choices);

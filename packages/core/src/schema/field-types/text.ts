@@ -38,4 +38,5 @@ export const textSchema: SchemaPart<'text'> = {
     const refusesEmpty = (rules.minLength ?? 0) > 0 || rules.pattern !== undefined;
     return refusesEmpty ? { anyOf: [{ const: '' }, text] } : text;
   },
+  graphqlFilter: 'TextFilter',
 };

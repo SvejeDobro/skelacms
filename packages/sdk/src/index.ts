@@ -3,6 +3,7 @@
 export type {
   CollectionDescription,
   FieldDescription,
+  FieldType,
   OptionDescription,
   ProjectDescription,
 } from '@skelacms/core';

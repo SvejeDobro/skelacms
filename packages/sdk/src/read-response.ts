@@ -1,11 +1,11 @@
 import type {
   CollectionDescription,
   FieldDescription,
-  FieldType,
   OptionDescription,
   ProjectDescription,
 } from '@skelacms/core';
 
+import { DESCRIPTION_PARTS, isFieldType } from './field-types/description-parts.ts';
 import type { Failure, RequestProblem } from './outcome.ts';
 
 // A response is checked before it is returned (plan repository, ADR 0134):
@@ -80,18 +80,6 @@ function isText(value: unknown): value is Readonly<Record<string, string>> {
   return isObject(value) && Object.values(value).every(isString);
 }
 
-// Every type of a field, so that a type the core adds does not compile here until it is known.
-const FIELD_TYPES: Readonly<Record<FieldType, true>> = {
-  text: true,
-  slug: true,
-  enum: true,
-  date: true,
-};
-
-function isFieldType(value: unknown): value is FieldType {
-  return isString(value) && Object.hasOwn(FIELD_TYPES, value);
-}
-
 function isLength(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
@@ -147,10 +135,9 @@ export const FIELD_CHECKS = {
 
 function isField(value: unknown): boolean {
   if (!isObject(value) || !passes<FieldDescription>(FIELD_CHECKS, value)) return false;
-  // An enum without options, or a slug without a source, is no field a form can show.
-  if (value['type'] === 'enum' && value['options'] === undefined) return false;
-  if (value['type'] === 'slug' && value['from'] === undefined) return false;
-  return true;
+  // What only a type asks of its description, the part of the type says (ADR 0146).
+  const type = value['type'];
+  return isFieldType(type) && DESCRIPTION_PARTS[type].isComplete(value);
 }
 
 export const SORT_RULE_CHECKS = {
