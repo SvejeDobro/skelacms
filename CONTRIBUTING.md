@@ -197,14 +197,15 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 
 ### Libraries and adapters
 
-- A library with a narrow job (mail, image processing, a job queue) sits behind our own interface. Only its adapter imports it, and a rule in `.dependency-cruiser.cjs` says so. The rule is added in the pull request that adds the library.
+- A library with a narrow job (mail, image processing, a job queue) sits behind our own interface. Only its adapter imports it, and a rule in `.dependency-cruiser.cjs` says so. The rule is added in the pull request that adds the library. Today: envelop and the armor plugins in `packages/api-graphql/src/engine.ts`, `secure-json-parse` in `packages/api-rest/src/read-parameters.ts`, `@fastify/rate-limit` in `rate-limit.ts` and `build-server.ts` of the server.
+- **Every boundary rule has a file that breaks it** in `scripts/lint/boundaries.test.ts`, which runs the real command with the real configuration on a small copy of the shape of the repository. A rule without such a file fails the test, so a new rule comes with one, and with a file for each exception it makes.
 - Foundation libraries are confined to the layer that owns them:
 
   | Library                                    | May be imported in                                   |
   | ------------------------------------------ | ---------------------------------------------------- |
   | `pg`, Kysely                               | `packages/core/src/data`                             |
   | Fastify                                    | the API packages and the server                      |
-  | graphql-js, GraphQL Yoga                   | `packages/api-graphql`                               |
+  | graphql-js                                 | `packages/api-graphql`                               |
   | React                                      | `packages/admin`                                     |
   | TypeBox, Ajv                               | the validation layer of `core`, and the API packages |
   | the TypeScript compiler API (`typescript`) | `packages/schema-source`                             |

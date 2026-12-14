@@ -214,6 +214,45 @@ module.exports = {
       to: { path: 'node_modules/(ajv|typebox)/' },
     },
     {
+      name: 'graphql-only-in-the-graphql-api',
+      comment:
+        'ADR 0039, 0117: graphql-js is a foundation library of the GraphQL API. No other package builds or runs a schema.',
+      severity: 'error',
+      from: { pathNot: '^packages/api-graphql/' },
+      to: { path: 'node_modules/graphql/' },
+    },
+    {
+      name: 'graphql-engine-libraries-only-in-the-engine',
+      comment:
+        'ADR 0039, 0117, 0126: envelop and the armor plugins sit behind one module of ours. Nothing else of that stack is imported anywhere.',
+      severity: 'error',
+      from: { pathNot: '^packages/api-graphql/src/engine\\.ts$' },
+      to: { path: 'node_modules/(@envelop|@escape\\.tech)/' },
+    },
+    {
+      name: 'react-only-in-the-admin',
+      comment: 'ADR 0039: React is a foundation library of the admin.',
+      severity: 'error',
+      from: { pathNot: '^packages/admin/' },
+      to: { path: 'node_modules/(react|react-dom)/' },
+    },
+    {
+      name: 'json-parser-only-where-a-filter-is-read',
+      comment:
+        'ADR 0039, 0099: a library with a narrow job is imported by one module of ours. The parser of the JSON of a filter is read-parameters.ts.',
+      severity: 'error',
+      from: { pathNot: '^packages/api-rest/src/read-parameters\\.ts$' },
+      to: { path: 'node_modules/secure-json-parse/' },
+    },
+    {
+      name: 'rate-limit-library-only-where-the-limit-is-set',
+      comment:
+        'ADR 0039, 0102: a library with a narrow job is imported by the modules that own it. The rate limit is rate-limit.ts, and build-server.ts registers it.',
+      severity: 'error',
+      from: { pathNot: '^packages/server/src/(rate-limit|build-server)\\.ts$' },
+      to: { path: 'node_modules/@fastify/rate-limit/' },
+    },
+    {
       name: 'the-description-of-a-write-is-never-run',
       // One module builds OpenAPI and is named here, and nowhere else. Do
       // not add the rest of an API package: it checks a request with the
