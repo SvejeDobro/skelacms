@@ -363,6 +363,12 @@ OWASP ZAP scans the server as it runs (ADR 0049, 0099), in the workflow `ZAP API
 
 Everything a plugin adds carries the plugin's namespace.
 
+### Names in GraphQL
+
+Every name the GraphQL schemas make from a collection comes from one function, `graphqlNames` in `packages/core/src/schema/graphql-names.ts` (ADR 0119 to 0121). The config validator calls it to refuse a clash with `CONFIG_GRAPHQL_NAME_CLASH`, and `@skelacms/api-graphql` calls it to name what it builds. Do not put a name together anywhere else: the validator cannot see it. A type of a schema that belongs to no collection is added to `SHARED_GRAPHQL_TYPES`, which makes it a name no collection may give.
+
+The dependency tree holds one copy of graphql-js (ADR 0117). `scripts/lint/one-graphql.test.ts` fails when a new dependency brings a second.
+
 ## Errors
 
 - The core throws typed errors that extend one base class, `CmsError` (ADR 0048). Each has a stable `code`, a message for developers, optional structured `details` and, where it came from another error, the standard `cause`.

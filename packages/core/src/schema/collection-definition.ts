@@ -44,6 +44,13 @@ export interface CollectionDefinition<
   readonly titleField?: string;
   readonly defaultSort?: readonly SortRule[];
   readonly search?: { readonly fields: readonly SearchField[] };
+  /**
+   * The name the types of the collection start with in GraphQL, when it is
+   * not to be the name of the collection with a capital letter: `Article`
+   * for `articles` (plan repository, ADR 0119). Changing it, like renaming
+   * the collection, breaks GraphQL clients.
+   */
+  readonly graphql?: { readonly typeName: string };
   readonly fields: Fields;
 }
 

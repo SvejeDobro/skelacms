@@ -29,6 +29,8 @@ export const ERROR_CODES = {
   CONFIG_RESERVED_NAME: 'CONFIG_RESERVED_NAME',
   /** Two collections have the same name. */
   CONFIG_DUPLICATE_NAME: 'CONFIG_DUPLICATE_NAME',
+  /** Two collections, or a collection and GraphQL itself, would give the same name in a GraphQL schema. */
+  CONFIG_GRAPHQL_NAME_CLASH: 'CONFIG_GRAPHQL_NAME_CLASH',
   /** A label, a description or `defaultLocale` uses a locale that is not configured. */
   CONFIG_UNKNOWN_LOCALE: 'CONFIG_UNKNOWN_LOCALE',
   /** An option names a field that the collection does not have. */

@@ -13,6 +13,10 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@skelacms/core": "workspace:*"
+    "@skelacms/core": "workspace:*",
+    "graphql": "16.15.0"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
   }
 }

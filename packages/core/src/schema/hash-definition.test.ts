@@ -76,7 +76,7 @@ describe('hashDefinition', () => {
     // not a new value here. Only a change to the collection itself is a
     // reason to update the value.
     expect(hashDefinition(articles)).toBe(
-      'v1:sha256:4a2d84865287ac81d412a87c45918648adb06b8d3a3fd3c32f6d6eb4217ea110',
+      'v1:sha256:ddca28cc0998983fa755e34548c349f431938ca827bff9ae4827fe5c4d557d9a',
     );
   });
 

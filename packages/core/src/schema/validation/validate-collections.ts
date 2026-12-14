@@ -6,6 +6,12 @@ import {
 } from '../../data/migrations/database-names.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import { MAX_SORTABLE_TEXT_LENGTH } from '../field-rules.ts';
+import {
+  GRAPHQL_TYPE_NAME_SHAPE,
+  graphqlNameClashes,
+  isValidGraphqlTypeName,
+  type NamedForGraphql,
+} from '../graphql-names.ts';
 import { SCHEMA_VERSION } from '../schema-version.ts';
 import { checkShape } from './check-shape.ts';
 import type { ConfigIssue } from './config-issue.ts';
@@ -60,6 +66,8 @@ export function validateCollections(
   // Ids are unique across the whole project, names across collections.
   const idOwners = new Map<string, string>();
   const collectionNames = new Set<string>();
+  // The collections whose names can be compared in GraphQL, each with its way to report.
+  const named: { readonly collection: NamedForGraphql; readonly report: Report }[] = [];
 
   collections.forEach((input, index) => {
     const report: Report = (path, code, message) => {
@@ -127,7 +135,23 @@ export function validateCollections(
         `There is already a collection named "${collection.name}".`,
       );
     }
+    const nameIsGood =
+      isValidName(collection.name) &&
+      !RESERVED_COLLECTION_NAMES.includes(collection.name) &&
+      !collectionNames.has(collection.name);
     collectionNames.add(collection.name);
+
+    const typeName = collection.graphql?.typeName;
+    const typeNameIsGood = typeName === undefined || isValidGraphqlTypeName(typeName);
+    if (typeName !== undefined && !typeNameIsGood) {
+      report(
+        'graphql.typeName',
+        ERROR_CODES.CONFIG_INVALID_NAME,
+        `"${typeName}" is not a valid type name: ${GRAPHQL_TYPE_NAME_SHAPE}.`,
+      );
+    }
+    // A name that was refused for itself is not also compared with the others.
+    if (nameIsGood && typeNameIsGood) named.push({ collection, report });
 
     checkLocalizedText(collection.labels.singular, 'labels.singular', options.locales, report);
     checkLocalizedText(collection.labels.plural, 'labels.plural', options.locales, report);
@@ -239,6 +263,13 @@ export function validateCollections(
       validateField(name, field, fields, fieldNames, options.locales, report);
     }
   });
+
+  // The names the GraphQL schemas make (ADR 0120). Without this, a clash
+  // stops the server when the schema is built, with a message about a type
+  // and not about the definition.
+  for (const clash of graphqlNameClashes(named.map((entry) => entry.collection))) {
+    named[clash.index]?.report(clash.path, ERROR_CODES.CONFIG_GRAPHQL_NAME_CLASH, clash.message);
+  }
 
   return issues;
 }

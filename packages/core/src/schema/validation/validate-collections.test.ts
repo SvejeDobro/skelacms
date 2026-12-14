@@ -215,6 +215,102 @@ describe('collections', () => {
     expect(found(collection(), second)).toEqual(['name: CONFIG_DUPLICATE_NAME']);
   });
 
+  describe('names in GraphQL (ADR 0119, 0120)', () => {
+    const other = (overrides: Partial<CollectionDefinition>): CollectionDefinition =>
+      collection({
+        id: 'col_bbbbbbbb',
+        fields: { title: { id: 'fld_bbbbbbbb', type: 'text' } },
+        ...overrides,
+      });
+
+    test('a type name of its own is valid', () => {
+      expect(found(collection({ graphql: { typeName: 'Note' } }))).toEqual([]);
+    });
+
+    test.each(['note', 'Blog_Post', '__Note', '', 'N'.repeat(61)])(
+      'the type name %j has not the form of one',
+      (typeName) => {
+        expect(found(collection({ graphql: { typeName } }))).toEqual([
+          'graphql.typeName: CONFIG_INVALID_NAME',
+        ]);
+      },
+    );
+
+    test('graphql takes a type name and nothing else', () => {
+      const withMore = { typeName: 'Note', plural: 'Notes' } as { typeName: string };
+      const withNone = {} as { typeName: string };
+
+      expect(found(collection({ graphql: withMore }))).toHaveLength(1);
+      expect(found(collection({ graphql: withNone }))).toHaveLength(1);
+      expect(
+        found(collection({ graphql: 'Note' as unknown as { typeName: string } })),
+      ).toHaveLength(1);
+    });
+
+    test.each(['string', 'boolean'])(
+      'a collection named %s would be a scalar of GraphQL',
+      (name) => {
+        expect(found(collection({ name }))).toEqual(['name: CONFIG_GRAPHQL_NAME_CLASH']);
+      },
+    );
+
+    test.each(['query', 'mutation', 'subscription'])(
+      'a collection named %s is refused, as a reserved name',
+      (name) => {
+        expect(found(collection({ name }))).toEqual(['name: CONFIG_RESERVED_NAME']);
+      },
+    );
+
+    test('articleFilter beside article', () => {
+      const issues = validateCollections(
+        [collection({ name: 'article' }), other({ name: 'articleFilter' })],
+        options,
+      );
+
+      expect(issues).toEqual([
+        {
+          collection: 'articleFilter',
+          path: 'name',
+          code: 'CONFIG_GRAPHQL_NAME_CLASH',
+          message:
+            'The type of the collection "articleFilter" and the filter of the collection "article" both give the GraphQL type "ArticleFilter". ' +
+            'Rename the collection, or give it a type name of its own with "graphql: { typeName }".',
+        },
+      ]);
+    });
+
+    test('a type name that another collection gives', () => {
+      expect(
+        found(
+          collection({ name: 'article' }),
+          other({ name: 'saved', graphql: { typeName: 'ArticleFilter' } }),
+        ),
+      ).toEqual(['graphql.typeName: CONFIG_GRAPHQL_NAME_CLASH']);
+      expect(
+        found(
+          collection({ graphql: { typeName: 'Entry' } }),
+          other({ name: 'pages', graphql: { typeName: 'Entry' } }),
+        ),
+      ).toEqual(['graphql.typeName: CONFIG_GRAPHQL_NAME_CLASH']);
+      expect(found(collection({ graphql: { typeName: 'String' } }))).toEqual([
+        'graphql.typeName: CONFIG_GRAPHQL_NAME_CLASH',
+      ]);
+    });
+
+    test('articlesById beside articles: two fields of Query', () => {
+      expect(found(collection({ name: 'articles' }), other({ name: 'articlesById' }))).toEqual([
+        'name: CONFIG_GRAPHQL_NAME_CLASH',
+      ]);
+    });
+
+    test('a name that was refused for itself is not compared as well', () => {
+      expect(found(collection(), other({}))).toEqual(['name: CONFIG_DUPLICATE_NAME']);
+      expect(found(collection({ graphql: { typeName: 'string' } }))).toEqual([
+        'graphql.typeName: CONFIG_INVALID_NAME',
+      ]);
+    });
+  });
+
   test('a default sort or a search field that does not exist', () => {
     const issues = found(
       collection({
