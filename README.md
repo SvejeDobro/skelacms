@@ -19,20 +19,21 @@ See "Development setup" in [CONTRIBUTING.md](CONTRIBUTING.md). On another system
 
 ```sh
 pnpm install
-pnpm check                    # format, lint, types, module boundaries, licences, unit tests
+pnpm check                    # the build, format, lint, types, boundaries, licences, unit tests
 cp .env.example .env.local    # then set DATABASE_URL
 pnpm test:integration         # runs against real PostgreSQL
 ```
 
 ## Layout
 
-| Path                     | Contains                                        |
-| ------------------------ | ----------------------------------------------- |
-| `packages/core`          | Schema, data layer, hooks, access control, jobs |
-| `packages/schema-source` | Source check of collection definition files     |
-| `packages/cli`           | The `skelacms` command line tool                |
-| `packages/api-rest`      | REST API                                        |
-| `packages/api-graphql`   | GraphQL API                                     |
-| `packages/sdk`           | Typed client for frontends                      |
-| `packages/admin`         | Admin application                               |
-| `plugins/`               | Tier 2 plugins developed with the core          |
+| Path                     | Contains                                    |
+| ------------------------ | ------------------------------------------- |
+| `packages/core`          | Schema, data layer, hooks, migrations       |
+| `packages/schema-source` | Source check of collection definition files |
+| `packages/cli`           | The `skelacms` command line tool            |
+| `packages/api-rest`      | REST API                                    |
+| `packages/api-graphql`   | GraphQL API                                 |
+| `packages/server`        | The HTTP server                             |
+| `packages/sdk`           | Typed clients: of the admin API today       |
+| `packages/admin`         | Admin application                           |
+| `plugins/`               | Tier 2 plugins developed with the core      |

@@ -87,8 +87,8 @@ export interface DateField extends FieldBase {
  * **This is the one list.** A new type gets a line here, and the compiler
  * then names every layer that has no part for it: each layer keeps a
  * registry of what it knows of a type (`field-types/` in that layer), and
- * a registry that lacks a type does not compile. The golden example of a
- * type, in every layer, is `date`.
+ * a registry that lacks a type does not compile. The type to copy, in
+ * every layer, is `date`.
  */
 export interface FieldDefinitionByType {
   readonly text: TextField;
