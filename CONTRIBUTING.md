@@ -116,13 +116,14 @@ Workflows run other people's code with a token of this repository, and this repo
 
 #### What checks the dependencies
 
-| Check                                                       | When                                 | What it stops                                                                                                                                              |
-| ----------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm licenses:check`                                       | every pull request (in `pnpm check`) | a licence outside the policy, per scope (ADR 0039)                                                                                                         |
-| Dependency review                                           | every pull request                   | a new or changed dependency with a known vulnerability of severity high or critical, or with a licence that ADR 0039 allows nowhere                        |
-| OSV-Scanner                                                 | weekly, and by hand                  | a vulnerability published for something already in `pnpm-lock.yaml`                                                                                        |
-| OpenSSF Scorecard                                           | weekly, and by hand                  | nothing; it scores how the repository is run and reports to code scanning                                                                                  |
-| CodeQL, secret scanning, push protection, Dependabot alerts | always                               | switched on in the repository settings. They are not workflows here: CodeQL runs in its default setup, and a `codeql.yml` of our own would switch that off |
+| Check                                                       | When                                                         | What it stops                                                                                                                                              |
+| ----------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm licenses:check`                                       | every pull request (in `pnpm check`)                         | a licence outside the policy, per scope (ADR 0039)                                                                                                         |
+| Dependency review                                           | every pull request                                           | a new or changed dependency with a known vulnerability of severity high or critical, or with a licence that ADR 0039 allows nowhere                        |
+| OSV-Scanner                                                 | weekly, and by hand                                          | a vulnerability published for something already in `pnpm-lock.yaml`                                                                                        |
+| OpenSSF Scorecard                                           | weekly, and by hand                                          | nothing; it scores how the repository is run and reports to code scanning                                                                                  |
+| ZAP API scan                                                | a pull request that touches `packages/`, weekly, and by hand | an alert of medium risk or higher on the running server; see "The scan of the running server"                                                              |
+| CodeQL, secret scanning, push protection, Dependabot alerts | always                                                       | switched on in the repository settings. They are not workflows here: CodeQL runs in its default setup, and a `codeql.yml` of our own would switch that off |
 
 - **An OSV-Scanner exception** is an entry in `osv-scanner.toml` with the id, a reason and an end date. When the date has passed the scan fails again.
 - **A vulnerability in this project is reported privately,** as [SECURITY.md](SECURITY.md) says, never in a public issue.
@@ -287,6 +288,19 @@ The target is OWASP ASVS 5.0.0, level 2 (ADR 0049). [docs/security/asvs.md](docs
 - **"Not applicable" has a reason,** and says what would make the row apply.
 - **A deviation is stated** in the note of its row, in bold, with the reason. It is not hidden behind a status.
 - `pnpm asvs:check` runs in `pnpm check` and in CI. It fails when a file named on the page does not exist, so a renamed test cannot leave a row that claims more than it shows.
+
+### The scan of the running server
+
+OWASP ZAP scans the server as it runs (ADR 0049, 0099), in the workflow `ZAP API scan`: on a pull request that touches `packages/` or the scan itself, weekly, and by hand. `scripts/ci/zap-scan.sh` does all of it, on a database that lives for one run.
+
+- **Two scans, of two servers.** The delivery API is scanned on the server in production mode: the real headers, no admin API. The admin API is scanned on the server in development mode, because it has no login yet.
+- **The scan reads an OpenAPI document** that `openApiDocument` in `packages/api-rest/src/openapi.ts` builds from the routes and the description schema of the core. It is built when it is needed and is not committed; a test holds it to the routes, route by route. It is never served, and no route imports the module (a boundary rule). The document of the delivery API names no field.
+- **An alert of medium risk or higher fails the job.** A lower one is printed. A report that cannot be read fails too, and so does a scan that got no answer from the API.
+- **An exception** is an entry in `.github/zap/exceptions.json`: the id of the rule of ZAP, the API, a reason in a sentence and the last day it holds. After that day the alert fails again. An exception that matches nothing is printed, to be removed.
+- **The image of ZAP is pinned to a digest** in `.github/zap/Dockerfile`, which Dependabot updates, and is named nowhere else.
+- **The rate limit is raised for the scan** (`SKELACMS_DELIVERY_RATE_LIMIT`): a scan from one address would be told `429` for nearly every request. The limit has tests of its own.
+- **The check is not required yet.** It becomes a required check when it has run for two weeks on pull requests and weekly without a failure that was not a real finding. Until then a failure is looked at, and is not a reason to skip it.
+- Locally, with Docker: `./scripts/ci/zap-scan.sh /tmp/zap`. Without Docker, `--without-zap` does everything but the two scans, and `SCAN_POSTGRES_URL` names a PostgreSQL that already runs.
 
 ## Tests
 

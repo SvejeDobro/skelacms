@@ -61,7 +61,7 @@ Fifteen rows covered is the honest number for a product whose server starts, log
 - **Tests in this repository,** run in CI on every pull request. A test that proves a security property connects as the role it is about, never as a superuser.
 - **Checks in CI:** `pnpm check` (types, lint, boundary rules, licences, this page), `Review new dependencies`, `Audit the workflows (zizmor)`, CodeQL, and weekly `Scan the lockfile (OSV-Scanner)` and OpenSSF Scorecard.
 - **Review by hand** with a written attack analysis for security-critical code (ADR 0016).
-- **Dynamic testing (OWASP ZAP)** starts with prototype pull request 9, when there is a server to scan. Until then no row relies on it.
+- **Dynamic testing (OWASP ZAP):** the workflow `ZAP API scan` scans the delivery API on the server in production mode and the admin API on the server in development mode, from an OpenAPI document built from the routes, and fails on an alert of medium risk or higher (CONTRIBUTING.md, "The scan of the running server"). It is not a required check yet, so no row relies on it alone.
 
 ## The requirements
 

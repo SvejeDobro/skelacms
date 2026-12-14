@@ -148,11 +148,11 @@ module.exports = {
     {
       name: 'only-entry-points-across-packages',
       comment:
-        'Another package is imported by its name, never by a path into its src. The one other entry is the test helpers of the core (@skelacms/core/testing/*), which only a test file may import (see the rule on "testing" directories).',
+        'Another package is imported by its name, never by a path into its src. The other entries are the test helpers of the core (@skelacms/core/testing/*), which only a test file may import (see the rule on "testing" directories), and the description of a write, which only the module that builds OpenAPI may import (see the rule on the description).',
       severity: 'error',
       from: { path: '^(packages|plugins)/([^/]+)/' },
       to: {
-        path: '^(packages|plugins)/[^/]+/src/(?!index\\.ts$|data/testing/[^/]+\\.ts$)',
+        path: '^(packages|plugins)/[^/]+/src/(?!index\\.ts$|data/testing/[^/]+\\.ts$|schema/write-description-schema\\.ts$)',
         pathNot: '^$1/$2/',
       },
     },
@@ -176,14 +176,25 @@ module.exports = {
     },
     {
       name: 'the-description-of-a-write-is-never-run',
-      // When the package that builds OpenAPI exists, name it here and
-      // nowhere else. Do not add an API package: it checks a request with
-      // the shape, which holds no pattern.
+      // One module builds OpenAPI and is named here, and nowhere else. Do
+      // not add the rest of an API package: it checks a request with the
+      // shape, which holds no pattern.
       comment:
-        'ADR 0068: the JSON Schema that describes a write holds patterns and is documentation. Nothing compiles it to check a request; only tests import it.',
+        'ADR 0068: the JSON Schema that describes a write holds patterns and is documentation. Nothing compiles it to check a request; only tests and the module that builds the OpenAPI document import it.',
       severity: 'error',
-      from: { pathNot: TEST_CODE },
+      from: { pathNot: [...TEST_CODE, '^packages/api-rest/src/openapi\\.ts$'] },
       to: { path: '^packages/core/src/schema/write-description-schema\\.ts$' },
+    },
+    {
+      name: 'no-route-reads-the-openapi-document',
+      comment:
+        'ADR 0068, 0099: the OpenAPI document is written to a file and never served or used to check a request. No route imports the module that builds it, so the description of a write cannot reach a request through it.',
+      severity: 'error',
+      from: {
+        path: '^packages/',
+        pathNot: [...TEST_CODE, '^packages/api-rest/src/(openapi|index)\\.ts$'],
+      },
+      to: { path: '^packages/api-rest/src/openapi\\.ts$' },
     },
     {
       name: 'product-code-starts-no-process',
