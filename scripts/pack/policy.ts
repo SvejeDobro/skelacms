@@ -22,3 +22,66 @@ export function filesProblems(name: string, files: unknown): string[] {
     (entry) => `${name} does not have ${JSON.stringify(entry)} in the "files" of its package.json.`,
   );
 }
+
+/** The relative modules a source text imports: `from './x.ts'`, `import('./x.ts')`, `import './x.css'`. */
+export function relativeImportsOf(source: string): string[] {
+  return [
+    ...source.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]+)\1/g),
+  ].map((match) => match[2] ?? '');
+}
+
+/**
+ * The published files that only test code uses: helpers for tests that
+ * are not in a "testing" directory, so that no exclusion keeps them out of
+ * the package.
+ *
+ * A file that nothing in the package imports is not judged: it is an
+ * entry point, or no code. Neither is a file the package.json names as an
+ * entry point, which other packages import and whose own tests may be its
+ * only users here.
+ *
+ * @param published the files a package would publish
+ * @param importers for a file, every file of the package that imports it
+ * @param entryPoints the files the package.json names in "exports" and "bin"
+ */
+export function usedOnlyByTests(
+  published: readonly string[],
+  importers: ReadonlyMap<string, readonly string[]>,
+  entryPoints: readonly string[] = [],
+): string[] {
+  return published.filter((path) => {
+    if (entryPoints.includes(path)) return false;
+    const users = importers.get(path) ?? [];
+    return users.length > 0 && testCodeIn(users).length === users.length;
+  });
+}
+
+/** The files a package.json names as entry points: every text in "exports" and "bin" that is a path without a wildcard. */
+export function entryPointsOf(manifest: unknown): string[] {
+  const found: string[] = [];
+  const read = (value: unknown): void => {
+    if (typeof value === 'string') {
+      if (value.startsWith('./') && !value.includes('*')) found.push(value.slice(2));
+    } else if (typeof value === 'object' && value !== null) {
+      Object.values(value).forEach(read);
+    }
+  };
+  if (typeof manifest === 'object' && manifest !== null) {
+    const { exports, bin } = manifest as { exports?: unknown; bin?: unknown };
+    read(exports);
+    read(bin);
+  }
+  return found;
+}
+
+/**
+ * Production code that nothing but its own test imports yet, by package.
+ * Each entry says why it exists before its first use. An entry that is no
+ * longer needed fails the check, so the list cannot outlive its reasons.
+ */
+export const NOT_USED_YET: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  'packages/admin': {
+    'src/app/ui/safe-href.ts':
+      'The one way to put an address from content into a link (ADR 0140). The lint rule that refuses any other way names it, so it exists before the first screen that links to content.',
+  },
+};

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // The styles a library writes into the page by script (plan repository,
-// ADR 0130), found in its source. For Node: tests and the build use it.
+// ADR 0130), found in its source. For Node. A helper of the test that holds the hashes of the policy to the installed library.
 
 export interface InjectedStyle {
   /** The file that creates the `style` element. */
