@@ -1,0 +1,74 @@
+name: Development scripts
+
+# Holds the shell scripts of the repository: shellcheck reads every one of
+# them, and the command that runs the admin on a development machine,
+# "pnpm dev:admin", is run as a developer runs it. It is run on every pull
+# request and not only when the script changes: what breaks it is a change
+# to the CLI, to the server or to the admin API.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: dev-scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  shellcheck:
+    name: Read the shell scripts (shellcheck)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # shellcheck is part of the runner's image; nothing is downloaded.
+      - name: Every script that git knows
+        run: |
+          shellcheck --version
+          git ls-files -z '*.sh' .githooks | xargs -0 shellcheck
+
+  dev-admin:
+    name: Run pnpm dev:admin twice
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The image pinned in .github/postgres/Dockerfile, which Dependabot
+      # updates, with the names scripts/setup-dev.sh gives a development machine.
+      - name: Start PostgreSQL
+        run: |
+          image="$(awk '$1 == "FROM" { print $2; exit }' .github/postgres/Dockerfile)"
+          if [[ ! "$image" =~ ^postgres:[0-9]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "The image in .github/postgres/Dockerfile is not pinned to a digest: $image"
+            exit 1
+          fi
+          docker run --detach --name dev-postgres --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_USER=skelacms --env POSTGRES_PASSWORD=skelacms --env POSTGRES_DB=skelacms_test \
+            "$image"
+          for _ in $(seq 30); do
+            if docker exec dev-postgres pg_isready --quiet --host 127.0.0.1 --username skelacms --dbname skelacms_test; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo 'PostgreSQL was not ready after 30 seconds. Its log:'
+          docker logs dev-postgres
+          exit 1
+      - name: Write .env.local as scripts/setup-dev.sh does
+        run: echo 'DATABASE_URL=postgres://skelacms:skelacms@localhost:5432/skelacms_test' > .env.local
+      - name: Run the command from nothing, then again
+        run: ./scripts/ci/try-dev-admin.sh
