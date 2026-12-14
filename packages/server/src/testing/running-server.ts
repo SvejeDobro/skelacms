@@ -77,11 +77,13 @@ async function freePort(): Promise<number> {
  * @param name the name of the test installation, unique among the integration test files
  * @param variables more variables of the environment, as an operator would set them
  * @param deliveryPool shorter limits for the delivery pool, for a test that must not wait for the real ones
+ * @param adminDirectory a directory to read the built admin from, when it is not the real build
  */
 export async function startTestServer(
   name: string,
   variables: Readonly<Record<string, string>> = {},
   deliveryPool?: DatabaseOptions,
+  adminDirectory?: string,
 ): Promise<RunningServer> {
   const out = captureLog();
   const installation = await createTestInstallation(name);
@@ -106,6 +108,7 @@ export async function startTestServer(
         ...variables,
       },
       out,
+      ...(adminDirectory === undefined ? {} : { adminDirectory }),
       ...(deliveryPool === undefined
         ? {}
         : { start: (input) => startUp({ ...input, pools: { delivery: deliveryPool } }) }),
@@ -121,12 +124,18 @@ export async function startTestServer(
       },
     });
   });
-  await Promise.race([
-    listening,
-    exited.then((code) =>
-      Promise.reject(new Error(`The server ended with ${String(code)}: ${out.text()}`)),
-    ),
-  ]);
+  try {
+    await Promise.race([
+      listening,
+      exited.then((code) =>
+        Promise.reject(new Error(`The server ended with ${String(code)}: ${out.text()}`)),
+      ),
+    ]);
+  } catch (error) {
+    // A server that did not start leaves no installation behind.
+    await installation.dispose();
+    throw error;
+  }
   const [started] = servers;
   if (started === undefined) throw new Error('The server did not start.');
   out.clear();

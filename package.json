@@ -8,11 +8,11 @@
     "node": ">=24.7.0"
   },
   "scripts": {
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm boundaries && pnpm licenses:check && pnpm pack:check && pnpm asvs:check && pnpm schema:check && pnpm test",
+    "check": "pnpm build && pnpm format:check && pnpm lint && pnpm typecheck && pnpm boundaries && pnpm licenses:check && pnpm pack:check && pnpm asvs:check && pnpm schema:check && pnpm test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p packages/admin/src/app",
     "boundaries": "depcruise packages plugins",
     "licenses:check": "node scripts/check-licenses.ts",
     "pack:check": "node scripts/check-pack.ts",
@@ -21,9 +21,10 @@
     "schema:check": "node packages/cli/src/bin.ts schema check --config packages/core/src/testing/skelacms.config.ts",
     "schema:lock": "node packages/cli/src/bin.ts schema lock --config packages/core/src/testing/skelacms.config.ts",
     "db:generate": "node packages/cli/src/bin.ts db generate --config packages/core/src/testing/skelacms.config.ts",
-    "test": "vitest run --project unit",
-    "test:integration": "vitest run --project integration",
-    "test:watch": "vitest --project unit"
+    "test": "pnpm build && vitest run --project unit",
+    "test:integration": "pnpm build && vitest run --project integration",
+    "test:watch": "vitest --project unit",
+    "build": "pnpm --filter @skelacms/admin build"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

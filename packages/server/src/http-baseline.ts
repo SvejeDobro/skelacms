@@ -47,6 +47,52 @@ const EVERY_RESPONSE: Readonly<Record<string, string>> = {
 const NO_STORE: Readonly<Record<string, string>> = { 'Cache-Control': 'no-store' };
 
 /**
+ * The policy of the pages of the admin and of the files they load (plan
+ * repository, ADR 0130): a page loads and runs only files of its own
+ * origin. No `'unsafe-inline'`, no `'unsafe-eval'`, no nonce, no host.
+ * Trusted Types are enforced with no policy at all, so no code may turn a
+ * string into HTML or into a script.
+ *
+ * Security-critical. A source is added here only by an ADR, with the test
+ * that holds it.
+ */
+export const ADMIN_PAGE_POLICY = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self'",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "require-trusted-types-for 'script'",
+  "trusted-types 'none'",
+].join('; ');
+
+const ADMIN_PAGE: Readonly<Record<string, string>> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': ADMIN_PAGE_POLICY,
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+};
+
+/**
+ * The headers of a page of the admin, and of a file of its build (ADR
+ * 0129, 0130). A page is never kept: it names the files of one build. A
+ * file has a hash of its content in its name, so it never changes and may
+ * be kept for good.
+ */
+export function adminPageHeaders(kind: 'page' | 'file'): Readonly<Record<string, string>> {
+  return {
+    ...ADMIN_PAGE,
+    'Cache-Control': kind === 'page' ? 'no-store' : 'public, max-age=31536000, immutable',
+  };
+}
+
+/**
  * The headers of a response to a request under an API, or under none.
  * Only the delivery API may be read by a page of another origin at all;
  * the admin API, which holds drafts, is never kept by a cache.

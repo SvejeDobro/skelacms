@@ -2,7 +2,9 @@ import { CmsError, DEVELOPMENT_USER, ERROR_CODES } from '@skelacms/core';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
 
+import type { AdminBuild } from './admin-build.ts';
 import { type ApiMount, buildServer } from './build-server.ts';
+import { ADMIN_PAGE_POLICY } from './http-baseline.ts';
 import { type LogLine, writeLine } from './log.ts';
 import { captureLog } from './testing/capture.ts';
 
@@ -32,6 +34,8 @@ interface Options {
   readonly rateLimit?: number;
   /** The proxies whose forwarding header is read, as the environment hands them on (ADR 0113). */
   readonly trustedProxies?: readonly string[];
+  /** The built admin and the paths that are its pages (ADR 0129). */
+  readonly adminPages?: { readonly build: AdminBuild; readonly paths: readonly string[] };
 }
 
 async function server(options: Options = {}): Promise<FastifyInstance> {
@@ -48,6 +52,7 @@ async function server(options: Options = {}): Promise<FastifyInstance> {
     ...(options.admin === undefined ? {} : { admin: options.admin }),
     ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
     ...(options.corsOrigins === undefined ? {} : { corsOrigins: options.corsOrigins }),
+    ...(options.adminPages === undefined ? {} : { adminPages: options.adminPages }),
   });
   return app;
 }
@@ -825,5 +830,171 @@ describe('what the server logs (ADR 0103)', () => {
     expect(Object.keys(out.lines()[0] ?? {})).not.toEqual(expect.arrayContaining(['pid']));
     expect(Object.keys(out.lines()[0] ?? {})).not.toEqual(expect.arrayContaining(['hostname']));
     expect(out.lines()[0]?.['msg']).toBeUndefined();
+  });
+});
+
+describe('the pages of the admin (ADR 0129, 0130)', () => {
+  const SCRIPT = '/admin/assets/index-AAAAAAAA.js';
+  const STYLE = '/admin/assets/index-BBBBBBBB.css';
+  const adminPages = {
+    build: {
+      page: Buffer.from('<!doctype html><title>admin</title>'),
+      files: new Map([
+        [
+          SCRIPT,
+          { body: Buffer.from('console.log(1);'), contentType: 'text/javascript; charset=utf-8' },
+        ],
+        [STYLE, { body: Buffer.from('body{}'), contentType: 'text/css; charset=utf-8' }],
+      ]),
+    },
+    paths: ['/admin', '/admin/'],
+  };
+  const development = (): Promise<FastifyInstance> =>
+    server({ environment: 'development', admin: [things], adminPages });
+  const get = async (url: string, headers: Record<string, string> = {}) =>
+    (await development()).inject({ method: 'GET', url, headers });
+
+  /** What every page and every file of the admin carries, and nothing else that matters to a browser. */
+  const HEADERS = {
+    'content-security-policy': ADMIN_PAGE_POLICY,
+    'cross-origin-opener-policy': 'same-origin',
+    'cross-origin-resource-policy': 'same-origin',
+    'referrer-policy': 'no-referrer',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+  };
+
+  test('the policy, written out: only files of its own origin, no inline code, Trusted Types', () => {
+    expect(ADMIN_PAGE_POLICY).toBe(
+      "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'",
+    );
+    for (const never of ['unsafe-inline', 'unsafe-eval', 'nonce-', 'http', '*', 'data:', 'blob:']) {
+      expect(ADMIN_PAGE_POLICY).not.toContain(never);
+    }
+  });
+
+  test.each(['/admin', '/admin/'])('%s is the page, never kept, with the policy', async (url) => {
+    const response = await get(url);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toBe('<!doctype html><title>admin</title>');
+    expect(response.headers).toMatchObject({
+      ...HEADERS,
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+    });
+  });
+
+  test('a file of the build is kept for good, with its content type and the same headers', async () => {
+    const script = await get(SCRIPT);
+    const style = await get(STYLE);
+
+    expect(script.statusCode).toBe(200);
+    expect(script.body).toBe('console.log(1);');
+    expect(script.headers).toMatchObject({
+      ...HEADERS,
+      'content-type': 'text/javascript; charset=utf-8',
+      'cache-control': 'public, max-age=31536000, immutable',
+    });
+    expect(style.headers).toMatchObject({
+      ...HEADERS,
+      'content-type': 'text/css; charset=utf-8',
+      'cache-control': 'public, max-age=31536000, immutable',
+    });
+  });
+
+  test('neither sends a CORS header or a cookie', async () => {
+    for (const url of ['/admin', SCRIPT]) {
+      const response = await get(url, { origin: 'https://evil.test' });
+
+      expect(response.headers['access-control-allow-origin']).toBeUndefined();
+      expect(response.headers['set-cookie']).toBeUndefined();
+    }
+  });
+
+  test.each([
+    '/admin/assets/nothing-AAAAAAAA.js',
+    '/admin/assets/',
+    '/admin/assets',
+    '/admin/index.html',
+    '/admin/.vite/manifest.json',
+    '/admin/bundle-packages.json',
+    '/admin/articles',
+    '/admin/assets/../../package.json',
+    '/admin/assets/..%2f..%2fpackage.json',
+    '/admin/assets/%2e%2e/%2e%2e/package.json',
+    '/admin/assets/index-AAAAAAAA.js/',
+    '/admin/assets/index-AAAAAAAA.js%00.css',
+    '/admin//assets/index-AAAAAAAA.js',
+    '/ADMIN',
+  ])('%s is the 404 of any unknown path', async (url) => {
+    const instance = await development();
+    const response = await instance.inject({ method: 'GET', url });
+    const unknown = await instance.inject({ method: 'GET', url: '/nothing/here' });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({ code: 'NOT_FOUND' });
+    expect(response.headers['content-type']).toBe(unknown.headers['content-type']);
+    // An answer that is no page of the admin keeps the policy of every other response.
+    expect(response.headers['content-security-policy']).toBe(
+      "default-src 'none'; frame-ancestors 'none'",
+    );
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  test.each(['POST', 'PUT', 'DELETE', 'HEAD', 'OPTIONS'])(
+    'a page and a file are read with GET: %s is an unknown path',
+    async (method) => {
+      const instance = await development();
+      for (const url of ['/admin', SCRIPT]) {
+        const response = await instance.inject({ method: method as 'POST', url });
+
+        expect(response.statusCode).toBe(404);
+      }
+    },
+  );
+
+  test('a page answers only to a host the server knows, like the admin API', async () => {
+    const page = await get('/admin', { host: 'evil.test' });
+    const file = await get(SCRIPT, { host: 'evil.test' });
+
+    expect(page.statusCode).toBe(400);
+    expect(page.json()).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { problems: [{ path: 'headers.host', rule: 'host' }] },
+    });
+    expect(page.body).not.toContain('<!doctype');
+    expect(file.statusCode).toBe(400);
+    expect((await get('/admin', { host: 'localhost:3000' })).statusCode).toBe(200);
+  });
+
+  test.each(['test', 'production'] as const)(
+    'in %s neither a page nor a file exists, also when a build is handed over',
+    async (environment) => {
+      const instance = await server({ environment, adminPages });
+      for (const url of ['/admin', '/admin/', SCRIPT]) {
+        const response = await instance.inject({ method: 'GET', url });
+
+        expect(response.statusCode).toBe(404);
+        expect(response.json()).toMatchObject({ code: 'NOT_FOUND' });
+      }
+    },
+  );
+
+  test('without a build the admin API is there and no page is', async () => {
+    const instance = await server({ environment: 'development', admin: [things] });
+
+    expect((await instance.inject({ method: 'GET', url: '/admin' })).statusCode).toBe(404);
+    expect((await instance.inject({ method: 'GET', url: '/admin/api/things/1' })).statusCode).toBe(
+      200,
+    );
+  });
+
+  test('the line of a request names the path of the route, and a page is a line like any other', async () => {
+    await get('/admin');
+
+    expect(out.lines()).toEqual([
+      expect.objectContaining({ event: 'request', method: 'GET', route: '/admin', status: 200 }),
+    ]);
   });
 });

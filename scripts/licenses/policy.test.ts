@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import * as policy from './policy.ts';
-import { canBeExcepted, isAllowed, parseExpression } from './policy.ts';
+import { bundleProblems, canBeExcepted, isAllowed, parseExpression } from './policy.ts';
 
 describe('distributed code', () => {
   test.each([
@@ -133,4 +133,60 @@ describe('the licence of our own packages', () => {
       expect(policy.workspaceLicenceProblem(license)).toContain('not allowed for distributed code');
     },
   );
+});
+
+describe('the bundle of the admin', () => {
+  const distributed = new Set(['react@19.3.1', 'scheduler@0.28.0', 'left@1.0.0']);
+  const bundle = (...packages: unknown[]): unknown => ({ packages });
+
+  test('permissive packages that are production dependencies pass', () => {
+    expect(
+      bundleProblems(
+        bundle(
+          { name: 'react', version: '19.3.1', license: 'MIT' },
+          { name: 'scheduler', version: '0.28.0', license: 'Apache-2.0' },
+        ),
+        distributed,
+      ),
+    ).toEqual([]);
+  });
+
+  test.each(['MPL-2.0', 'LGPL-3.0-or-later', 'GPL-3.0-only', 'UNLICENSED', null])(
+    'a bundled package under %s is refused, though a tool may have that licence',
+    (license) => {
+      const problems = bundleProblems(
+        bundle({ name: 'left', version: '1.0.0', license }),
+        distributed,
+      );
+
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('left@1.0.0 is in the bundle of the admin: licence');
+    },
+  );
+
+  test('a bundled package that is no production dependency is refused, whatever its licence', () => {
+    expect(
+      bundleProblems(bundle({ name: 'dev-tool', version: '2.0.0', license: 'MIT' }), distributed),
+    ).toEqual([
+      expect.stringContaining(
+        'dev-tool@2.0.0 is in the bundle of the admin and is no production dependency',
+      ),
+    ]);
+  });
+
+  test('another version of a production dependency is not that dependency', () => {
+    expect(
+      bundleProblems(bundle({ name: 'react', version: '18.0.0', license: 'MIT' }), distributed),
+    ).toHaveLength(1);
+  });
+
+  test.each([
+    [undefined],
+    [{}],
+    [{ packages: 'react' }],
+    [{ packages: [{ name: 'react' }] }],
+    [{ packages: [null] }],
+  ])('a list that is not what the build writes is a problem, never a pass: %j', (value) => {
+    expect(bundleProblems(value, distributed).length).toBeGreaterThan(0);
+  });
 });

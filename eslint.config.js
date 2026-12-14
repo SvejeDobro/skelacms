@@ -260,7 +260,7 @@ export default defineConfig(
   // The invariants. From the general to the particular: the last block that
   // matches a file gives its list.
   {
-    files: ['**/*.ts'],
+    files: ['**/*.ts', '**/*.tsx'],
     rules: restricted(
       HASH,
       SEARCH_PATH,
@@ -500,7 +500,7 @@ export default defineConfig(
     // Tool configuration files must use a default export. The configuration
     // of a skela cms project is one: the tools and the server look for its
     // default export (plan repository, ADR 0093).
-    files: ['*.config.js', '*.config.ts', '**/skelacms.config.ts'],
+    files: ['*.config.js', '*.config.ts', 'packages/*/vite.config.ts', '**/skelacms.config.ts'],
     rules: { 'no-restricted-exports': 'off' },
   },
 

@@ -3,6 +3,13 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
+  ADMIN_BASE,
+  ADMIN_BUILD_DIRECTORY,
+  ADMIN_BUILD_MANIFEST,
+  ADMIN_BUILD_PAGE,
+  ADMIN_PAGES,
+} from '@skelacms/admin';
+import {
   CONFIG_FILE_NAME,
   LOCKFILE_NAME,
   type LogLevel,
@@ -14,6 +21,7 @@ import {
 } from '@skelacms/core';
 import type { FastifyInstance } from 'fastify';
 
+import { readAdminBuild } from './admin-build.ts';
 import { type ApiMount, buildServer, createInstance } from './build-server.ts';
 import { type LogDestination, loggedError, writeLine } from './log.ts';
 
@@ -34,6 +42,8 @@ export interface ServerProcess {
   };
   /** Called when the server listens, with the port it got. */
   readonly onListening?: (address: { readonly host: string; readonly port: number }) => void;
+  /** For tests: the directory of the built admin, when it is not the one of the admin package. */
+  readonly adminDirectory?: string;
   /** For tests: the startup of the core, replaced. */
   readonly start?: (input: StartupInput) => Promise<StartedServer>;
 }
@@ -140,6 +150,21 @@ export async function runServer(process: ServerProcess): Promise<number> {
     app = await buildServer({
       environment,
       out: process.out,
+      // The admin is served where its API is, and nowhere else (ADR 0129).
+      // There, a server whose admin is not built does not start.
+      ...(environment.isDevelopment
+        ? {
+            adminPages: {
+              build: readAdminBuild({
+                directory: process.adminDirectory ?? ADMIN_BUILD_DIRECTORY,
+                manifest: ADMIN_BUILD_MANIFEST,
+                page: ADMIN_BUILD_PAGE,
+                base: ADMIN_BASE,
+              }),
+              paths: ADMIN_PAGES,
+            },
+          }
+        : {}),
       corsOrigins: started.config.delivery?.corsOrigins ?? [],
       ...apis,
     });

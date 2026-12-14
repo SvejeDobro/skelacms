@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  bundleProblems,
   canBeExcepted,
   isAllowed,
   type Scope,
@@ -114,8 +115,11 @@ for (const exception of exceptions) {
   }
 }
 
+const distributed = new Set<string>();
+
 for (const scope of ['distributed', 'development'] as const) {
   for (const dependency of listDependencies(scope)) {
+    if (scope === 'distributed') distributed.add(`${dependency.name}@${dependency.version}`);
     if (isAllowed(dependency.license, scope)) continue;
 
     const exception = exceptions.find(
@@ -134,6 +138,17 @@ for (const scope of ['distributed', 'development'] as const) {
         `licence "${dependency.license ?? 'none declared'}" is not allowed.`,
     );
   }
+}
+
+// What the bundle of the admin really contains (ADR 0039, 0129): the build
+// lists it, and the list is judged as distributed code.
+const BUNDLE = 'packages/admin/dist/bundle-packages.json';
+if (existsSync(BUNDLE)) {
+  problems.push(...bundleProblems(JSON.parse(readFileSync(BUNDLE, 'utf8')), distributed));
+} else {
+  problems.push(
+    `${BUNDLE} is not there, so what the bundle of the admin contains cannot be checked. Build the admin first: pnpm build.`,
+  );
 }
 
 // Our own packages: the root and every package of the workspace.
