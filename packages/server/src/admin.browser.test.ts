@@ -1,0 +1,525 @@
+import { createAdminClient, type AdminClient, type AdminDocument } from '@skelacms/sdk';
+import { type Browser, chromium, devices } from 'playwright';
+import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
+
+import { type AdminPage, BROWSERS_OWN_REQUEST, openAdminPage } from './testing/admin-page.ts';
+import {
+  descriptionOf,
+  holdsFocus,
+  isFocused,
+  isInert,
+  keptUnder,
+  mark,
+  markOf,
+  writtenStyles,
+} from './testing/in-page.ts';
+import { type RunningServer, startTestServer } from './testing/running-server.ts';
+import { testBrowserFrom } from './testing/test-browser.ts';
+
+// The admin in a real browser, on the server as the command starts it and
+// a real database (plan repository, ADR 0130, 0135, 0139, 0140). What the
+// tests in a simulated DOM cannot see is held here: the content security
+// policy as a browser applies it, the stylesheets, where focus really is,
+// and what the accessibility tree says to a screen reader.
+//
+// A snapshot below is the accessibility tree of a part of the page, as
+// Playwright reads it from the browser. It is what a screen reader has to
+// work with: when one changes, read it as a reader would hear it.
+//
+// Every test ends with `done`: no violation of the policy, no dialog of the
+// browser itself, no error but the ones the test names, no request to
+// anything but the admin of this server, and nothing kept in the browser
+// but the preferences (ADR 0137).
+
+const launch = testBrowserFrom(inject('testBrowser'), inject('inCi'));
+
+let server: RunningServer;
+let client: AdminClient;
+let browser: Browser;
+
+function valueOf<Value>(outcome: { ok: true; value: Value } | { ok: false; code: string }): Value {
+  if (!outcome.ok) throw new Error(`The call ended in ${outcome.code}.`);
+  return outcome.value;
+}
+
+const create = async (title: string, more: Record<string, string> = {}): Promise<AdminDocument> =>
+  valueOf(
+    await client.create(
+      'articles',
+      { title, status: 'idea', publishedOn: '2026-12-01', ...more },
+      { locale: 'hr' },
+    ),
+  );
+
+const PREFERENCES = 'skelacms.admin.preferences';
+
+const done = async (admin: AdminPage, expectedErrors: readonly RegExp[] = []): Promise<void> => {
+  expect(await admin.violations()).toEqual([]);
+  expect(admin.browserDialogs()).toBe(0);
+  expect(admin.errors.filter((error) => !expectedErrors.some((one) => one.test(error)))).toEqual(
+    [],
+  );
+  expect(admin.errors.length).toBe(expectedErrors.length);
+
+  // What the application asks for when it runs: this server, and of it the admin only.
+  const elsewhere = admin.requests.filter((address) => {
+    const { origin, pathname } = new URL(address);
+    return !(
+      origin === server.base &&
+      (pathname === '/admin' || pathname.startsWith('/admin/') || pathname === BROWSERS_OWN_REQUEST)
+    );
+  });
+  expect(elsewhere).toEqual([]);
+  expect(admin.requests.length).toBeGreaterThan(2);
+
+  // What is left in the browser after the session: the preferences, and of them two members.
+  const kept = await admin.kept();
+  expect(kept).toEqual({
+    localStorage: kept.localStorage.length === 0 ? [] : [PREFERENCES],
+    sessionStorage: [],
+    indexedDB: [],
+    caches: [],
+    cookies: [],
+  });
+  const preferences = await keptUnder(admin.page, PREFERENCES);
+  if (preferences !== null) {
+    expect(Object.keys(JSON.parse(preferences) as object).sort()).toEqual(
+      ['contentLocale', 'language', 'version'].filter((key) => preferences.includes(`"${key}"`)),
+    );
+    expect(preferences.length).toBeLessThan(100);
+  }
+  await admin.close();
+};
+
+describe.skipIf(launch === undefined)('the admin in a browser', () => {
+  beforeAll(async () => {
+    server = await startTestServer('skelatest_adminbrowser');
+    client = createAdminClient({ baseUrl: server.base });
+    browser = await chromium.launch(launch);
+    for (const title of ['Kava iz Etiopije', 'Kava iz Brazila', 'Zeleni čaj', 'Crni čaj']) {
+      await create(title);
+    }
+  });
+
+  afterAll(async () => {
+    await browser.close();
+    expect(await server.stop()).toBe(0);
+  });
+
+  const open = async (
+    path: string,
+    options: Parameters<typeof openAdminPage>[1] = {},
+    asIos = false,
+  ): Promise<AdminPage> => {
+    const admin = await openAdminPage(browser, options, asIos);
+    await admin.page.goto(`${server.base}${path}`);
+    return admin;
+  };
+  const openForm = async (
+    document: AdminDocument,
+    options: Parameters<typeof openAdminPage>[1] = {},
+    asIos = false,
+  ): Promise<AdminPage> => {
+    const admin = await open(
+      `/admin/collections/articles/${document.id}?locale=hr`,
+      options,
+      asIos,
+    );
+    await admin.page.getByRole('textbox', { name: /^Title/ }).waitFor();
+    return admin;
+  };
+
+  describe('the list', () => {
+    test('says how many documents the filter left in a live region that stays in the page', async () => {
+      const admin = await open('/admin/collections/articles?locale=hr');
+      const { page } = admin;
+      await page.getByRole('table').waitFor();
+      const region = page.getByRole('status');
+
+      expect(await region.textContent()).toMatch(/^\d+ documents shown$/);
+      await mark(region, 'before the filter');
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await page.getByRole('searchbox', { name: 'Filter by title' }).fill('Kava iz');
+      await page.getByRole('table', { name: '2 documents shown' }).waitFor();
+
+      // The same element with another text: that is what a reader announces.
+      expect(await region.textContent()).toBe('2 documents shown');
+      expect(await markOf(region)).toBe('before the filter');
+      expect(await page.getByRole('main').getByRole('searchbox').ariaSnapshot()).toBe(
+        '- searchbox "Filter by title": Kava iz',
+      );
+      expect(await page.getByRole('row').first().ariaSnapshot()).toMatchInlineSnapshot(`
+        "- row "Title Status Last changed":
+          - columnheader "Title"
+          - columnheader "Status"
+          - columnheader "Last changed""
+      `);
+
+      await page.getByRole('searchbox', { name: 'Filter by title' }).fill('nema takvog');
+      await page.getByText('No document matches the filter.').waitFor();
+      expect(await region.textContent()).toBe('No document matches the filter.');
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin);
+    });
+  });
+
+  describe('the form', () => {
+    test('names every field, with its required mark and what describes it', async () => {
+      const admin = await openForm(await create('Bijeli čaj', { body: 'Pupoljci.' }));
+      const { page } = admin;
+
+      expect(await page.locator('form').ariaSnapshot()).toMatchInlineSnapshot(`
+        "- status
+        - text: Title (required)
+        - textbox "Title (required)": Bijeli čaj
+        - text: 10 / 200 slug (required to publish)
+        - textbox "slug (required to publish)": bijeli-caj
+        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title. Body
+        - textbox "Body": Pupoljci.
+        - text: Status (required)
+        - combobox "Status (required)":
+          - option "Not chosen"
+          - option "Idea" [selected]
+          - option "Writing"
+          - option "Ready"
+        - text: Published on (required to publish)
+        - group "Published on (required to publish)":
+          - spinbutton "month, Published on (required to publish)": "12"
+          - spinbutton "day, Published on (required to publish)": "1"
+          - spinbutton "year, Published on (required to publish)": "2026"
+        - text: Internal notes
+        - textbox "Internal notes"
+        - text: For editors only. It is never published. 0 / 200
+        - button "Save"
+        - button "Publish""
+      `);
+      expect(await descriptionOf(page.getByRole('textbox', { name: /^Title/ }))).toBe('10 / 200');
+      expect(await descriptionOf(page.getByRole('textbox', { name: /^Internal notes/ }))).toBe(
+        'For editors only. It is never published. 0 / 200',
+      );
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin);
+    });
+
+    test('a save that passes is said in a live region, and focus stays on the button', async () => {
+      const admin = await openForm(await create('Žuti čaj'));
+      const { page } = admin;
+
+      await page.getByRole('textbox', { name: /^Body/ }).fill('Rijedak.');
+      await page.getByRole('button', { name: 'Save' }).click();
+      const said = page.locator('form').getByRole('status');
+      await said.getByText('Saved.').waitFor();
+
+      expect(await said.textContent()).toBe('Saved.');
+      expect(await isFocused(page.getByRole('button', { name: 'Save' }))).toBe(true);
+      await done(admin);
+    });
+
+    test('a save the server refuses: focus goes to the field, which is invalid and described by the problem', async () => {
+      const admin = await openForm(await create('Plavi čaj'));
+      const { page } = admin;
+      const slug = page.getByRole('textbox', { name: /^slug/ });
+
+      await slug.fill('Nije Slug');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.locator('form').getByRole('alert').first().waitFor();
+
+      expect(await isFocused(slug)).toBe(true);
+      expect(await slug.getAttribute('aria-invalid')).toBe('true');
+      expect(await descriptionOf(slug)).toMatchInlineSnapshot(
+        `"Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title. A slug has lowercase letters, digits and single hyphens between them, and nothing else."`,
+      );
+      expect(await page.locator('form').getByRole('alert').first().textContent()).toBe(
+        'Not saved. See what is wrong at the fields below.',
+      );
+      expect(await page.locator('form').ariaSnapshot()).toMatchInlineSnapshot(`
+        "- alert:
+          - paragraph: Not saved. See what is wrong at the fields below.
+        - text: Title (required)
+        - textbox "Title (required)": Plavi čaj
+        - text: 9 / 200 slug (required to publish)
+        - textbox "slug (required to publish)" [invalid]: Nije Slug
+        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title.
+        - paragraph: A slug has lowercase letters, digits and single hyphens between them, and nothing else.
+        - text: Body
+        - textbox "Body"
+        - text: Status (required)
+        - combobox "Status (required)":
+          - option "Not chosen"
+          - option "Idea" [selected]
+          - option "Writing"
+          - option "Ready"
+        - text: Published on (required to publish)
+        - group "Published on (required to publish)":
+          - spinbutton "month, Published on (required to publish)": "12"
+          - spinbutton "day, Published on (required to publish)": "1"
+          - spinbutton "year, Published on (required to publish)": "2026"
+        - text: Internal notes
+        - textbox "Internal notes"
+        - text: For editors only. It is never published. 0 / 200
+        - button "Save"
+        - button "Publish""
+      `);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin, [/status of 400/]);
+    });
+  });
+
+  describe('a save that another save got ahead of (ADR 0135)', () => {
+    test('focus goes to the heading of what changed; the choice is asked for, made by keyboard, and saved', async () => {
+      const document = await create('Oolong', { body: 'Prvi.' });
+      const admin = await openForm(document);
+      const { page } = admin;
+      valueOf(
+        await client.update(
+          'articles',
+          { id: document.id, version: document._version },
+          { title: 'Oolong iz Fujiana', internalNotes: 'Provjeriti.' },
+          { locale: 'hr' },
+        ),
+      );
+
+      await page.getByRole('textbox', { name: /^Title/ }).fill('Oolong s Tajvana');
+      await page.getByRole('textbox', { name: /^Body/ }).fill('Drugi.');
+      await page.getByRole('button', { name: 'Save' }).click();
+      const region = page.getByRole('region', { name: 'Another save changed this document' });
+      await region.waitFor();
+
+      expect(await isFocused(region.getByRole('heading', { level: 2 }))).toBe(true);
+      expect(await region.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- region "Another save changed this document":
+          - heading "Another save changed this document" [level=2]
+          - paragraph: Nothing is saved yet. This is what changed since you opened the document; confirm to save.
+          - alert
+          - group "Title":
+            - text: Title
+            - paragraph: "You and the other save both changed this. Choose which value to keep. It was: Oolong"
+            - 'radio "Keep mine: Oolong s Tajvana"'
+            - text: "Keep mine: Oolong s Tajvana"
+            - 'radio "Take the other: Oolong iz Fujiana"'
+            - text: "Take the other: Oolong iz Fujiana"
+          - heading "Body" [level=3]
+          - paragraph: Only you changed this. Your value will be saved.
+          - term: It was
+          - definition: Prvi.
+          - term: Yours
+          - definition: Drugi.
+          - heading "Internal notes" [level=3]
+          - paragraph: Only the other save changed this. Its value will be kept.
+          - term: It was
+          - definition: (empty)
+          - term: The other
+          - definition: Provjeriti.
+          - button "Save with these values"
+          - button "Back to my changes""
+      `);
+      // The form is not shown, to a reader either, while the editor decides.
+      expect(await page.getByRole('button', { name: 'Save', exact: true }).count()).toBe(0);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await region.getByRole('button', { name: 'Save with these values' }).click();
+      const refused = region.getByRole('alert');
+      expect(await refused.textContent()).toBe(
+        'Not saved: choose a value for each field that you and the other save both changed.',
+      );
+      expect(await isFocused(refused)).toBe(true);
+      const group = region.getByRole('group', { name: 'Title' });
+      expect(await descriptionOf(group)).toMatch(/Choose one of the two\.$/);
+
+      await region.getByRole('radio', { name: /^Keep mine/ }).focus();
+      await page.keyboard.press('Space');
+      await region.getByRole('button', { name: 'Save with these values' }).click();
+      await page.locator('form').getByRole('status').getByText('Saved.').waitFor();
+
+      expect(await page.getByRole('textbox', { name: /^Title/ }).inputValue()).toBe(
+        'Oolong s Tajvana',
+      );
+      expect(await page.getByRole('textbox', { name: /^Internal notes/ }).inputValue()).toBe(
+        'Provjeriti.',
+      );
+      expect(valueOf(await client.read('articles', document.id, { locale: 'hr' }))).toMatchObject({
+        title: 'Oolong s Tajvana',
+        body: 'Drugi.',
+        internalNotes: 'Provjeriti.',
+      });
+      await done(admin, [/status of 412/]);
+    });
+  });
+
+  describe('publish and unpublish', () => {
+    test('the status is said after each; unpublish asks in a dialog that holds focus, closes on Escape and gives focus back', async () => {
+      const admin = await openForm(await create('Pu-erh'));
+      const { page } = admin;
+      const status = page.getByRole('main').locator('dl').first();
+
+      expect(await status.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- term: Status
+        - definition: Draft"
+      `);
+      await page.getByRole('button', { name: 'Publish' }).click();
+      const said = page.locator('form').getByRole('status');
+      await said.getByText('Published.').waitFor();
+      expect(await status.getByRole('definition').first().textContent()).toBe('Published');
+      expect(await status.getByRole('term').allTextContents()).toEqual(['Status', 'Published at']);
+
+      const unpublish = page.locator('form').getByRole('button', { name: 'Unpublish' });
+      await unpublish.click();
+      const dialog = page.getByRole('alertdialog', { name: 'Unpublish this document?' });
+      await dialog.waitFor();
+
+      expect(await isFocused(dialog)).toBe(true);
+      expect(await dialog.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- alertdialog "Unpublish this document?":
+          - heading "Unpublish this document?" [level=2]
+          - paragraph: It will no longer be public, in any language. The document itself stays.
+          - button "Cancel"
+          - button "Unpublish""
+      `);
+      expect(await descriptionOf(dialog)).toBe(
+        'It will no longer be public, in any language. The document itself stays.',
+      );
+      // The page behind the dialog cannot be reached, by pointer, keyboard or reader.
+      expect(await isInert(unpublish)).toBe(true);
+      await page.keyboard.press('Tab');
+      expect(await isFocused(dialog.getByRole('button', { name: 'Cancel' }))).toBe(true);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      expect(await holdsFocus(dialog)).toBe(true);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      await expect.poll(() => isFocused(unpublish)).toBe(true);
+      expect(await status.getByRole('definition').first().textContent()).toBe('Published');
+
+      await unpublish.click();
+      await dialog.getByRole('button', { name: 'Unpublish' }).click();
+      await said.getByText('Unpublished. The document is no longer public.').waitFor();
+
+      expect(await status.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- term: Status
+        - definition: Draft"
+      `);
+      // The button that was pressed is gone: focus is on what the form says.
+      await expect.poll(() => isFocused(said)).toBe(true);
+      await done(admin);
+    });
+  });
+
+  describe('leaving the form with unsaved changes', () => {
+    test('asks in a dialog of ours: focus enters, Escape stays, focus returns, and a yes leaves', async () => {
+      const admin = await openForm(await create('Sencha'));
+      const { page } = admin;
+      const back = page.getByRole('link', { name: 'Back to the list' });
+
+      await page.getByRole('textbox', { name: /^Body/ }).fill('Nije spremljeno.');
+      await back.click();
+      const dialog = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+      await dialog.waitFor();
+
+      expect(await isFocused(dialog)).toBe(true);
+      expect(await dialog.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- alertdialog "Leave without saving?":
+          - heading "Leave without saving?" [level=2]
+          - paragraph: You have changes that are not saved. If you leave, they are lost.
+          - button "Stay"
+          - button "Leave without saving""
+      `);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      await expect.poll(() => isFocused(back)).toBe(true);
+      expect(page.url()).toMatch(/\/articles\/[0-9a-f-]{36}\?locale=hr$/);
+      expect(await page.getByRole('textbox', { name: /^Body/ }).inputValue()).toBe(
+        'Nije spremljeno.',
+      );
+
+      await back.click();
+      await dialog.getByRole('button', { name: 'Leave without saving' }).click();
+      await page.getByRole('table').waitFor();
+      expect(page.url()).toMatch(/\/articles\?locale=hr$/);
+      await done(admin);
+    });
+  });
+
+  // Content is text on every screen that shows it (ADR 0130, 0140): the
+  // list, the form and the screen after a conflict. The browser, not a
+  // simulated DOM, is what would run the markup.
+  describe('a title that is markup', () => {
+    const MARKUP = '<img src="/admin/x" onerror="document.title = \'it ran\'"><b>bold</b>';
+
+    test('is shown as the text it is, in the list, in the form and where a conflict is decided', async () => {
+      const document = await create(MARKUP);
+      const admin = await open('/admin/collections/articles?locale=hr');
+      const { page } = admin;
+      const link = page.getByRole('link', { name: MARKUP });
+      await link.waitFor();
+      expect(await page.locator('main').locator('img, b').count()).toBe(0);
+
+      await link.click();
+      const title = page.getByRole('textbox', { name: /^Title/ });
+      await title.waitFor();
+      expect(await title.inputValue()).toBe(MARKUP);
+
+      valueOf(
+        await client.update(
+          'articles',
+          { id: document.id, version: document._version },
+          { title: `${MARKUP}<i>theirs</i>` },
+          { locale: 'hr' },
+        ),
+      );
+      await title.fill(`${MARKUP}<i>mine</i>`);
+      await page.getByRole('button', { name: 'Save' }).click();
+      const region = page.getByRole('region', { name: 'Another save changed this document' });
+      await region.waitFor();
+
+      expect(await region.getByRole('radio').count()).toBe(2);
+      await region.getByText(`It was: ${MARKUP}`, { exact: false }).waitFor();
+      await region.getByText(`Keep mine: ${MARKUP}<i>mine</i>`).first().waitFor();
+      await region.getByText(`Take the other: ${MARKUP}<i>theirs</i>`).first().waitFor();
+      expect(await page.locator('body').locator('img, b, i').count()).toBe(0);
+      expect(await page.title()).toBe('skela cms');
+      expect(admin.requests.filter((address) => address.endsWith('/admin/x'))).toEqual([]);
+      await done(admin, [/status of 412/]);
+    });
+  });
+
+  // React Aria writes a style of its own while an overlay is open on iOS,
+  // and the policy allows it by its hash (ADR 0130). No test in a simulated
+  // DOM, and no other browser test, runs that code.
+  describe('the style React Aria writes on iOS', () => {
+    const leave = async (admin: AdminPage): Promise<void> => {
+      await admin.page.getByRole('textbox', { name: /^Body/ }).fill('Nije spremljeno.');
+      await admin.page.getByRole('link', { name: 'Back to the list' }).click();
+      await admin.page.getByRole('alertdialog').waitFor();
+    };
+
+    test('is written while the dialog is open, and the policy lets it through', async () => {
+      const admin = await openForm(await create('Matcha'), { ...devices['iPhone 15'] }, true);
+      await leave(admin);
+
+      expect(await writtenStyles(admin.page)).toEqual([
+        '@layer { * { overscroll-behavior: contain; } }',
+        '@layer { [data-react-aria-pressable] { touch-action: pan-x pan-y pinch-zoom; } }',
+      ]);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await admin.page.getByRole('button', { name: 'Stay' }).tap();
+      await admin.page.getByRole('alertdialog').waitFor({ state: 'detached' });
+      await done(admin);
+    });
+
+    // Without this the test above could pass while proving nothing.
+    test('is not written on an emulated iPhone alone: the test above needs what it overrides', async () => {
+      const admin = await openForm(await create('Genmaicha'), { ...devices['iPhone 15'] }, false);
+      await leave(admin);
+
+      expect(await writtenStyles(admin.page)).toEqual([
+        '@layer { [data-react-aria-pressable] { touch-action: pan-x pan-y pinch-zoom; } }',
+      ]);
+      await done(admin);
+    });
+  });
+});

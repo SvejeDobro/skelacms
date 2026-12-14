@@ -14,7 +14,9 @@
 #   3. scans the delivery API on the server in production mode: the real
 #      headers, no admin API. REST from its OpenAPI document, then GraphQL
 #      from its schema;
-#   4. scans the admin API on the server in development mode, both again;
+#   4. scans the admin API on the server in development mode, both again,
+#      and the pages of the admin: ZAP follows the links of /admin and reads
+#      what every page and file answers with, its headers above all;
 #   5. reads each report: an alert of medium risk or higher fails, unless
 #      .github/zap/exceptions.json accepts it.
 #
@@ -211,6 +213,22 @@ scan() {
     zap-api-scan.py -t "openapi-$api.json" -f openapi -J "report-$api.json" -r "report-$api.html" -I
 }
 
+# scan_pages <URL>: the pages of the admin. The spider of ZAP starts at the
+# URL and follows what the page links to; the scan is passive, it reads the
+# answers and attacks nothing. The admin is one page of HTML and its
+# files, and what its script draws the spider does not see: this scan is
+# about the headers and the files, the browser tests are about the rest.
+scan_pages() {
+  if [[ -z "$WITH_ZAP" ]]; then
+    printf 'Skipped the scan of the pages of the admin (--without-zap).\n'
+    return 0
+  fi
+  docker run --rm --network host \
+    --volume "$DIR:/zap/wrk:rw" \
+    "$ZAP_IMAGE" \
+    zap-baseline.py -t "$1" -J report-admin-pages.json -r report-admin-pages.html -I
+}
+
 # How ZAP makes operations from the schema, said here and not left to its
 # defaults: a POST with a JSON body, the arguments in variables, a depth
 # within the limits of an operation (ADR 0122: depth 8), and only the
@@ -337,11 +355,13 @@ start_server development "$ADMIN_PORT" "$DIR/server-admin.log"
 node "$REPO_ROOT/scripts/write-openapi.ts" admin "$ADMIN" "$DIR/openapi-admin.json" "$FIRST" "$(cursor_of "$ADMIN")"
 scan admin
 scan_graphql admin "$ADMIN/graphql"
+scan_pages "http://127.0.0.1:$ADMIN_PORT/admin"
 stop_server
 answers "$DIR/server-admin.log"
 seen "$DIR/server-admin.log" '/admin/api/articles'
 if [[ -n "$WITH_ZAP" ]]; then
   generated "$DIR/server-admin.log" '/admin/api/graphql'
+  seen "$DIR/server-admin.log" '/admin'
 fi
 
 # --- The verdict --------------------------------------------------------------
@@ -357,4 +377,6 @@ for api in delivery admin; do
   printf 'GraphQL:\n'
   node "$REPO_ROOT/scripts/check-zap-report.ts" "$api" "$DIR/report-$api-graphql.json" "$EXCEPTIONS" || failed='yes'
 done
+printf 'The pages of the admin:\n'
+node "$REPO_ROOT/scripts/check-zap-report.ts" admin "$DIR/report-admin-pages.json" "$EXCEPTIONS" || failed='yes'
 if [[ -n "$failed" ]]; then exit 1; fi
