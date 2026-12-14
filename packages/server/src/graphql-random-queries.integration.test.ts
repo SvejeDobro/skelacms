@@ -221,7 +221,13 @@ describe.each(['delivery', 'admin'] as const)('random queries on the %s path', (
       { weight: 2, arbitrary: fc.constant(cursor) },
       { weight: 1, arbitrary: text },
     );
-    const seen = { lists: 0, documents: 0, refusedByTheDataLayer: 0, refusedBeforeItRan: 0 };
+    const seen = {
+      lists: 0,
+      documents: 0,
+      refusedByTheDataLayer: 0,
+      refusedBeforeItRan: 0,
+      refusedByTheParser: 0,
+    };
 
     await fc.assert(
       fc.asyncProperty(
@@ -237,6 +243,15 @@ describe.each(['delivery', 'admin'] as const)('random queries on the %s path', (
           const answer = await ask(api, variables);
           const { errors } = answer.body;
 
+          if (answer.status === 400) {
+            // The parser of the body refuses JSON with a "__proto__" key, or a
+            // "constructor" that holds a prototype, before GraphQL sees it
+            // (ADR 0099). That is a refusal of ours too, and the only 400 here.
+            expect(JSON.stringify(variables)).toMatch(/"__proto__"|"constructor"/);
+            expect(JSON.stringify(answer.body)).not.toMatch(/INTERNAL|DB_/);
+            seen.refusedByTheParser += 1;
+            return;
+          }
           expect([200, 422]).toContain(answer.status);
           if (errors !== undefined) {
             // No INTERNAL and no DB_ code: nothing sent reaches the driver as it came.
