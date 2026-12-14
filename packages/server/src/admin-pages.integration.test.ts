@@ -68,6 +68,41 @@ describe('the page of the admin', () => {
     }
   });
 
+  // ADR 0133: the pages are the routes of the application, a list in
+  // code. A reload of a list, or a link to one, is answered with the page.
+  test('the list of a collection is the same page, whatever the collection and the query', async () => {
+    const first = await (await fetched('/admin')).text();
+
+    for (const path of [
+      '/admin/collections/articles',
+      '/admin/collections/articles?locale=en&title=tea&after=eyJ2IjoxfQ',
+      '/admin/collections/no-such-collection',
+    ]) {
+      const response = await fetched(path);
+
+      expect(response.status, path).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(response.headers.get('content-security-policy')).toBe(ADMIN_PAGE_POLICY);
+      expect(await response.text()).toBe(first);
+    }
+  });
+
+  test('a path beside or below a page is no page', async () => {
+    for (const path of [
+      '/admin/collections',
+      '/admin/collections/',
+      '/admin/collections/articles/',
+      '/admin/collections/articles/extra',
+      '/admin/collections/articles%2fextra/more',
+      '/admin/collection/articles',
+    ]) {
+      const response = await fetched(path);
+
+      expect(response.status, path).toBe(404);
+      expect(((await response.json()) as { code: string }).code).toBe('NOT_FOUND');
+    }
+  });
+
   test('what the build wrote beside its files is not served, and no path climbs out of it', async () => {
     for (const path of [
       '/admin/index.html',

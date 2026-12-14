@@ -1,5 +1,11 @@
 // Unstable until v0.1 (plan repository, ADR 0134): the first slice is the
 // client of the admin API. The client for frontends is a later one.
+export type {
+  CollectionDescription,
+  FieldDescription,
+  OptionDescription,
+  ProjectDescription,
+} from '@skelacms/core';
 export { createAdminClient } from './admin-client.ts';
 export type {
   AdminClient,

@@ -1,11 +1,7 @@
 :root {
-  color-scheme: light dark;
-  font-family: system-ui, sans-serif;
   line-height: 1.5;
 }
 
-.shell {
-  margin: 0 auto;
-  max-width: 40rem;
-  padding: 2rem 1rem;
+body {
+  margin: 0;
 }

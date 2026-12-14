@@ -357,12 +357,18 @@ export async function buildServer(input: ServerInput): Promise<FastifyInstance> 
       await app.register((scope, _options, done) => {
         onlyKnownHosts(scope);
         for (const path of adminPages.paths) {
-          scope.get(path, (_request, reply) =>
-            reply
+          scope.get<{ Params: Record<string, string> }>(path, (request, reply) => {
+            // A parameter of a page is a segment with something in it: the
+            // router matches an empty one too, and that path is no page.
+            if (Object.values(request.params).some((segment) => segment === '')) {
+              reply.callNotFound();
+              return reply;
+            }
+            return reply
               .headers(adminPageHeaders('page'))
               .type('text/html; charset=utf-8')
-              .send(adminPages.build.page),
-          );
+              .send(adminPages.build.page);
+          });
         }
         for (const [path, file] of adminPages.build.files) {
           scope.get(path, (_request, reply) =>

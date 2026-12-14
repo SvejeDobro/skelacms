@@ -1,0 +1,114 @@
+import type { UiLanguage } from '../ui/ui-provider.tsx';
+
+// The texts of the interface (plan repository, ADR 0138): one module per
+// language, each a typed object with the same keys. A missing or an extra
+// key is a compile error, and so is a missing plural form.
+
+/** The categories `Intl.PluralRules` gives for cardinal numbers, per language. */
+export interface PluralCategories {
+  readonly en: 'one' | 'other';
+  readonly hr: 'one' | 'few' | 'other';
+}
+
+/** A sentence with a number: one whole sentence per category, `{count}` where the number goes. */
+export type Plural<Language extends UiLanguage> = Readonly<
+  Record<PluralCategories[Language], string>
+>;
+
+export interface Texts<Language extends UiLanguage> {
+  readonly appName: string;
+  readonly skipToContent: string;
+  readonly collections: string;
+  readonly language: string;
+  readonly languageNames: Readonly<Record<UiLanguage, string>>;
+  readonly contentLocale: string;
+  readonly loading: string;
+  readonly loadFailed: string;
+  readonly tryAgain: string;
+  readonly chooseCollection: string;
+  readonly noCollections: string;
+  readonly unknownCollection: string;
+  readonly unknownPage: string;
+  readonly requestRefused: string;
+  readonly columnTitle: string;
+  readonly columnStatus: string;
+  readonly columnUpdated: string;
+  readonly statuses: Readonly<Record<'draft' | 'published' | 'changed', string>>;
+  readonly untitled: string;
+  readonly filterByTitle: string;
+  readonly firstPage: string;
+  readonly nextPage: string;
+  readonly emptyList: string;
+  readonly emptyFiltered: string;
+  readonly documentsShown: Plural<Language>;
+}
+
+const LOCALES: Readonly<Record<UiLanguage, string>> = { en: 'en-US', hr: 'hr-HR' };
+
+/** The locale `Intl` formats in, for a language of the interface. */
+export function localeOf(language: UiLanguage): string {
+  return LOCALES[language];
+}
+
+/**
+ * The sentence for a number, in the form its language asks for. The forms
+ * are whole sentences; nothing is joined from pieces.
+ */
+export function plural<Language extends UiLanguage>(
+  language: Language,
+  forms: Plural<Language>,
+  count: number,
+): string {
+  const category = new Intl.PluralRules(localeOf(language)).select(count);
+  // Every language has `other`; the type of the forms says which others it has.
+  const all: Readonly<Partial<Record<Intl.LDMLPluralRule, string>>> = forms;
+  const sentence = all[category] ?? all.other ?? '';
+  return sentence.replace('{count}', new Intl.NumberFormat(localeOf(language)).format(count));
+}
+
+/** A moment, as the language of the interface writes a date and a time. */
+export function formatMoment(language: UiLanguage, iso: string): string {
+  const moment = new Date(iso);
+  if (Number.isNaN(moment.getTime())) return '';
+  return new Intl.DateTimeFormat(localeOf(language), {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(moment);
+}
+
+/**
+ * A label of a collection, a field or an option, from its definition (ADR
+ * 0022): in the language of the interface, else in English, else the name.
+ */
+export function labelOf(
+  label: Readonly<Record<string, string>> | undefined,
+  language: UiLanguage,
+  name: string,
+): string {
+  const own = label?.[language];
+  if (own !== undefined && own !== '') return own;
+  const english = label?.['en'];
+  return english !== undefined && english !== '' ? english : name;
+}
+
+const LANGUAGES: readonly UiLanguage[] = ['en', 'hr'];
+
+export function isLanguage(value: unknown): value is UiLanguage {
+  return LANGUAGES.some((language) => language === value);
+}
+
+/**
+ * The language of the interface: the preference, then the first language
+ * of the browser that we have, then English.
+ */
+export function chooseLanguage(
+  preference: UiLanguage | undefined,
+  browser: readonly string[],
+): UiLanguage {
+  if (preference !== undefined) return preference;
+  for (const tag of browser) {
+    const primary = tag.toLowerCase().split('-')[0];
+    if (isLanguage(primary)) return primary;
+  }
+  return 'en';
+}
