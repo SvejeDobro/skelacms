@@ -114,7 +114,12 @@ export interface StorageModelResult {
   readonly model: StorageModel | undefined;
 }
 
-/** Whether a column key is that of a field. System columns are keyed by their name. */
+/**
+ * Whether a column key is that of a field. System columns are keyed by
+ * their name. A field may own several columns (ADR 0156): the key of its
+ * first is its id, the key of a further one its id, a slash and a suffix,
+ * and `fieldIdOf` gives the field of either.
+ */
 export function isFieldKey(key: string): boolean {
   return key.startsWith('fld_');
 }
@@ -211,6 +216,8 @@ function checkName(collectionId: string, fieldId: string, check: CheckRule): str
       return OBJECT_NAMES.enumOptions(collectionId, fieldId);
     case 'range':
       return OBJECT_NAMES.range(collectionId, fieldId);
+    case 'together':
+      return OBJECT_NAMES.together(collectionId, fieldId);
   }
 }
 
@@ -502,7 +509,9 @@ function normalizeConstraint(constraint: StorageConstraint): StorageConstraint {
     case 'check': {
       const check = constraint.check;
       const rule: CheckRule =
-        check.rule === 'maxLength'
+        check.rule === 'together'
+          ? { rule: check.rule, columns: [...check.columns] }
+          : check.rule === 'maxLength'
           ? { rule: check.rule, column: check.column, max: check.max }
           : check.rule === 'oneOf'
             ? { rule: check.rule, column: check.column, values: [...check.values] }
@@ -521,7 +530,14 @@ function normalizeConstraint(constraint: StorageConstraint): StorageConstraint {
 
 /**
  * A model with its keys in one fixed order, and nothing in it but what a
- * model has. A model read from a snapshot file has the key order of that
+ * model has.
+ *
+ * **How the model grows (ADR 0156):** a member added to the model after
+ * the ones written here is left out of this form when it is empty (a list
+ * without entries, or the value a model without the feature has). A model
+ * that does not use the new thing then has the hash it had, and no
+ * snapshot or migration of any installation changes. The members below
+ * are written as they are, also when empty. A model read from a snapshot file has the key order of that
  * file; the storage hash and the text of a snapshot must not depend on it.
  */
 export function normalizeStorageModel(model: StorageModel): StorageModel {

@@ -1,7 +1,16 @@
 import type { CollectionDefinition } from '../../../schema/collection-definition.ts';
 import type { FieldDefinition } from '../../../schema/field-definition.ts';
 import { articles } from '../../../testing/collections/articles/collection.ts';
-import { buildStorageModel, type StorageModel, type StorageTable } from '../storage-model.ts';
+import { compareText } from '../../compare-text.ts';
+import { furtherColumnKey, furtherColumnName, OBJECT_NAMES } from '../database-names.ts';
+import {
+  buildStorageModel,
+  type StorageColumn,
+  type StorageConstraint,
+  type StorageModel,
+  type StorageSchema,
+  type StorageTable,
+} from '../storage-model.ts';
 
 // Helpers for the tests of the migration engine.
 
@@ -32,6 +41,96 @@ export function tableOf(model: StorageModel, schema: string, name: string): Stor
 
 export const columnNamesOf = (table: StorageTable): string[] =>
   table.columns.map((column) => column.name);
+
+/** The largest amount of a money field: what a client can turn into a number (ADR 0149). */
+export const MAX_AMOUNT = Number.MAX_SAFE_INTEGER;
+
+export interface MoneyField {
+  readonly id: string;
+  /** The name of its first column. */
+  readonly name: string;
+  readonly currencies?: readonly string[];
+  readonly isPrivate?: boolean;
+}
+
+/**
+ * What a money field puts into a table, built by hand **exactly as ADR 0149
+ * says** (plan repository, ADR 0156): the amount as `bigint`, the currency
+ * as `text COLLATE "C"` in a further column of the same field, the range of
+ * the amount, the currency as one of a list, and "both empty or both set".
+ *
+ * No field type builds this yet. When `money` does, a test holds its model
+ * equal to this one, so the migration engine was tested on the real shape.
+ */
+export function moneyStorage(
+  collectionId: string,
+  field: MoneyField,
+): { readonly columns: StorageColumn[]; readonly constraints: StorageConstraint[] } {
+  const currency = furtherColumnName(field.name, 'currency');
+  return {
+    columns: [
+      {
+        key: field.id,
+        name: field.name,
+        type: 'bigint',
+        isNullable: true,
+        default: null,
+        collation: null,
+      },
+      {
+        key: furtherColumnKey(field.id, 'currency'),
+        name: currency,
+        type: 'text',
+        isNullable: true,
+        default: null,
+        collation: 'C',
+      },
+    ],
+    constraints: [
+      {
+        kind: 'check',
+        name: OBJECT_NAMES.range(collectionId, field.id),
+        check: { rule: 'range', column: field.name, min: -MAX_AMOUNT, max: MAX_AMOUNT },
+      },
+      {
+        kind: 'check',
+        name: `${collectionId}_${field.id}_currency_check`,
+        check: { rule: 'oneOf', column: currency, values: [...(field.currencies ?? ['EUR', 'USD'])] },
+      },
+      {
+        kind: 'check',
+        name: OBJECT_NAMES.together(collectionId, field.id),
+        check: { rule: 'together', columns: [field.name, currency] },
+      },
+    ],
+  };
+}
+
+/** A model with money fields added to the main tables of a collection, sorted as a built model is. */
+export function withMoney(
+  model: StorageModel,
+  collectionId: string,
+  ...fields: MoneyField[]
+): StorageModel {
+  const inSchema = (schema: StorageSchema): MoneyField[] =>
+    fields.filter((field) => schema === 'content' || field.isPrivate !== true);
+  return {
+    ...model,
+    tables: model.tables.map((table) => {
+      if (table.key !== collectionId) return table;
+      const added = inSchema(table.schema).map((field) => moneyStorage(collectionId, field));
+      return {
+        ...table,
+        columns: [...table.columns, ...added.flatMap((one) => one.columns)].sort((left, right) =>
+          left.name === 'id' ? -1 : right.name === 'id' ? 1 : compareText(left.name, right.name),
+        ),
+        constraints: [...table.constraints, ...added.flatMap((one) => one.constraints)].sort(
+          (left, right) => compareText(left.name, right.name),
+        ),
+      };
+    }),
+  };
+}
 
 export const ARTICLES = articles;
 export const ARTICLE_FIELDS = articles.fields;

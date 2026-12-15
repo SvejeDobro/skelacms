@@ -2,7 +2,7 @@ import { SLUG_PATTERN } from './migration-sql.ts';
 import type { CatalogConstraint, CatalogIndex, CatalogRelation } from './read-catalog.ts';
 import type { ColumnDefault, StorageConstraint, StorageIndex, StorageModel, StorageTable } from './storage-model.ts';
 import { compareText } from '../compare-text.ts';
-import type { CheckRule, ColumnType } from './storage-column.ts';
+import { checkColumns, type CheckRule, type ColumnType } from './storage-column.ts';
 
 // The comparison of a database with a storage model (plan repository, ADR
 // 0050): the runner makes it before and after every migration, and the
@@ -29,6 +29,7 @@ const TYPES: Readonly<Record<ColumnType, string>> = {
   text: 'text',
   date: 'date',
   integer: 'integer',
+  bigint: 'bigint',
   boolean: 'boolean',
   'timestamptz(3)': 'timestamp(3) with time zone',
 };
@@ -115,6 +116,9 @@ function skip(text: string, at: number, ...oneOf: string[]): number | undefined 
  * - "c" <> ''                          is  CHECK ((c <> ''::text))
  * - "c" >= 1 AND "c" <= 5              is  CHECK (((c >= 1) AND (c <= 5)))
  * - "c" >= -5                          is  CHECK ((c >= '-5'::integer))
+ * - a limit of a bigint column past 32 bits is  '9007199254740991'::bigint
+ * - ("a" IS NULL) = ("b" IS NULL)      is  CHECK (((a IS NULL) = (b IS NULL)))
+ * - the same for three columns         is  CHECK ((((a IS NULL) = (b IS NULL)) AND ((a IS NULL) = (c IS NULL))))
  *
  * A function or a collation is written with its schema when something in
  * the search path hides it, so both spellings are read.
@@ -180,12 +184,18 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
       : undefined;
   };
 
-  // A whole number as PostgreSQL writes it back: 5, or '-5'::integer.
+  // A whole number as PostgreSQL writes it back: 5, '-5'::integer, and for
+  // a bigint column a number past 32 bits as '9007199254740991'::bigint.
   const wholeNumber = (at: number): { value: number; end: number } | undefined => {
-    const found = /^(?:(0|[1-9][0-9]{0,9})|'(-[1-9][0-9]{0,9})'::integer)/.exec(definition.slice(at));
-    const digits = found?.[1] ?? found?.[2];
+    const found =
+      /^(?:(0|[1-9][0-9]{0,15})(?![0-9])|'(-[1-9][0-9]{0,9})'::integer|'(-?[1-9][0-9]{0,15})'::bigint)/.exec(
+        definition.slice(at),
+      );
+    const digits = found?.[1] ?? found?.[2] ?? found?.[3];
     if (found === null || digits === undefined) return undefined;
     const value = Number(digits);
+    // PostgreSQL writes a number as a bigint only when it does not fit 32 bits.
+    if (found[3] !== undefined && Math.abs(value) <= 2_147_483_648) return undefined;
     return Number.isSafeInteger(value) ? { value, end: at + found[0].length } : undefined;
   };
 
@@ -225,7 +235,43 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
     return { rule: 'range', column: first.column, min: first.min, max: second.max };
   };
 
-  return maxLength() ?? slugFormat() ?? notEmpty() ?? oneOf() ?? range();
+  // One pair, "(a IS NULL) = (b IS NULL)", from a position.
+  const pair = (at: number): { first: string; other: string; end: number } | undefined => {
+    const open = skip(definition, at, '(');
+    const first = open === undefined ? undefined : readIdentifier(definition, open);
+    const equals = first === undefined ? undefined : skip(definition, first.end, ' IS NULL) = (');
+    const other = equals === undefined ? undefined : readIdentifier(definition, equals);
+    const end = other === undefined ? undefined : skip(definition, other.end, ' IS NULL)');
+    if (first === undefined || other === undefined || end === undefined) return undefined;
+    return { first: first.value, other: other.value, end };
+  };
+
+  const together = (): CheckRule | undefined => {
+    const one = skip(definition, 0, 'CHECK ((');
+    const only = one === undefined ? undefined : pair(one);
+    if (only !== undefined && definition.slice(only.end) === '))') {
+      return only.first === only.other
+        ? undefined
+        : { rule: 'together', columns: [only.first, only.other] };
+    }
+    // Several pairs, each of the first column with another one.
+    let at = skip(definition, 0, 'CHECK (((');
+    const columns: string[] = [];
+    while (at !== undefined) {
+      const next = pair(at);
+      if (next === undefined) return undefined;
+      if (columns.length === 0) columns.push(next.first);
+      if (next.first !== columns[0] || columns.includes(next.other)) return undefined;
+      columns.push(next.other);
+      if (definition.slice(next.end) === ')))') {
+        return columns.length > 2 ? { rule: 'together', columns } : undefined;
+      }
+      at = skip(definition, next.end, ') AND (');
+    }
+    return undefined;
+  };
+
+  return maxLength() ?? slugFormat() ?? notEmpty() ?? oneOf() ?? range() ?? together();
 }
 
 const list = (names: readonly string[]): string => names.join(', ');
@@ -260,6 +306,9 @@ function describeConstraint(table: StorageTable, constraint: StorageConstraint):
       if (check.rule === 'notEmpty') {
         return 'a check that ' + check.column + ' is not the empty string';
       }
+      if (check.rule === 'together') {
+        return 'a check that ' + list(check.columns) + ' are all empty or all set';
+      }
       if (check.rule === 'range') {
         return (
           'a check that ' +
@@ -276,9 +325,15 @@ function describeConstraint(table: StorageTable, constraint: StorageConstraint):
 }
 
 function sameRule(found: CheckRule | undefined, expected: CheckRule): boolean {
-  if (found?.rule !== expected.rule || found.column !== expected.column) {
-    return false;
+  if (found?.rule !== expected.rule) return false;
+  if (expected.rule === 'together') {
+    // "All empty or none" is a property of the set: no order of the columns means anything.
+    return (
+      found.rule === 'together' &&
+      sameList([...found.columns].sort(compareText), [...expected.columns].sort(compareText))
+    );
   }
+  if (found.rule === 'together' || found.column !== expected.column) return false;
   if (expected.rule === 'maxLength')
     return found.rule === 'maxLength' && found.max === expected.max;
   if (expected.rule === 'range') {
@@ -325,7 +380,11 @@ function sameConstraint(
     case 'check':
       return (
         found.kind === 'c' &&
-        sameList(found.columns, [expected.check.column]) &&
+        // The columns the catalog says the constraint is on, whatever its expression says.
+        sameList(
+          [...found.columns].sort(compareText),
+          [...checkColumns(expected.check)].sort(compareText),
+        ) &&
         sameRule(readCheckDefinition(found.definition), expected.check)
       );
   }

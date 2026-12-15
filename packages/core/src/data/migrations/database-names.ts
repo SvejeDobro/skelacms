@@ -1,4 +1,5 @@
 import { toSnakeCase } from '../../schema/validation/identifiers.ts';
+import type { ColumnSuffix } from './storage-column.ts';
 
 // The names of database objects (plan repository, ADR 0026, 0042, 0053).
 //
@@ -30,6 +31,30 @@ export function columnName(fieldName: string): string {
   return toSnakeCase(fieldName);
 }
 
+/**
+ * The name of a further column of a field (ADR 0156): the name of its first
+ * column, an underscore and the suffix. A name, so it needs no quoting to
+ * be read; the key of the column is another thing (`furtherColumnKey`).
+ */
+export function furtherColumnName(firstColumn: string, suffix: ColumnSuffix): string {
+  return `${firstColumn}_${suffix}`;
+}
+
+/**
+ * The key of a further column of a field in the storage model (ADR 0156):
+ * the id of the field, a slash and the suffix. The first column of a field
+ * has the id alone, as it always had, so no model of one-column fields
+ * changed its hash.
+ */
+export function furtherColumnKey(fieldId: string, suffix: ColumnSuffix): string {
+  return `${fieldId}/${suffix}`;
+}
+
+/** The field a column belongs to, from its key; for a system column, the key itself. */
+export function fieldIdOf(columnKey: string): string {
+  return columnKey.split('/')[0] ?? columnKey;
+}
+
 /** Names of the constraints and indexes of a collection's tables. */
 export const OBJECT_NAMES = {
   mainPrimaryKey: (collectionId: string) => `${collectionId}_pk`,
@@ -46,6 +71,9 @@ export const OBJECT_NAMES = {
   enumOptions: (collectionId: string, fieldId: string) =>
     `${collectionId}_${fieldId}_options_check`,
   range: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_range_check`,
+  /** The columns of a field that are empty together or set together (ADR 0156). */
+  together: (collectionId: string, fieldId: string) =>
+    `${collectionId}_${fieldId}_together_check`,
   unique: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_key`,
   /** The two indexes of `index: true` (ADR 0100). */
   ascending: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_asc_idx`,

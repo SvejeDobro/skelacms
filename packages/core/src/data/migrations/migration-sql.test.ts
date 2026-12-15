@@ -3,7 +3,13 @@ import { describe, expect, test } from 'vitest';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import { diffStorageModels } from './diff-storage.ts';
 import { renderMigrationSql } from './migration-sql.ts';
-import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './testing/storage-fixtures.ts';
+import {
+  ARTICLE_FIELDS,
+  ARTICLES,
+  articlesWith,
+  modelOf,
+  withMoney,
+} from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
 
 const { title, slug, body, status, publishedOn, internalNotes } = ARTICLE_FIELDS;
@@ -447,6 +453,54 @@ describe('a hostile name or value stays a name or a value', () => {
     // It is inside a quoted identifier wherever it appears. What the runner
     // does with braces inside quotes is the runner's rule (ADR 0051).
     expect(commands(sql)).not.toContain('owner');
+  });
+
+  // A field with two columns, built by hand as ADR 0149 has it (ADR 0156):
+  // its names reach a second column, and a CHECK over both.
+  test.each(HOSTILE_NAMES)(
+    'a field of two columns with the name %j gives the same commands as a harmless name',
+    (name) => {
+      const base = modelOf(ARTICLES);
+      const between = (field: string): string =>
+        commands(
+          sqlBetween(base, withMoney(base, ARTICLES.id, { id: 'fld_pricepri', name: field })),
+        );
+      expect(between(name)).toBe(between('price'));
+      expect(between(name)).not.toMatch(/schema/i);
+    },
+  );
+
+  test.each([[[]], [['price']]])(
+    'columns that are set together are two or more: %j never reaches SQL',
+    (columns) => {
+      expect(() =>
+        renderMigrationSql([
+          {
+            kind: 'addConstraint',
+            schema: 'content',
+            table: 'articles',
+            constraint: { kind: 'check', name: 'c', check: { rule: 'together', columns } },
+          },
+        ]),
+      ).toThrow(TypeError);
+    },
+  );
+
+  test('a limit of an amount that is no whole number never reaches SQL', () => {
+    expect(() =>
+      renderMigrationSql([
+        {
+          kind: 'addConstraint',
+          schema: 'content',
+          table: 'articles',
+          constraint: {
+            kind: 'check',
+            name: 'c',
+            check: { rule: 'range', column: 'price', max: 9_007_199_254_740_992 },
+          },
+        },
+      ]),
+    ).toThrow(TypeError);
   });
 
   test('a length that is not a whole number never reaches SQL', () => {

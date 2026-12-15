@@ -4,7 +4,7 @@ import { compareCatalog, readCheckDefinition } from './compare-catalog.ts';
 import { SLUG_PATTERN } from './migration-sql.ts';
 import type { CatalogRelation } from './read-catalog.ts';
 import { ARTICLES, modelOf } from './testing/storage-fixtures.ts';
-import { EMPTY_STORAGE_MODEL } from './storage-model.ts';
+import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
 
 // The forms below are what PostgreSQL 18 gives back for the SQL we
 // generate. That they really are is proved against a real database in
@@ -113,6 +113,67 @@ describe('reading the definition of a CHECK', () => {
     'CHECK (((count + 1) >= 1))',
   ])('%s is not read as the limits of a number', (definition) => {
     expect(readCheckDefinition(definition)?.rule).not.toBe('range');
+  });
+
+  test('the limits of a 64-bit number, which PostgreSQL writes as a bigint past 32 bits', () => {
+    expect(
+      readCheckDefinition(
+        "CHECK (((price >= '-9007199254740991'::bigint) AND (price <= '9007199254740991'::bigint)))",
+      ),
+    ).toEqual({
+      rule: 'range',
+      column: 'price',
+      min: -9_007_199_254_740_991,
+      max: 9_007_199_254_740_991,
+    });
+    expect(readCheckDefinition("CHECK ((price <= '2147483649'::bigint))")).toEqual({
+      rule: 'range',
+      column: 'price',
+      max: 2_147_483_649,
+    });
+  });
+
+  test.each([
+    // Past what a number holds exactly, a number of 32 bits written as a bigint, and other casts.
+    "CHECK ((price <= '9007199254740992'::bigint))",
+    "CHECK ((price <= '99999999999999999'::bigint))",
+    "CHECK ((price <= '5'::bigint))",
+    "CHECK ((price <= '2147483648'::bigint))",
+    "CHECK ((price <= '09007199254740991'::bigint))",
+    "CHECK ((price <= '9007199254740991'::numeric))",
+    "CHECK ((price <= ('9007199254740991'::bigint + 1)))",
+  ])('%s is not read as the limits of a 64-bit number', (definition) => {
+    expect(readCheckDefinition(definition)).toBeUndefined();
+  });
+
+  test('columns that are empty together or set together: two, and more', () => {
+    expect(
+      readCheckDefinition('CHECK (((price IS NULL) = (price_currency IS NULL)))'),
+    ).toEqual({ rule: 'together', columns: ['price', 'price_currency'] });
+    expect(
+      readCheckDefinition(
+        'CHECK ((((a IS NULL) = (b IS NULL)) AND ((a IS NULL) = ("order" IS NULL))))',
+      ),
+    ).toEqual({ rule: 'together', columns: ['a', 'b', 'order'] });
+  });
+
+  test.each([
+    // What only looks like it: the opposite, another operator, a column with itself,
+    // pairs that do not share their first column, one named twice, and anything after.
+    'CHECK (((price IS NULL) = (price_currency IS NOT NULL)))',
+    'CHECK (((price IS NOT NULL) = (price_currency IS NOT NULL)))',
+    'CHECK (((price IS NULL) <> (price_currency IS NULL)))',
+    'CHECK (((price IS NULL) = (price IS NULL)))',
+    'CHECK (((price IS NULL) OR (price_currency IS NULL)))',
+    'CHECK (((price IS NULL) = (price_currency IS NULL))) NOT VALID',
+    'CHECK ((((price IS NULL) = (price_currency IS NULL)) OR true))',
+    'CHECK ((((a IS NULL) = (b IS NULL)) AND ((b IS NULL) = (c IS NULL))))',
+    'CHECK ((((a IS NULL) = (b IS NULL)) AND ((a IS NULL) = (b IS NULL))))',
+    'CHECK ((((a IS NULL) = (b IS NULL)) OR ((a IS NULL) = (c IS NULL))))',
+    'CHECK ((((a IS NULL) = (b IS NULL)) AND ((a IS NULL) = (c IS NULL)) AND true))',
+    'CHECK (((lower(price) IS NULL) = (price_currency IS NULL)))',
+  ])('%s is not read as columns that are set together', (definition) => {
+    expect(readCheckDefinition(definition)).toBeUndefined();
   });
 
   test('a column whose name PostgreSQL quotes', () => {
@@ -944,5 +1005,61 @@ describe('what a snapshot has none of, so there must be none', () => {
       'content.articles has row security switched on or forced, and a snapshot has none',
       'the policy own_rows on content.articles__locales is in the database, and a snapshot has no policies',
     ]);
+  });
+});
+
+// The columns of "together" are compared twice (plan repository, ADR 0156):
+// those the catalog says the constraint is on, and those its expression
+// names. PostgreSQL derives the first from the second, so on a database no
+// change breaks only one of them; here a row of the catalog is put together
+// by hand, so that each comparison stands on its own.
+describe('columns that are set together: the list of the catalog and the expression are each compared', () => {
+  const NAME = 'col_7d5ycgx6_fld_y93kweyg_together_check';
+  const WITH_RULE: StorageModel = {
+    ...MODEL,
+    tables: MODEL.tables.map((table) =>
+      table.schema === 'content' && table.name === 'articles'
+        ? {
+            ...table,
+            constraints: [
+              ...table.constraints,
+              {
+                kind: 'check',
+                name: NAME,
+                check: { rule: 'together', columns: ['published_on', 'status'] },
+              },
+            ],
+          }
+        : table,
+    ),
+  };
+  const found = (columns: string[], second: string): string[] => {
+    const copy = structuredClone(DATABASE);
+    main(copy).constraints.push({
+      name: NAME,
+      kind: 'c',
+      definition: 'CHECK (((published_on IS NULL) = (' + second + ' IS NULL)))',
+      isPlain: true,
+      columns,
+      references: null,
+    });
+    return compareCatalog(WITH_RULE, copy);
+  };
+
+  test('both say what the model says: no difference, in either order of the list', () => {
+    expect(found(['published_on', 'status'], 'status')).toEqual([]);
+    expect(found(['status', 'published_on'], 'status')).toEqual([]);
+  });
+
+  test.each([
+    ['the list names another column, and the expression the right ones', ['published_on', 'internal_notes'], 'status'],
+    ['the list names the right columns, and the expression another one', ['published_on', 'status'], 'internal_notes'],
+    ['the list names one column more', ['published_on', 'status', 'internal_notes'], 'status'],
+    ['the list names one column only', ['published_on'], 'status'],
+  ])('a difference when %s', (_what, columns, second) => {
+    const differences = found(columns, second);
+    expect(differences).toHaveLength(1);
+    expect(differences[0]).toContain(NAME + ' on content.articles is CHECK');
+    expect(differences[0]).toContain('published_on, status are all empty or all set');
   });
 });

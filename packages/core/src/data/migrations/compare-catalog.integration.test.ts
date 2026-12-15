@@ -10,7 +10,9 @@ import { readCatalog } from './read-catalog.ts';
 import { fillRolePlaceholders } from './role-placeholders.ts';
 import { createSql, modelOfSpecs, QUIET } from './testing/storage-specs.ts';
 import { collectionSpecs, noise } from './testing/storage-arbitraries.ts';
-import { ARTICLES, articlesWith, modelOf } from './testing/storage-fixtures.ts';
+import { ARTICLES, articlesWith, modelOf, withMoney } from './testing/storage-fixtures.ts';
+import { diffStorageModels } from './diff-storage.ts';
+import { renderMigrationSql } from './migration-sql.ts';
 import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
 
 // The comparison of a real database with a storage model (plan repository,
@@ -287,9 +289,15 @@ describe('generated models, made in a real database and read back', () => {
         });
         expect(differences).toEqual([]);
       }),
-      { numRuns: 60 },
+      { numRuns: 400 },
     );
-  });
+    // An exception, with its reason and its condition. 400 models are made
+    // in the database. Alone that takes about two seconds; in a full run,
+    // beside the other files, it has passed the default of five, and the
+    // test after it then fails on its tables. It holds until the property
+    // tests on the database are isolated from one another (each over its
+    // own names, cleaning up after itself), and is looked at again then.
+  }, 60_000);
 
   test('against another model there is a difference exactly when the two differ in what is compared', async () => {
     await fc.assert(
@@ -978,4 +986,201 @@ describe('what the comparison does not see, and is known not to', () => {
   ])('%s', async (_what, sql) => {
     expect(await afterChange(sql)).toEqual([]);
   });
+});
+
+// A field that owns two columns (plan repository, ADR 0156), on the model of
+// a money field built by hand as ADR 0149 has it.
+describe('a field with two columns', () => {
+  const PRICE = { id: 'fld_pricepri', name: 'price' } as const;
+  const WITH_PRICE = withMoney(ARTICLES_MODEL, ARTICLES.id, PRICE);
+  const NOTHING_RETIRED = { retired: new Set<string>() };
+
+  /** Applies the difference of two models, as a migration would. */
+  async function migrate(from: StorageModel, to: StorageModel, retired = NOTHING_RETIRED) {
+    const { problems, operations } = diffStorageModels(from, to, retired);
+    expect(problems).toEqual([]);
+    await deploy.query(fillRolePlaceholders('test.sql', renderMigrationSql(operations), roles));
+  }
+
+  const afterPrice = (sql: string): Promise<string[]> =>
+    rolledBack(async () => {
+      await create(WITH_PRICE);
+      if (sql !== '') await deploy.query(sql);
+      return compareCatalog(WITH_PRICE, await readCatalog(deploy, roles));
+    });
+
+  test('created with its table, or added to it by a migration, the database is what the model says', async () => {
+    expect(await afterPrice('')).toEqual([]);
+    expect(
+      await rolledBack(async () => {
+        await create(ARTICLES_MODEL);
+        await migrate(ARTICLES_MODEL, WITH_PRICE);
+        return compareCatalog(WITH_PRICE, await readCatalog(deploy, roles));
+      }),
+    ).toEqual([]);
+  });
+
+  test('its checks, as PostgreSQL gives them back, are read as the model has them', async () => {
+    const relations = await rolledBack(async () => {
+      await create(WITH_PRICE);
+      return readCatalog(deploy, roles);
+    });
+    const main = relations.find(
+      (relation) => relation.schema === 'content' && relation.name === 'articles',
+    );
+    expect(
+      main?.constraints
+        .filter((constraint) => constraint.name.includes(PRICE.id))
+        .map((constraint) => [constraint.columns, constraint.definition]),
+    ).toEqual([
+      [['price_currency'], "CHECK ((price_currency = ANY (ARRAY['EUR'::text, 'USD'::text])))"],
+      [
+        ['price'],
+        "CHECK (((price >= '-9007199254740991'::bigint) AND (price <= '9007199254740991'::bigint)))",
+      ],
+      [['price', 'price_currency'], 'CHECK (((price IS NULL) = (price_currency IS NULL)))'],
+    ]);
+  });
+
+  test('the database holds "both empty or both set", and the limits of the amount', async () => {
+    const insert = (price: string, currency: string): Promise<string> =>
+      rolledBack(async () => {
+        await create(WITH_PRICE);
+        try {
+          await deploy.query(
+            `insert into content.articles (_created_at, _updated_at, _version, price, price_currency) values (now(), now(), 1, ${price}, ${currency})`,
+          );
+          return 'stored';
+        } catch (error) {
+          return (error as { constraint?: string }).constraint ?? 'another error';
+        }
+      });
+    const name = (rule: string): string => `${ARTICLES.id}_${PRICE.id}_${rule}_check`;
+
+    expect(await insert('null', 'null')).toBe('stored');
+    expect(await insert('1999', "'EUR'")).toBe('stored');
+    expect(await insert('9007199254740991', "'USD'")).toBe('stored');
+    expect(await insert('1999', 'null')).toBe(name('together'));
+    expect(await insert('null', "'EUR'")).toBe(name('together'));
+    expect(await insert('1999', "'HRK'")).toBe(name('currency'));
+    expect(await insert('9007199254740992', "'EUR'")).toBe(name('range'));
+    expect(await insert('-9007199254740992', "'EUR'")).toBe(name('range'));
+  });
+
+  test.each([
+    [
+      'the check that holds the two together is dropped',
+      `alter table content.articles drop constraint "${ARTICLES.id}_fld_pricepri_together_check"`,
+      /together_check on content\.articles is missing \(a check that price, price_currency are all empty or all set\)/,
+    ],
+    [
+      'the check is replaced by one that only looks like it',
+      `alter table content.articles drop constraint "${ARTICLES.id}_fld_pricepri_together_check", add constraint "${ARTICLES.id}_fld_pricepri_together_check" check ((price is null) = (price_currency is not null))`,
+      /together_check on content\.articles is CHECK/,
+    ],
+    [
+      'the check is replaced by one that holds the amount together with another column',
+      `alter table content.articles drop constraint "${ARTICLES.id}_fld_pricepri_together_check", add constraint "${ARTICLES.id}_fld_pricepri_together_check" check ((price is null) = (status is null))`,
+      /together_check on content\.articles is CHECK/,
+    ],
+    [
+      'the amount is made a 32-bit number',
+      `alter table content.articles drop constraint "${ARTICLES.id}_fld_pricepri_range_check", alter column price type integer`,
+      /price has the type integer, and the snapshot says bigint/,
+    ],
+    [
+      'the currency loses its collation',
+      'alter table content.articles alter column price_currency type text collate "default"',
+      /price_currency has the collation of the database|price_currency has the collation default/,
+    ],
+    [
+      'the currency column is dropped by hand',
+      'alter table content.articles drop column price_currency',
+      /the column content\.articles\.price_currency is missing/,
+    ],
+  ])('a difference is found when %s', async (_what, sql, expected) => {
+    const differences = await afterPrice(sql);
+    expect(differences.some((difference) => expected.test(difference))).toBe(true);
+  });
+
+  test('PostgreSQL drops the checks of a field with the first of its columns: retiring it leaves the model before', async () => {
+    const differences = await rolledBack(async () => {
+      await create(WITH_PRICE);
+      await migrate(WITH_PRICE, ARTICLES_MODEL, { retired: new Set([PRICE.id]) });
+      return compareCatalog(ARTICLES_MODEL, await readCatalog(deploy, roles));
+    });
+    expect(differences).toEqual([]);
+  });
+
+  test('renamed while a new field takes the freed name: the values stay with their field, in both columns', async () => {
+    const after = withMoney(
+      ARTICLES_MODEL,
+      ARTICLES.id,
+      { ...PRICE, name: 'cost' },
+      { id: 'fld_newprice', name: 'price' },
+    );
+    const result = await rolledBack(async () => {
+      await create(WITH_PRICE);
+      await deploy.query(
+        "insert into content.articles (_created_at, _updated_at, _version, price, price_currency) values (now(), now(), 1, 1999, 'EUR'), (now(), now(), 1, null, null)",
+      );
+      await migrate(WITH_PRICE, after);
+      const rows = await deploy.query<Record<string, string | null>>(
+        'select cost, cost_currency, price, price_currency from content.articles order by cost nulls last',
+      );
+      return {
+        rows: rows.rows,
+        differences: compareCatalog(after, await readCatalog(deploy, roles)),
+      };
+    });
+
+    expect(result.differences).toEqual([]);
+    // The driver gives a bigint as text.
+    expect(result.rows).toEqual([
+      { cost: '1999', cost_currency: 'EUR', price: null, price_currency: null },
+      { cost: null, cost_currency: null, price: null, price_currency: null },
+    ]);
+  });
+
+  // Any set of such fields to any other: added, renamed, made private or
+  // public, retired, with names that take over one another. What the
+  // difference does not refuse, it writes so that the database is the model.
+  test('from any set of such fields to any other, the migration leaves what the model says, or is refused whole', async () => {
+    const field = fc.record({
+      id: fc.constantFrom('fld_moneyaaa', 'fld_moneybbb', 'fld_moneyccc'),
+      name: fc.constantFrom('price', 'cost', 'fee'),
+      isPrivate: fc.boolean(),
+      currencies: fc.constantFrom(['EUR'], ['EUR', 'USD']),
+    });
+    const fields = fc.uniqueArray(field, { maxLength: 3, selector: (one) => one.id }).filter(
+      (list) => new Set(list.map((one) => one.name)).size === list.length,
+    );
+    let applied = 0;
+
+    await fc.assert(
+      fc.asyncProperty(fields, fields, async (earlier, later) => {
+        const from = withMoney(ARTICLES_MODEL, ARTICLES.id, ...earlier);
+        const to = withMoney(ARTICLES_MODEL, ARTICLES.id, ...later);
+        const diff = diffStorageModels(from, to, {
+          retired: new Set(earlier.map((one) => one.id)),
+        });
+        if (diff.problems.length > 0) {
+          expect(diff.operations).toEqual([]);
+          return;
+        }
+        applied += 1;
+        const differences = await rolledBack(async () => {
+          await create(from);
+          await deploy.query(
+            fillRolePlaceholders('test.sql', renderMigrationSql(diff.operations), roles),
+          );
+          return compareCatalog(to, await readCatalog(deploy, roles));
+        });
+        expect(differences).toEqual([]);
+      }),
+      { numRuns: 60 },
+    );
+    expect(applied).toBeGreaterThan(10);
+    // 400 pairs of models, each made and migrated in the database: the same reason as above.
+  }, 60_000);
 });
