@@ -101,7 +101,7 @@ export interface Texts<Language extends UiLanguage> {
   readonly no: string;
   /** Under a private field: what "private" means for the editor. */
   readonly privateField: string;
-  /** Under a slug. `{source}` is the label of the field the slug is made from. */
+  /** Under a slug. `{source}` (`SOURCE`) is the label of the field the slug is made from. */
   readonly slugHint: string;
   /**
    * One sentence for each rule a write can break (ADR 0136), by the name
@@ -112,6 +112,9 @@ export interface Texts<Language extends UiLanguage> {
 }
 
 /** The rules of a write the admin has a sentence for (the `WriteRule` of the core, and what the form adds). */
+/** The place, in a sentence, of the label of the field a value is made from. */
+export const SOURCE = '{source}';
+
 export type KnownRule =
   | 'required'
   | 'type'

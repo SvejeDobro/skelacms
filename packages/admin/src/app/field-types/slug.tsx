@@ -1,3 +1,4 @@
+import { SOURCE } from '../texts/texts.ts';
 import { TextField } from '../ui/text-field.tsx';
 
 import type { FormPart } from './form-part.ts';
@@ -8,7 +9,7 @@ export const slugForm: FormPart<'slug'> = {
   control: ({ field, shared, texts, labelOfField }) => (
     <TextField
       {...shared}
-      description={texts.slugHint.replace('{source}', () => labelOfField(field.from))}
+      description={texts.slugHint.replace(SOURCE, () => labelOfField(field.from))}
     />
   ),
   shown: (_field, value) => value,
@@ -17,5 +18,5 @@ export const slugForm: FormPart<'slug'> = {
   ruleOf: (rule) => (rule === 'format' ? 'formatSlug' : rule),
   isLanguage: false,
   // Every slug has a source (ADR 0064).
-  filledByServer: () => true,
+  madeFrom: (field) => field.from,
 };

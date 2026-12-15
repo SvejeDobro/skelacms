@@ -33,5 +33,5 @@ export const integerForm: FormPart<'integer'> = {
   },
   ruleOf: (rule) => (rule === 'type' ? 'typeInteger' : rule),
   isLanguage: false,
-  filledByServer: () => false,
+  madeFrom: () => undefined,
 };

@@ -89,7 +89,7 @@ export function emptyRequired(
     .filter(
       (field) =>
         operation === 'update' ||
-        !(field.hasDefault || withFormPart(field, (part, one) => part.filledByServer(one))),
+        !(field.hasDefault || withFormPart(field, (part, one) => part.madeFrom(one) !== undefined)),
     )
     .map((field) => field.name);
 }

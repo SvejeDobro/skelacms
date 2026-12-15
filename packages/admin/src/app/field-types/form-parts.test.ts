@@ -92,12 +92,12 @@ describe('the registry of the admin', () => {
     expect(FORM_PARTS.boolean.shown(field, 'false', label, hr)).toBe('Ne');
   });
 
-  test('only a slug is given a value by the server without a default (ADR 0153)', () => {
-    expect(
-      Object.entries(FORM_PARTS)
-        .filter(([, part]) => (part.filledByServer as (field: unknown) => boolean)({}))
-        .map(([type]) => type),
-    ).toEqual(['slug']);
+  test('only a slug is made by the server from another field, and it names that field (ADR 0064, 0153)', () => {
+    const madeFrom = Object.entries(FORM_PARTS).map(([type, part]) => [
+      type,
+      (part.madeFrom as (field: unknown) => string | undefined)({ from: 'name' }),
+    ]);
+    expect(madeFrom.filter(([, source]) => source !== undefined)).toEqual([['slug', 'name']]);
   });
 
   test('only a text is in a language', () => {
