@@ -9,7 +9,10 @@ export const slugForm: FormPart<'slug'> = {
   control: ({ field, shared, texts, labelOfField }) => (
     <TextField
       {...shared}
-      description={texts.slugHint.replace(SOURCE, () => labelOfField(field.from))}
+      description={[
+        ...(field.private ? [texts.privateField] : []),
+        texts.slugHint.replace(SOURCE, () => labelOfField(field.from)),
+      ].join(' ')}
     />
   ),
   shown: (_field, value) => value,

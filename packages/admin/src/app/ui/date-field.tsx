@@ -7,6 +7,7 @@ import {
   DateSegment,
   FieldError,
   Label,
+  Text,
 } from 'react-aria-components';
 
 import styles from './field.module.css';
@@ -23,6 +24,8 @@ export interface DateFieldProps {
    */
   readonly onChange: (value: string) => void;
   readonly requiredMark?: string;
+  /** A standing hint under the field, tied to it for a screen reader. */
+  readonly description?: string;
   readonly problems?: readonly string[];
 }
 
@@ -70,7 +73,14 @@ function Gaps({
  * interface writes a date (`UiProvider`). What goes in and out is the
  * text the API takes, never a date object of the library.
  */
-export function DateField({ label, value, onChange, requiredMark, problems = [] }: DateFieldProps) {
+export function DateField({
+  label,
+  value,
+  onChange,
+  requiredMark,
+  description,
+  problems = [],
+}: DateFieldProps) {
   // The library takes a date that is another object for another date, and
   // shows it in place of what is being typed. So the object is the same
   // for the same text, and while the text has gaps (`between`) the
@@ -99,6 +109,11 @@ export function DateField({ label, value, onChange, requiredMark, problems = [] 
         {(segment) => <DateSegment className={styles['segment'] ?? ''} segment={segment} />}
       </DateInput>
       <Gaps value={value} onGaps={onChange} />
+      {description === undefined ? null : (
+        <Text slot="description" className={styles['description'] ?? ''}>
+          {description}
+        </Text>
+      )}
       <FieldError>
         {problems.map((problem) => (
           <p key={problem} className={styles['problem']}>
