@@ -66,5 +66,19 @@ export const samples = defineCollection({
       type: 'integer',
       label: { en: 'Rank', hr: 'Poredak' },
     },
+    // Three states: yes, no and nobody said.
+    done: {
+      id: 'fld_zjyje5wm',
+      type: 'boolean',
+      label: { en: 'Done', hr: 'Gotovo' },
+    },
+    // With a default: a document nobody answered for says yes.
+    active: {
+      id: 'fld_n4s5awec',
+      type: 'boolean',
+      label: { en: 'Active', hr: 'Aktivno' },
+      required: true,
+      default: true,
+    },
   },
 });

@@ -1,6 +1,9 @@
 import type { FieldDescription, FieldType } from '@skelacms/sdk';
 import { describe, expect, test } from 'vitest';
 
+import { en } from '../texts/en.ts';
+import { hr } from '../texts/hr.ts';
+
 import type { FormPart } from './form-part.ts';
 import { FORM_PARTS, withFormPart } from './form-parts.ts';
 
@@ -61,6 +64,42 @@ describe('the registry of the admin', () => {
     expect(FORM_PARTS.integer.asTyped('5')).toBe('');
   });
 
+  test('a form keeps a boolean as one of two texts, and a save sends true or false (ADR 0147)', () => {
+    const { asTyped, asSent } = FORM_PARTS.boolean;
+    expect([asTyped(true), asTyped(false)]).toEqual(['true', 'false']);
+    expect([asSent('true'), asSent('false')]).toEqual([true, false]);
+    // What is no boolean is shown as no value, and what the form never holds goes as it is.
+    expect([asTyped('true'), asTyped(1), asTyped(0)]).toEqual(['', '', '']);
+    expect([asSent('1'), asSent('yes'), asSent('TRUE')]).toEqual(['1', 'yes', 'TRUE']);
+    for (const type of ['text', 'slug', 'enum', 'date', 'integer'] as const) {
+      expect(FORM_PARTS[type].asTyped(true)).toBe('');
+    }
+  });
+
+  test('a boolean is shown as a word of the interface, in its language', () => {
+    const field = {
+      name: 'done',
+      type: 'boolean',
+      required: false,
+      localized: false,
+      private: false,
+      hasDefault: false,
+      filterable: true,
+      sortable: true,
+    } as const;
+    const label = (_text: unknown, name: string): string => name;
+    expect(FORM_PARTS.boolean.shown(field, 'true', label, en)).toBe('Yes');
+    expect(FORM_PARTS.boolean.shown(field, 'false', label, hr)).toBe('Ne');
+  });
+
+  test('only a slug is given a value by the server without a default (ADR 0153)', () => {
+    expect(
+      Object.entries(FORM_PARTS)
+        .filter(([, part]) => (part.filledByServer as (field: unknown) => boolean)({}))
+        .map(([type]) => type),
+    ).toEqual(['slug']);
+  });
+
   test('only a text is in a language', () => {
     expect(
       Object.entries(FORM_PARTS)
@@ -75,13 +114,14 @@ describe('the registry of the admin', () => {
       required: false,
       localized: false,
       private: false,
+      hasDefault: false,
       filterable: true,
       sortable: true,
     };
     const label = (text: Readonly<Record<string, string>> | undefined, name: string): string =>
       text?.['en'] ?? name;
     const shown = (field: FieldDescription, value: string): string =>
-      withFormPart(field, (part, one) => part.shown(one, value, label));
+      withFormPart(field, (part, one) => part.shown(one, value, label, en));
     const status: FieldDescription = {
       ...every,
       type: 'enum',

@@ -1,0 +1,28 @@
+.switch {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--color-text);
+}
+
+.row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+}
+
+.label {
+  font-weight: 600;
+}
+
+.input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--color-text);
+}
+
+.input:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}

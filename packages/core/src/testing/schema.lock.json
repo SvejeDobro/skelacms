@@ -28,7 +28,7 @@
     },
     "col_m67jtviq": {
       "name": "samples",
-      "hash": "v1:sha256:4da36b8373b5e104a63430a5a22b2f8caade54f0b8238d8bf8f1b27a69dbf447",
+      "hash": "v1:sha256:2a9fc3c4defdf2253892ce25f9e8086bec89890e131f7fde71410af1a888711b",
       "fields": {
         "fld_8pybsq72": {
           "name": "rank"
@@ -42,8 +42,14 @@
         "fld_caphf56d": {
           "name": "day"
         },
+        "fld_n4s5awec": {
+          "name": "active"
+        },
         "fld_u5gevden": {
           "name": "code"
+        },
+        "fld_zjyje5wm": {
+          "name": "done"
         },
         "fld_znrdikhe": {
           "name": "name"

@@ -25,7 +25,16 @@ const isPartFile = (path: string): boolean => path.includes('/field-types/');
  * Lines that name what is no field type, though it reads like one: each
  * with the reason. Keyed by file, then by the text of the line, trimmed.
  */
-const NOT_A_FIELD_TYPE: Readonly<Record<string, Readonly<Record<string, string>>>> = {};
+const NOT_A_FIELD_TYPE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  'packages/core/src/schema/canonical-hash.ts': {
+    "case 'boolean':":
+      'A case of `typeof`: the JavaScript type of a value that is hashed, not a field type.',
+  },
+  'packages/core/src/data/reads/check-value.ts': {
+    "if (part.kind === 'boolean') {":
+      'The kind of a value (ADR 0154), which has the name of the one field type of that kind.',
+  },
+};
 
 const names = TYPES.join('|');
 const NAMED = new RegExp(

@@ -402,15 +402,25 @@ describe('TLS to the database (ADR 0104)', () => {
   });
 });
 
+/**
+ * The committed migrations of the test project, in the order they are
+ * applied. Every field type adds one, so the tests count the folder.
+ */
+const SQL_FILES = MIGRATIONS.map((file) => file.name)
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
+
 describe('migrating at startup (ADR 0047, 0094)', () => {
+  test('the test project has the migration of each collection and of each field type added since', () => {
+    expect(SQL_FILES.slice(0, 2)).toEqual(['0001_create_articles.sql', '0002_create_samples.sql']);
+    expect(SQL_FILES.length).toBeGreaterThan(2);
+  });
+
   test('development migrates: the files are applied, and the connection of the migration is gone before the server is returned', async () => {
     const server = await start(development());
 
     expect(filesRead).toBe(1);
-    expect(server.migrated?.migrations.map((migration) => migration.file)).toEqual([
-      '0001_create_articles.sql',
-      '0002_create_samples.sql',
-    ]);
+    expect(server.migrated?.migrations.map((migration) => migration.file)).toEqual(SQL_FILES);
     expect(server.migrated?.storageHash).toBe(server.storageHash);
     expect(await sessionsOf(installation.deployUrl)).toBe(0);
     expect(warnings).toEqual([]);
@@ -423,7 +433,7 @@ describe('migrating at startup (ADR 0047, 0094)', () => {
     const server = await start(development());
 
     expect(server.migrated?.migrations).toEqual([]);
-    expect(server.migrated?.alreadyApplied).toBe(2);
+    expect(server.migrated?.alreadyApplied).toBe(SQL_FILES.length);
   });
 
   test('production does not migrate: a database that is behind stops it, and the refusal names the command', async () => {
@@ -458,7 +468,7 @@ describe('migrating at startup (ADR 0047, 0094)', () => {
     const server = await start(
       production({ SKELACMS_MIGRATE_ON_START: 'true', DATABASE_OWNER_URL: installation.deployUrl }),
     );
-    expect(server.migrated?.migrations).toHaveLength(2);
+    expect(server.migrated?.migrations).toHaveLength(SQL_FILES.length);
   });
 
   test('a user of the server given as the one that deploys cannot migrate, and nothing is changed', async () => {
@@ -486,7 +496,7 @@ describe("the server's own connections (ADR 0046)", () => {
   test('in development the same is one warning per problem, and the server starts', async () => {
     const server = await start(development({ DATABASE_ADMIN_URL: installation.superuserUrl }));
 
-    expect(server.migrated?.migrations).toHaveLength(2);
+    expect(server.migrated?.migrations).toHaveLength(SQL_FILES.length);
     expect(warnings.length).toBeGreaterThan(1);
     expect(new Set(warnings.map((warning) => `${warning.step} ${warning.code}`))).toEqual(
       new Set(['connections DB_UNSAFE_CONNECTION']),

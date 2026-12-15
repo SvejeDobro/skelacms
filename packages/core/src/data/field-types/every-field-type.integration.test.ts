@@ -68,6 +68,13 @@ const SAMPLES: Readonly<Record<FieldType, readonly Sample[]>> = {
     // The ends of 32 bits, and zero, which is a value.
     { field: 'rank', values: [MIN_INTEGER, 0, MAX_INTEGER] },
   ],
+  boolean: [
+    // Two values for three documents: `false` sorts before `true`, and
+    // `false` is a value, not an empty field.
+    { field: 'done', values: [false, true, true] },
+    // With a default: the document that names no value gets one.
+    { field: 'active', values: [false, false, true] },
+  ],
 };
 
 interface Case extends Sample {
@@ -80,9 +87,13 @@ const CASES: readonly Case[] = (Object.keys(SAMPLES) as FieldType[]).flatMap((ty
 );
 
 /** One value of each kind: what a field of another kind must refuse. */
-const OF_KIND: Readonly<Record<ValueKind, FieldValue>> = { text: '5', number: 5 };
+const OF_KIND: Readonly<Record<ValueKind, FieldValue>> = {
+  text: '5',
+  number: 5,
+  boolean: true,
+};
 /** What is of no kind at all. */
-const OF_NO_KIND: readonly unknown[] = [true, false, { value: 5 }, ['5'], [5]];
+const OF_NO_KIND: readonly unknown[] = [{ value: 5 }, ['5'], [5], [true]];
 
 /** Everything that is not a value of the field of a case. */
 const wrongFor = (one: Case): readonly unknown[] => [
@@ -402,7 +413,10 @@ describe('a publish', () => {
       const found = await listDocuments(published(), samples, {
         filter: { [one.field]: { eq: asked } },
       });
-      expect(found.documents.map((document) => document.id)).toEqual(idsWhere(one, passes));
+      // In the order of the collection, which this test does not ask for: which, not in what order.
+      expect(found.documents.map((document) => document.id).sort()).toEqual(
+        idsWhere(one, passes).sort(),
+      );
 
       const sort = [{ field: one.field, direction: 'desc' }];
       const { ids, cursors } = await everyPage(published(), { sort });

@@ -1,5 +1,6 @@
 import type { FieldDefinition, FieldType } from '../../field-definition.ts';
 
+import { booleanValidation } from './boolean.ts';
 import { dateValidation } from './date.ts';
 import { enumValidation } from './enum.ts';
 import { integerValidation } from './integer.ts';
@@ -17,6 +18,7 @@ export const VALIDATION_PARTS = {
   enum: enumValidation,
   date: dateValidation,
   integer: integerValidation,
+  boolean: booleanValidation,
 } satisfies { readonly [Type in FieldType]: ValidationPart<Type> };
 
 /**
@@ -42,6 +44,9 @@ export function checkByType(field: FieldDefinition, at: FieldAt): void {
       break;
     case 'integer':
       VALIDATION_PARTS.integer.check(field, at);
+      break;
+    case 'boolean':
+      VALIDATION_PARTS.boolean.check(field, at);
       break;
   }
 }

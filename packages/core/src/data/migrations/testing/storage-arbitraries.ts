@@ -15,6 +15,7 @@ const fieldSpec = fc.record({
     'enum' as const,
     'date' as const,
     'integer' as const,
+    'boolean' as const,
   ),
   isLocalized: fc.boolean(),
   isPrivate: fc.boolean(),

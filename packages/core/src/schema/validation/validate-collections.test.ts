@@ -422,7 +422,7 @@ describe('options every field type shares', () => {
         path: 'fields.variants.type',
         code: 'CONFIG_UNKNOWN_FIELD_TYPE',
         message:
-          '"combinations" is not a field type. Field types: "text", "slug", "enum", "date", "integer".',
+          '"combinations" is not a field type. Field types: "text", "slug", "enum", "date", "integer", "boolean".',
       },
     ]);
   });
@@ -931,6 +931,55 @@ describe('integer fields (ADR 0148)', () => {
     const sorted = collection({
       fields: { count: { id: 'fld_aaaaaaab', type: 'integer' } },
       defaultSort: [{ field: 'count', direction: 'desc' }],
+    });
+    expect(found(sorted)).toEqual([]);
+  });
+});
+
+describe('boolean fields (ADR 0147)', () => {
+  const boolean = (fieldOptions: Record<string, unknown>) =>
+    withFields({ done: untyped({ id: 'fld_aaaaaaab', type: 'boolean', ...fieldOptions }) });
+
+  test.each([
+    {},
+    { default: true },
+    { default: false },
+    { required: 'always', default: false },
+    { required: true },
+    { localized: true },
+    { private: true },
+    // Asks for nothing.
+    { index: false },
+  ])('%j is accepted', (fieldOptions) => {
+    expect(found(boolean(fieldOptions))).toEqual([]);
+  });
+
+  test.each([
+    [{ index: true }, 'fields.done.index: CONFIG_OPTION_NOT_FOR_FIELD_TYPE'],
+    [{ unique: true }, 'fields.done.unique: CONFIG_OPTION_NOT_FOR_FIELD_TYPE'],
+  ])(
+    '%j is refused: an index on two values, a collection of two documents',
+    (fieldOptions, expected) => {
+      expect(found(boolean(fieldOptions))).toEqual([expected]);
+    },
+  );
+
+  test.each([
+    { default: 'true' },
+    { default: 1 },
+    { default: 0 },
+    { default: null },
+    { defaultFrom: 'now' },
+    { min: 0 },
+    { options: [{ value: 'yes' }] },
+  ])('%j is not the shape of a boolean field: nothing is converted', (fieldOptions) => {
+    expect(found(boolean(fieldOptions))).not.toEqual([]);
+  });
+
+  test('a list can be sorted by it', () => {
+    const sorted = collection({
+      fields: { done: { id: 'fld_aaaaaaab', type: 'boolean' } },
+      defaultSort: [{ field: 'done', direction: 'desc' }],
     });
     expect(found(sorted)).toEqual([]);
   });

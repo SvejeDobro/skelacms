@@ -7,6 +7,12 @@ import type { Speech } from '../texts/texts-context.tsx';
 export interface ControlValue {
   readonly label: string;
   readonly value: string;
+  /**
+   * The value the document was loaded with, as the form keeps one: the
+   * empty text when it has none, and for a new document. It does not change
+   * while the editor types, so a control may choose its shape by it.
+   */
+  readonly saved: string;
   readonly onChange: (value: string) => void;
   readonly requiredMark?: string;
   readonly problems: readonly string[];
@@ -38,6 +44,7 @@ export interface FormPart<Type extends FieldType> {
     field: FieldDescriptionByType[Type],
     value: string,
     label: Speech['label'],
+    texts: Speech['texts'],
   ) => string;
   /**
    * The value a document holds, as the text the form keeps for it. The
@@ -51,7 +58,7 @@ export interface FormPart<Type extends FieldType> {
    * what is wrong with it: the browser helps, the server judges (ADR 0136).
    * Called with a text that is not empty.
    */
-  readonly asSent: (typed: string) => string | number;
+  readonly asSent: (typed: string) => string | number | boolean;
   /**
    * The rule the admin has a sentence for, from the rule a problem names.
    * A rule that reads differently for this type gets a name of its own.
@@ -62,4 +69,11 @@ export interface FormPart<Type extends FieldType> {
    * is shown in the locale of the content (WCAG 3.1.2).
    */
   readonly isLanguage: boolean;
+  /**
+   * Whether the server gives a new document a value of the field when it is
+   * sent empty, by something else than a default: a slug is generated from
+   * its source (ADR 0064). The form does not stop a new document for such
+   * a field (ADR 0153).
+   */
+  readonly filledByServer: (field: FieldDescriptionByType[Type]) => boolean;
 }

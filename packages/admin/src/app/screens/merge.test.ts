@@ -9,6 +9,7 @@ const field = (name: string, type: FieldDescription['type'] = 'text'): FieldDesc
     required: false,
     localized: true,
     private: false,
+    hasDefault: false,
     filterable: true,
     sortable: false,
   };
@@ -18,6 +19,7 @@ const field = (name: string, type: FieldDescription['type'] = 'text'): FieldDesc
     enum: { ...every, type: 'enum', options: [{ value: 'a' }, { value: 'b' }, { value: 'c' }] },
     date: { ...every, type: 'date' },
     integer: { ...every, type: 'integer' },
+    boolean: { ...every, type: 'boolean' },
   };
   return byType[type];
 };

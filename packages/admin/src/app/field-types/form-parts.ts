@@ -1,5 +1,6 @@
 import type { FieldDescription, FieldDescriptionByType, FieldType } from '@skelacms/sdk';
 
+import { booleanForm } from './boolean.tsx';
 import { dateForm } from './date.tsx';
 import { enumForm } from './enum.tsx';
 import type { FormPart } from './form-part.ts';
@@ -17,6 +18,7 @@ export const FORM_PARTS = {
   enum: enumForm,
   date: dateForm,
   integer: integerForm,
+  boolean: booleanForm,
 } satisfies { readonly [Type in FieldType]: FormPart<Type> };
 
 /** What is done with a field and the part of its type. */
@@ -47,5 +49,7 @@ export function withFormPart<Result>(
       return handle(FORM_PARTS.date, field);
     case 'integer':
       return handle(FORM_PARTS.integer, field);
+    case 'boolean':
+      return handle(FORM_PARTS.boolean, field);
   }
 }

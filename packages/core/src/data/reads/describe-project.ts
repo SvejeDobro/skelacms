@@ -53,6 +53,8 @@ function describeField(
     required: field.required ?? false,
     localized: field.localized === true,
     private: field.private === true,
+    // That there is one, never what it is (ADR 0153).
+    hasDefault: 'default' in field || 'defaultFrom' in field,
     filterable: readable !== undefined,
     sortable: readable !== undefined && isSortable(readable),
   };

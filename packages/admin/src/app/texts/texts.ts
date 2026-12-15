@@ -95,6 +95,10 @@ export interface Texts<Language extends UiLanguage> {
   /** Beside the label of a field that must have a value before the document is published. */
   readonly requiredToPublish: string;
   readonly notChosen: string;
+  /** The three states of a yes-or-no field. */
+  readonly notSet: string;
+  readonly yes: string;
+  readonly no: string;
   /** Under a private field: what "private" means for the editor. */
   readonly privateField: string;
   readonly slugHint: string;

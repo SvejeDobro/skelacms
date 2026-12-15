@@ -25,6 +25,11 @@ export function checkValue(field: ReadableField, input: unknown): ValueCheck {
       ? part.checkValue(field, input)
       : refused('type', 'A value is a number, as the field is written.');
   }
+  if (part.kind === 'boolean') {
+    return hasKind('boolean', input)
+      ? part.checkValue(field, input)
+      : refused('type', 'A value is true or false, as the field is written.');
+  }
   // Every kind has a branch above or is this one: with a kind that has
   // neither, this line does not compile.
   const ofText: ReadPart<'text'> = part;

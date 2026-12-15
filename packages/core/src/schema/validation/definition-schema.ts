@@ -14,6 +14,7 @@ import Type from 'typebox';
 import { SCHEMA_VERSION } from '../schema-version.ts';
 
 import { flag, LocalizedText, strict, text } from './field-schema-options.ts';
+import { BooleanFieldSchema } from './field-types/boolean.ts';
 import { DateFieldSchema } from './field-types/date.ts';
 import { EnumFieldSchema } from './field-types/enum.ts';
 import { SlugFieldSchema } from './field-types/slug.ts';
@@ -30,6 +31,7 @@ export const FieldDefinitionSchema = Type.Union([
   EnumFieldSchema,
   DateFieldSchema,
   IntegerFieldSchema,
+  BooleanFieldSchema,
 ]);
 
 const fieldName = Type.String({ description: 'the name of a field' });

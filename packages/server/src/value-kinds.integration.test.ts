@@ -14,7 +14,7 @@ const SAMPLES = '/admin/api/samples';
 const filter = (value: unknown): string => `filter=${encodeURIComponent(JSON.stringify(value))}`;
 
 let server: RunningServer;
-/** Three published samples with the counts -10, 5 and 1000. */
+/** Three published samples with the counts -10, 5 and 1000; the first is not done, the other two are. */
 const ids: string[] = [];
 
 const send = (
@@ -52,6 +52,7 @@ beforeAll(async () => {
       name: `uzorak ${String(index)}`,
       count,
       rank: index,
+      done: index > 0,
     });
     expect(created.status).toBe(201);
     const { id } = created.body.data as { id: string };
@@ -164,6 +165,143 @@ describe('REST', () => {
     expect(answer.status).toBe(400);
     expect(problems(answer)).toEqual(['after: cursor']);
   });
+});
+
+describe('a boolean (ADR 0147)', () => {
+  const PUBLISHED = { rank: { in: [0, 1, 2] } };
+
+  test('REST: false is written and read as a JSON false, and a default fills what was not sent', async () => {
+    for (const path of [SAMPLES, '/api/samples']) {
+      const read = await server.call(`${path}/${ids[0] ?? ''}`);
+      expect(read.body.data).toMatchObject({ done: false, active: true });
+    }
+    const without = await send('POST', SAMPLES, { name: 'bez odgovora', rank: -2 });
+    expect(without.body.data).toMatchObject({ done: null, active: true });
+  });
+
+  test.each(['true', 'false', '', 0, 1, [true], { value: true }])(
+    'REST: a create with %j where a boolean belongs is refused, and nothing is written',
+    async (value) => {
+      const before = await total();
+      const answer = await send('POST', SAMPLES, { name: 'ne', done: value });
+
+      expect(answer.status).toBe(400);
+      expect(problems(answer)).toEqual(['done: type']);
+      expect(await total()).toBe(before);
+    },
+  );
+
+  test.each(['/api/samples', SAMPLES])(
+    '%s: a filter compares booleans, a sort puts false first, and a cursor carries one',
+    async (path) => {
+      const notDone = await server.call(`${path}?${filter({ ...PUBLISHED, done: { eq: false } })}`);
+      expect(counts(notDone)).toEqual([-10]);
+      const done = await server.call(
+        `${path}?${filter({ ...PUBLISHED, done: { ne: false } })}&sort=count`,
+      );
+      expect(counts(done)).toEqual([5, 1000]);
+
+      const first = await server.call(`${path}?${filter(PUBLISHED)}&sort=done,count&limit=2`);
+      expect(counts(first)).toEqual([-10, 5]);
+      const after = encodeURIComponent(first.body.nextCursor ?? '');
+      const second = await server.call(
+        `${path}?${filter(PUBLISHED)}&sort=done,count&limit=2&after=${after}`,
+      );
+      expect(counts(second)).toEqual([1000]);
+      const descending = await server.call(`${path}?${filter(PUBLISHED)}&sort=-done,count`);
+      expect(counts(descending)).toEqual([5, 1000, -10]);
+    },
+  );
+
+  test.each(['/api/samples', SAMPLES])(
+    '%s: a filter with a string or a number where a boolean belongs is refused',
+    async (path) => {
+      for (const value of ['true', 'false', 0, 1]) {
+        const answer = await server.call(`${path}?${filter({ done: { eq: value } })}`);
+        expect(answer.status, JSON.stringify(value)).toBe(400);
+        expect(problems(answer)).toEqual(['filter.done.eq: type']);
+      }
+      const list = await server.call(`${path}?${filter({ done: { in: [true] } })}`);
+      expect(problems(list)).toEqual(['filter.done.in: unknownOperator']);
+    },
+  );
+
+  const CREATE =
+    'mutation($data: SampleCreateInput!) { createSample(data: $data) { name done active } }';
+
+  test('GraphQL: a boolean is a Boolean in a mutation and in a document, in both schemas', async () => {
+    const created = await ask('/admin/api/graphql', CREATE, {
+      data: { name: 'graf bool', rank: -3, done: false, active: false },
+    });
+    expect((created.body.data as { createSample: unknown }).createSample).toEqual({
+      name: 'graf bool',
+      done: false,
+      active: false,
+    });
+
+    const delivered = await ask(
+      '/api/graphql',
+      'query($id: ID!) { samplesById(id: $id) { done active } }',
+      { id: ids[0] },
+    );
+    expect((delivered.body.data as { samplesById: unknown }).samplesById).toEqual({
+      done: false,
+      active: true,
+    });
+  });
+
+  test.each(['true', 'false', 0, 1])(
+    'GraphQL: %j in a variable where a Boolean belongs is refused before anything is written',
+    async (value) => {
+      const before = await total();
+      const answer = await ask('/admin/api/graphql', CREATE, { data: { name: 'ne', done: value } });
+
+      expect(answer.status).toBeGreaterThanOrEqual(400);
+      expect(answer.status).toBeLessThan(500);
+      expect(answer.body.errors?.length).toBeGreaterThan(0);
+      expect(await total()).toBe(before);
+    },
+  );
+
+  test.each(['"true"', '1', '0'])(
+    'GraphQL: a literal %s where a Boolean belongs is refused before anything is written',
+    async (literal) => {
+      const before = await total();
+      const answer = await ask(
+        '/admin/api/graphql',
+        `mutation { createSample(data: { name: "ne", done: ${literal} }) { id } }`,
+      );
+
+      expect(answer.status).toBeGreaterThanOrEqual(400);
+      expect(answer.status).toBeLessThan(500);
+      expect(await total()).toBe(before);
+    },
+  );
+
+  test.each(['/api/graphql', '/admin/api/graphql'])(
+    '%s: a filter compares booleans, and refuses what is none and an operator a boolean does not have',
+    async (path) => {
+      const found = await ask(
+        path,
+        'query($f: SampleFilter) { samples(filter: $f, sort: [{ field: count, direction: asc }]) { items { count } } }',
+        { f: { ...PUBLISHED, done: { eq: true } } },
+      );
+      expect(found.status).toBe(200);
+      expect(listed(found, 'samples')).toEqual([5, 1000]);
+
+      const refused = await Promise.all([
+        ask(path, 'query($f: SampleFilter) { samples(filter: $f) { items { id } } }', {
+          f: { done: { eq: 'true' } },
+        }),
+        ask(path, '{ samples(filter: { done: { eq: 1 } }) { items { id } } }'),
+        ask(path, '{ samples(filter: { done: { in: [true] } }) { items { id } } }'),
+      ]);
+      for (const answer of refused) {
+        expect(answer.status).toBeGreaterThanOrEqual(400);
+        expect(answer.status).toBeLessThan(500);
+      }
+    },
+  );
 });
 
 describe('GraphQL', () => {

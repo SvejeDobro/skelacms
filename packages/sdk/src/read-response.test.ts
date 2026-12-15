@@ -67,13 +67,24 @@ describe('the checks of a description follow the types of the core', () => {
       'name',
       'titleField',
     ]);
-    const every = ['filterable', 'label', 'localized', 'name', 'private', 'required', 'sortable'];
+    const every = [
+      'filterable',
+      'hasDefault',
+      'label',
+      'localized',
+      'name',
+      'private',
+      'required',
+      'sortable',
+    ];
     const membersOf = (type: keyof typeof DESCRIPTION_PARTS): string[] =>
       Object.keys(DESCRIPTION_PARTS[type].checks).sort();
     expect(membersOf('text')).toEqual([...every, 'maxLength', 'multiline', 'type'].sort());
     expect(membersOf('slug')).toEqual([...every, 'from', 'maxLength', 'type'].sort());
     expect(membersOf('enum')).toEqual([...every, 'options', 'type'].sort());
     expect(membersOf('date')).toEqual([...every, 'type'].sort());
+    expect(membersOf('integer')).toEqual([...every, 'max', 'min', 'type'].sort());
+    expect(membersOf('boolean')).toEqual([...every, 'type'].sort());
     expect(Object.keys(OPTION_CHECKS).sort()).toEqual(['label', 'value']);
   });
 });

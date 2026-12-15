@@ -682,10 +682,12 @@ describe('the migration of the collections of this repository', () => {
 
   test('applies to an empty database and leaves the storage model of the test collections', async () => {
     const result = await migrate(committed());
-    expect(result.migrations.map((migration) => migration.file)).toEqual([
-      '0001_create_articles.sql',
-      '0002_create_samples.sql',
-    ]);
+    // One for each collection, and one for each field type added to "samples" since.
+    const files = committed()
+      .map((file) => file.name)
+      .filter((name) => name.endsWith('.sql'));
+    expect(files.slice(0, 2)).toEqual(['0001_create_articles.sql', '0002_create_samples.sql']);
+    expect(result.migrations.map((migration) => migration.file)).toEqual(files);
     // The definitions of today, not the ones of the day the files were generated.
     expect(result.storageHash).toBe(hashStorageModel(modelOf(ARTICLES, samples)));
     expect(await tables()).toEqual([

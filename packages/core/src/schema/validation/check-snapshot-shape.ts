@@ -22,6 +22,7 @@ const Column = Type.Object(
       Type.Literal('text'),
       Type.Literal('date'),
       Type.Literal('integer'),
+      Type.Literal('boolean'),
       Type.Literal('timestamptz(3)'),
     ]),
     isNullable: Type.Boolean(),

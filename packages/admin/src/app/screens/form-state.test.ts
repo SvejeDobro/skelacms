@@ -9,6 +9,7 @@ const field = (name: string, more: Partial<EveryFieldDescription> = {}): FieldDe
   required: false,
   localized: true,
   private: false,
+  hasDefault: false,
   filterable: true,
   sortable: false,
   ...more,
@@ -102,19 +103,49 @@ describe('the one thing the browser stops a save for (ADR 0136)', () => {
   const empty = { title: '', body: '', publishedOn: '' };
 
   test('is an empty field the server requires on every save, in the default locale', () => {
-    expect(emptyRequired(collection(true), empty, 'hr', 'hr')).toEqual(['title']);
+    expect(emptyRequired(collection(true), empty, 'hr', 'hr', 'update')).toEqual(['title']);
   });
 
   test('in another locale nothing is stopped: there the field may be empty', () => {
-    expect(emptyRequired(collection(true), empty, 'en', 'hr')).toEqual([]);
+    expect(emptyRequired(collection(true), empty, 'en', 'hr', 'update')).toEqual([]);
   });
 
   test('a field required for publishing is not stopped in a collection with drafts, and is in one without', () => {
-    expect(emptyRequired(collection(false), empty, 'hr', 'hr')).toEqual(['title', 'publishedOn']);
+    expect(emptyRequired(collection(false), empty, 'hr', 'hr', 'update')).toEqual([
+      'title',
+      'publishedOn',
+    ]);
+  });
+
+  test('a new document is stopped the same way, where the server will not fill the field (ADR 0153)', () => {
+    expect(emptyRequired(collection(true), empty, 'hr', 'hr', 'create')).toEqual(['title']);
+  });
+
+  test('a new document is not stopped for a field with a default: the server fills it', () => {
+    const withDefault: CollectionDescription = {
+      ...collection(true),
+      fields: [field('title', { required: 'always', hasDefault: true })],
+    };
+    expect(emptyRequired(withDefault, empty, 'hr', 'hr', 'create')).toEqual([]);
+    // On an update nothing is filled in: an emptied field is stopped.
+    expect(emptyRequired(withDefault, empty, 'hr', 'hr', 'update')).toEqual(['title']);
+  });
+
+  test('a new document is not stopped for a slug: the server generates it from its source', () => {
+    const withSlug: CollectionDescription = {
+      ...collection(true),
+      fields: [
+        { ...field('slug', { required: 'always' }), type: 'slug', from: 'title', maxLength: 200 },
+      ],
+    };
+    expect(emptyRequired(withSlug, { slug: '' }, 'hr', 'hr', 'create')).toEqual([]);
+    expect(emptyRequired(withSlug, { slug: '' }, 'hr', 'hr', 'update')).toEqual(['slug']);
   });
 
   test('a field with a value is not stopped', () => {
-    expect(emptyRequired(collection(true), { ...empty, title: 'Tea' }, 'hr', 'hr')).toEqual([]);
+    expect(
+      emptyRequired(collection(true), { ...empty, title: 'Tea' }, 'hr', 'hr', 'update'),
+    ).toEqual([]);
   });
 });
 

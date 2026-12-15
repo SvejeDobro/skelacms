@@ -28,6 +28,7 @@ const TYPES: Readonly<Record<ColumnType, string>> = {
   text: 'text',
   date: 'date',
   integer: 'integer',
+  boolean: 'boolean',
   'timestamptz(3)': 'timestamp(3) with time zone',
 };
 

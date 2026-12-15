@@ -17,6 +17,8 @@ export interface PickerProps {
   readonly onChange: (value: string) => void;
   /** Said beside the label, in words. It stops nothing. */
   readonly requiredMark?: string;
+  /** A standing hint under the control, tied to it for a screen reader. */
+  readonly description?: string;
   /** What is wrong with the choice, one sentence each. */
   readonly problems?: readonly string[];
 }
@@ -31,10 +33,16 @@ export function Picker({
   options,
   onChange,
   requiredMark,
+  description,
   problems = [],
 }: PickerProps) {
   const id = useId();
+  const descriptionId = useId();
   const problemsId = useId();
+  const describedBy = [
+    ...(description === undefined ? [] : [descriptionId]),
+    ...(problems.length > 0 ? [problemsId] : []),
+  ].join(' ');
   return (
     <div className={styles['picker']}>
       <label className={styles['label']} htmlFor={id}>
@@ -48,7 +56,7 @@ export function Picker({
         id={id}
         value={value}
         aria-invalid={problems.length > 0 ? true : undefined}
-        aria-describedby={problems.length > 0 ? problemsId : undefined}
+        aria-describedby={describedBy === '' ? undefined : describedBy}
         onChange={(event) => {
           onChange(event.target.value);
         }}
@@ -59,6 +67,11 @@ export function Picker({
           </option>
         ))}
       </select>
+      {description === undefined ? null : (
+        <p id={descriptionId} className={fieldStyles['description']}>
+          {description}
+        </p>
+      )}
       {problems.length === 0 ? null : (
         <div id={problemsId}>
           {problems.map((problem) => (

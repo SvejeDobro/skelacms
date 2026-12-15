@@ -18,7 +18,13 @@ import { PREFERENCES_KEY } from '../storage/preferences.ts';
 // 0058, 0097, 0135, 0136, 0137, 0139): the whole application over a client
 // that answers from memory.
 
-const text = { localized: true, private: false, filterable: true, sortable: false } as const;
+const text = {
+  localized: true,
+  private: false,
+  hasDefault: false,
+  filterable: true,
+  sortable: false,
+} as const;
 
 const PROJECT: ProjectDescription = {
   locales: ['hr', 'en'],
@@ -66,6 +72,7 @@ const PROJECT: ProjectDescription = {
           required: false,
           localized: false,
           private: true,
+          hasDefault: false,
           maxLength: 200,
         },
         {
@@ -574,21 +581,15 @@ describe('a new document', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  test('an empty form is sent too: the server knows the defaults, the browser does not', async () => {
-    const create = vi.fn<Create>(() =>
-      Promise.resolve({
-        ok: false,
-        code: 'VALIDATION_FAILED',
-        problems: [{ field: 'title', locale: 'hr', rule: 'required', message: 's' }],
-      }),
-    );
+  test('an empty form is not sent when a field the server requires has no default: the description says so (ADR 0153)', async () => {
+    const create = vi.fn<Create>();
     open(NEW, { create });
 
     await field(/^Title/);
     await save();
 
     expect(await screen.findByText('This field must have a value.')).toBeDefined();
-    expect(create).toHaveBeenCalledWith('articles', {}, { locale: 'hr' });
+    expect(create).not.toHaveBeenCalled();
   });
 
   test('the list has a link to it, and each title of the list is a link to its form, both with the locale', async () => {

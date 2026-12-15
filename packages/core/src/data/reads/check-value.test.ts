@@ -66,6 +66,34 @@ describe('a value of a filter', () => {
     },
   );
 
+  test('a boolean is compared as one: with eq, ne and null, and no other operator (ADR 0147)', () => {
+    expect(queryOf({ filter: { done: { eq: false } } }).filter).toMatchObject({
+      kind: 'compare',
+      operator: 'eq',
+      value: false,
+    });
+    expect(problems({ filter: { done: { ne: true } } })).toEqual([]);
+    expect(problems({ filter: { active: { null: true } } })).toEqual([]);
+    for (const operator of ['in', 'lt', 'lte', 'gt', 'gte', 'contains', 'startsWith']) {
+      const asked = operator === 'in' ? [true] : true;
+      expect(problems({ filter: { done: { [operator]: asked } } })).toEqual([
+        `filter.done.${operator}: unknownOperator`,
+      ]);
+    }
+  });
+
+  test.each([0, 1, 'true', 'false', '', null, [true], { value: true }])(
+    'a boolean field refuses %j: nothing is read as true or false',
+    (value) => {
+      expect(problems({ filter: { done: { eq: value } } })).toEqual(['filter.done.eq: type']);
+    },
+  );
+
+  test.each([true, false])('an integer field and a field of text refuse %j', (value) => {
+    expect(problems({ filter: { count: { eq: value } } })).toEqual(['filter.count.eq: type']);
+    expect(problems({ filter: { name: { eq: value } } })).toEqual(['filter.name.eq: type']);
+  });
+
   test('every item of a list is checked', () => {
     expect(problems({ filter: { count: { in: [1, '2', 3] } } })).toEqual([
       'filter.count.in[1]: type',
@@ -87,6 +115,33 @@ describe('a value of a filter', () => {
     if (checked.ok) throw new Error('accepted');
     expect(JSON.stringify(checked.problems)).not.toMatch(/424242|737373/);
   });
+});
+
+describe('a boolean in a cursor', () => {
+  const query = queryOf({ sort: [{ field: 'done', direction: 'asc' }] });
+  const cursorOf = (value: unknown): string =>
+    Buffer.from(
+      JSON.stringify({ v: 1, f: query.fingerprint, k: [value], id: AN_ID }),
+      'utf8',
+    ).toString('base64url');
+
+  test('is written as a boolean and read back as one, false too', () => {
+    for (const value of [false, true, null]) {
+      const cursor = writeCursor({ values: [value], id: AN_ID }, query.fingerprint, query.sort);
+      expect(cursor).toBe(cursorOf(value));
+      expect(readCursor(cursor, query.fingerprint, query.sort)).toEqual({
+        values: [value],
+        id: AN_ID,
+      });
+    }
+  });
+
+  test.each([0, 1, 'true', 'false', '', [true], { value: true }])(
+    '%j is no cursor of a list sorted by a boolean',
+    (value) => {
+      expect(readCursor(cursorOf(value), query.fingerprint, query.sort)).toBeUndefined();
+    },
+  );
 });
 
 describe('a value of a cursor', () => {

@@ -32,7 +32,14 @@ const everything = defineCollection({
       pattern: '^PATTERN-OF-NAME',
       default: 'DEFAULT-OF-NAME',
     },
-    code: { id: 'fld_bbbb2222', type: 'text', readOnly: true, private: true, multiline: true },
+    code: {
+      id: 'fld_bbbb2222',
+      type: 'text',
+      readOnly: true,
+      private: true,
+      hasDefault: false,
+      multiline: true,
+    },
     path: { id: 'fld_cccc2222', type: 'slug', from: 'name', maxLength: 80 },
     kind: {
       id: 'fld_dddd2222',
@@ -51,6 +58,7 @@ const MEMBERS = {
   field: [
     'filterable',
     'from',
+    'hasDefault',
     'label',
     'localized',
     'maxLength',
@@ -88,6 +96,7 @@ describe('the description of a project', () => {
               required: 'always',
               localized: true,
               private: false,
+              hasDefault: false,
               maxLength: 200,
               filterable: true,
               sortable: true,
@@ -98,6 +107,7 @@ describe('the description of a project', () => {
               required: true,
               localized: true,
               private: false,
+              hasDefault: false,
               maxLength: 200,
               from: 'title',
               filterable: true,
@@ -110,6 +120,7 @@ describe('the description of a project', () => {
               required: false,
               localized: true,
               private: false,
+              hasDefault: false,
               multiline: true,
               filterable: true,
               sortable: false,
@@ -121,6 +132,7 @@ describe('the description of a project', () => {
               required: 'always',
               localized: false,
               private: false,
+              hasDefault: true,
               options: [
                 { value: 'idea', label: { en: 'Idea', hr: 'Ideja' } },
                 { value: 'writing', label: { en: 'Writing', hr: 'U pisanju' } },
@@ -136,6 +148,7 @@ describe('the description of a project', () => {
               required: true,
               localized: false,
               private: false,
+              hasDefault: false,
               filterable: true,
               sortable: true,
             },
@@ -146,6 +159,7 @@ describe('the description of a project', () => {
               required: false,
               localized: false,
               private: true,
+              hasDefault: false,
               maxLength: 200,
               filterable: true,
               sortable: true,
@@ -176,6 +190,47 @@ describe('the description of a project', () => {
     expect([...seen.collection].sort()).toEqual(MEMBERS.collection);
     expect([...seen.field].sort()).toEqual(MEMBERS.field);
     expect([...seen.option].sort()).toEqual(MEMBERS.option);
+  });
+
+  test('says that a field has a default, by a literal or from a source, and never the default (ADR 0153)', () => {
+    const described = describeProject({
+      ...PROJECT,
+      collections: [
+        {
+          ...articles,
+          fields: {
+            ...articles.fields,
+            flag: { id: 'fld_aaaaaaa2', type: 'boolean', default: false },
+            token: { id: 'fld_aaaaaaa3', type: 'text', defaultFrom: 'uuid' },
+            day: { id: 'fld_aaaaaaa4', type: 'date', defaultFrom: 'now' },
+            plain: { id: 'fld_aaaaaaa5', type: 'boolean' },
+          },
+        },
+      ],
+    });
+    const fields = described.collections[0]?.fields ?? [];
+    const hasDefault = (name: string): unknown =>
+      fields.find((field) => field.name === name)?.hasDefault;
+
+    // A default of `false` is a default.
+    expect(['flag', 'token', 'day', 'plain', 'title'].map(hasDefault)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(fields.find((field) => field.name === 'flag')).toEqual({
+      name: 'flag',
+      type: 'boolean',
+      required: false,
+      localized: false,
+      private: false,
+      hasDefault: true,
+      filterable: true,
+      sortable: true,
+    });
+    expect(JSON.stringify(fields)).not.toMatch(/"default|uuid|"now"/);
   });
 
   test('holds no id, and nothing of a definition that is not on the list', () => {

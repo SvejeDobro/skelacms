@@ -5,6 +5,7 @@ import type {
 } from '../../schema/field-definition.ts';
 import type { AnyReadPart } from '../reads/read-part.ts';
 
+import { booleanData } from './boolean.ts';
 import type { DataPart } from './data-part.ts';
 import { dateData } from './date.ts';
 import { enumData } from './enum.ts';
@@ -22,6 +23,7 @@ export const DATA_PARTS = {
   enum: enumData,
   date: dateData,
   integer: integerData,
+  boolean: booleanData,
 } satisfies { readonly [Type in FieldType]: DataPart<Type> };
 
 /** How a query reads each field type: the `read` of every part, by type. */
@@ -31,6 +33,7 @@ export const FIELD_READ_PARTS = {
   enum: enumData.read,
   date: dateData.read,
   integer: integerData.read,
+  boolean: booleanData.read,
 } satisfies Readonly<Record<FieldType, AnyReadPart>>;
 
 /** What is done with a field and the part of its type. */
@@ -58,5 +61,7 @@ export function withDataPart<Result>(field: FieldDefinition, use: WithDataPart<R
       return use(DATA_PARTS.date, field);
     case 'integer':
       return use(DATA_PARTS.integer, field);
+    case 'boolean':
+      return use(DATA_PARTS.boolean, field);
   }
 }

@@ -24,6 +24,7 @@ type FieldValueByType<Field extends FieldDefinition> = EveryFieldType<{
   date: string;
   /** A whole number of 32 bits. */
   integer: number;
+  boolean: boolean;
 }>;
 
 /** A map that has a member for every field type. */
