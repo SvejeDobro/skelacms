@@ -37,8 +37,6 @@ export function checkComposites(
   at: {
     readonly fields: CheckedFields;
     readonly fieldNames: readonly string[];
-    /** Whether the collection has a state in "published". */
-    readonly reachesPublished: boolean;
     readonly report: Report;
   },
   nameOf: typeof compositeName = compositeName,
@@ -114,11 +112,13 @@ export function checkComposites(
               : `"${name}" is a field of type "${field.type}", which takes no index, alone or with other fields.`,
           );
         }
-        if (kind === 'key' && at.reachesPublished && field.private === true) {
+        // Also in a collection without drafts (ADR 0157): whether such a
+        // collection may do it is for the ADR on views to decide, not for code.
+        if (kind === 'key' && field.private === true) {
           refuse(
             where,
             ERROR_CODES.CONFIG_PRIVATE_UNIQUE_FIELD,
-            `"${name}" is private, so it has no column among the published documents, where the constraint must hold too. Name fields that are not private.`,
+            `"${name}" is private, and a private field takes no part in a "unique" of a collection: the constraint must hold among the published documents too, where the field has no column. Name fields that are not private.`,
           );
         }
       });

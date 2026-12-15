@@ -1115,6 +1115,14 @@ describe('constraints and indexes over several fields', () => {
     expect(found(withOptions(options))).toEqual([expected]);
   });
 
+  // ADR 0157 refuses it always. Whether a collection without drafts may
+  // do it is for the ADR on views to decide.
+  test('a private field in a unique is refused in a collection without drafts too', () => {
+    expect(found(withOptions({ unique: [{ fields: ['supplier', 'cost'] }] }, false))).toEqual([
+      'unique[0].fields[1]: CONFIG_PRIVATE_UNIQUE_FIELD',
+    ]);
+  });
+
   test('more than eight fields are refused', () => {
     const many = Object.fromEntries(
       Array.from({ length: 9 }, (_unused, index) => [
@@ -1181,7 +1189,6 @@ describe('two entries that would get one name in the database', () => {
       {
         fields,
         fieldNames: [...fields.keys()],
-        reachesPublished: true,
         report: (path, code, message) => problems.push(`${path}: ${code}: ${message}`),
       },
       nameOf,

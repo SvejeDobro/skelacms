@@ -65,7 +65,7 @@ export const ERROR_CODES = {
   CONFIG_INVALID_FIELD_LIST: 'CONFIG_INVALID_FIELD_LIST',
   /** A `unique` or an index of a collection names a localized field, which the first slice does not build (ADR 0157). */
   CONFIG_LOCALIZED_FIELD_NOT_ALLOWED: 'CONFIG_LOCALIZED_FIELD_NOT_ALLOWED',
-  /** A `unique` of a collection names a private field, which has no column in "published", where the constraint must hold too. */
+  /** A `unique` of a collection names a private field (ADR 0157): refused in every collection, with drafts or without. */
   CONFIG_PRIVATE_UNIQUE_FIELD: 'CONFIG_PRIVATE_UNIQUE_FIELD',
   /** Two entries of `unique` are over the same fields, two of `indexes` over the same fields in the same order, or two entries would get the same name in the database. */
   CONFIG_DUPLICATE_CONSTRAINT: 'CONFIG_DUPLICATE_CONSTRAINT',

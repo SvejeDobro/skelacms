@@ -229,7 +229,7 @@ export function validateCollections(
       }
     });
 
-    checkComposites(collection, { fields, fieldNames, reachesPublished, report });
+    checkComposites(collection, { fields, fieldNames, report });
 
     for (const name of fieldNames) {
       const path = `fields.${name}`;
