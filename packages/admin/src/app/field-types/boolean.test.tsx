@@ -40,6 +40,7 @@ function show(
         locale: 'en',
         texts: en,
         label: (_text, name) => name,
+        labelOfField: (name) => name,
       })}
     </>,
   );

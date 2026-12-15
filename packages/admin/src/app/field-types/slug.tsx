@@ -4,7 +4,13 @@ import type { FormPart } from './form-part.ts';
 import { textAsTyped } from './text-as-typed.ts';
 
 export const slugForm: FormPart<'slug'> = {
-  control: ({ shared, texts }) => <TextField {...shared} description={texts.slugHint} />,
+  // The hint names the field the slug is made from (`from`, ADR 0064), as the form labels it.
+  control: ({ field, shared, texts, labelOfField }) => (
+    <TextField
+      {...shared}
+      description={texts.slugHint.replace('{source}', () => labelOfField(field.from))}
+    />
+  ),
   shown: (_field, value) => value,
   asTyped: textAsTyped,
   asSent: (typed) => typed,

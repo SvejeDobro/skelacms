@@ -88,7 +88,7 @@ export const en: Texts<'en'> = {
   no: 'No',
   privateField: 'For editors only. It is never published.',
   slugHint:
-    'Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title.',
+    'Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the field "{source}".',
   problems: {
     required: 'This field must have a value.',
     type: 'This is not a kind of value the field takes.',

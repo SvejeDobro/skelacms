@@ -25,6 +25,11 @@ export interface ControlProps<Type extends FieldType> {
   readonly locale: string;
   readonly texts: Speech['texts'];
   readonly label: Speech['label'];
+  /**
+   * The label of another field of the collection, by its name, as the form
+   * shows it: for a control that says which field its value comes from.
+   */
+  readonly labelOfField: (name: string) => string;
 }
 
 /**

@@ -457,6 +457,10 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
       : problem.message;
   };
 
+  // A field that is not in the description is named as it is written.
+  const labelOfField = (name: string): string =>
+    label(fields.find((field) => field.name === name)?.label, name);
+
   const set = (name: string) => (value: string) => {
     setValues((current) => ({ ...current, [name]: value }));
   };
@@ -585,7 +589,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
           return (
             <Fragment key={field.name}>
               {withFormPart(field, (part, one) =>
-                part.control({ field: one, shared, locale, texts, label }),
+                part.control({ field: one, shared, locale, texts, label, labelOfField }),
               )}
             </Fragment>
           );

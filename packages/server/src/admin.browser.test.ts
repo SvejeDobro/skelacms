@@ -184,7 +184,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - textbox "Title (required)": Bijeli čaj
         - text: 10 / 200 slug (required to publish)
         - textbox "slug (required to publish)": bijeli-caj
-        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title. Body
+        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the field "Title". Body
         - textbox "Body": Pupoljci.
         - text: Status (required)
         - combobox "Status (required)":
@@ -224,7 +224,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - textbox "Name (required)"
         - text: 0 / 200 Code
         - textbox "Code"
-        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title. Kind
+        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the field "Name". Kind
         - combobox "Kind":
           - option "Not chosen" [selected]
           - option "Small"
@@ -267,7 +267,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - textbox "Name (required)": Uzorak iz preglednika
         - text: 21 / 200 Code
         - textbox "Code": uzorak-iz-preglednika
-        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title. Kind
+        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the field "Name". Kind
         - combobox "Kind":
           - option "Not chosen" [selected]
           - option "Small"
@@ -347,7 +347,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       expect(await isFocused(slug)).toBe(true);
       expect(await slug.getAttribute('aria-invalid')).toBe('true');
       expect(await descriptionOf(slug)).toMatchInlineSnapshot(
-        `"Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title. A slug has lowercase letters, digits and single hyphens between them, and nothing else."`,
+        `"Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the field "Title". A slug has lowercase letters, digits and single hyphens between them, and nothing else."`,
       );
       expect(await page.locator('form').getByRole('alert').first().textContent()).toBe(
         'Not saved. See what is wrong at the fields below.',
@@ -359,7 +359,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - textbox "Title (required)": Plavi čaj
         - text: 9 / 200 slug (required to publish)
         - textbox "slug (required to publish)" [invalid]: Nije Slug
-        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title.
+        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the field "Title".
         - paragraph: A slug has lowercase letters, digits and single hyphens between them, and nothing else.
         - text: Body
         - textbox "Body"
@@ -406,7 +406,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
 
       expect(await isFocused(slug)).toBe(true);
       expect(await descriptionOf(slug)).toMatchInlineSnapshot(
-        `"Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz naslova. Slug ima mala slova, znamenke i po jednu crticu između njih, i ništa drugo."`,
+        `"Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz polja „Naslov”. Slug ima mala slova, znamenke i po jednu crticu između njih, i ništa drugo."`,
       );
       expect(await form.ariaSnapshot()).toMatchInlineSnapshot(`
         "- alert:
@@ -415,7 +415,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - textbox "Naslov (obavezno)": Bijela kava
         - text: 11 / 200 slug (obavezno za objavu)
         - textbox "slug (obavezno za objavu)" [invalid]: Nije Slug
-        - text: Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz naslova.
+        - text: Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz polja „Naslov”.
         - paragraph: Slug ima mala slova, znamenke i po jednu crticu između njih, i ništa drugo.
         - text: Tekst
         - textbox "Tekst"
