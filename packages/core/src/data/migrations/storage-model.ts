@@ -1,5 +1,6 @@
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import { compositeOrder } from '../../schema/composite-names.ts';
 import type { FieldDefinition } from '../../schema/field-definition.ts';
 import { compareText } from '../compare-text.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
@@ -294,6 +295,88 @@ function storageOf(collectionId: string, name: string, field: FieldDefinition): 
   };
 }
 
+/** An index of a `unique` or of an entry of `indexes` of a collection, and whether a private field is in it. */
+interface CompositeStorage {
+  readonly index: StorageIndex;
+  readonly hasPrivateField: boolean;
+}
+
+/**
+ * The indexes of `unique` and `indexes` of a collection (ADR 0157). The
+ * validator has refused what is not allowed; an entry that names a field
+ * the collection does not have, or a localized one, is left out here and
+ * never guessed at.
+ *
+ * - A `unique` is a unique index over the columns in the order of the
+ *   sorted field ids: its identity is the set of its fields.
+ * - An index is the columns in the order written and then the id,
+ *   ascending: one index, as for a system time. The descending pair of
+ *   `index: true` is not built (open question 50).
+ */
+function compositesOf(
+  definition: CollectionDefinition,
+  notSupported: (path: string, message: string) => void,
+): CompositeStorage[] {
+  const built: CompositeStorage[] = [];
+  const resolve = (names: readonly string[]) => {
+    const found = names.map((name) => ({ name, field: definition.fields[name] }));
+    return found.every(
+      (one): one is { name: string; field: FieldDefinition } =>
+        one.field !== undefined && one.field.localized !== true,
+    )
+      ? found
+      : undefined;
+  };
+
+  for (const entry of definition.unique ?? []) {
+    const fields = resolve(entry.fields);
+    if (fields === undefined) continue;
+    const ids = compositeOrder(
+      'key',
+      fields.map((one) => one.field.id),
+    );
+    built.push({
+      index: {
+        name: OBJECT_NAMES.compositeUnique(definition.id, ids),
+        isUnique: true,
+        columns: ids.map((id) =>
+          columnName(fields.find((one) => one.field.id === id)?.name ?? ''),
+        ),
+        order: 'ascending',
+      },
+      hasPrivateField: fields.some((one) => one.field.private === true),
+    });
+  }
+
+  (definition.indexes ?? []).forEach((entry, index) => {
+    const fields = resolve(entry.fields);
+    if (fields === undefined) return;
+    const unserved = fields.find(
+      (one) => !withDataPart<boolean>(one.field, (part) => part.canBeIndexed),
+    );
+    if (unserved !== undefined) {
+      notSupported(
+        `indexes[${index}].fields`,
+        `An index over a field of type "${unserved.field.type}" ("${unserved.name}") cannot be migrated yet: it needs one collation per locale. Leave the field out until the migration engine supports it.`,
+      );
+      return;
+    }
+    built.push({
+      index: {
+        name: OBJECT_NAMES.compositeIndex(
+          definition.id,
+          fields.map((one) => one.field.id),
+        ),
+        isUnique: false,
+        columns: [...fields.map((one) => columnName(one.name)), 'id'],
+        order: 'ascending',
+      },
+      hasPrivateField: fields.some((one) => one.field.private === true),
+    });
+  });
+  return built;
+}
+
 function table(
   key: string,
   schema: StorageSchema,
@@ -377,6 +460,8 @@ function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): 
     fields.push(storageOf(definition.id, name, field));
   }
 
+  const composites = compositesOf(definition, notSupported);
+
   const main = mainTableName(definition.name);
   const locales = localeTableName(definition.name);
   const shared = fields.filter((field) => !field.isLocalized);
@@ -423,8 +508,22 @@ function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): 
         order: 'ascending',
       }),
     );
+    // A constraint over several fields holds in each schema on its own; an
+    // index is where all its columns are, so one over a private field is
+    // in "content" only (ADR 0157).
+    const compositeIndexes = composites
+      .filter((composite) => schema === 'content' || !composite.hasPrivateField)
+      .map((composite) => composite.index);
     tables.push(
-      table(definition.id, schema, main, systemColumns, [mainKey], systemIndexes, shared),
+      table(
+        definition.id,
+        schema,
+        main,
+        systemColumns,
+        [mainKey],
+        [...systemIndexes, ...compositeIndexes],
+        shared,
+      ),
     );
     // The locale table exists when the collection has a localized field, in
     // both schemas alike, also when every localized field is private.

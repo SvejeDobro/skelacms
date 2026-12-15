@@ -234,6 +234,26 @@ describe('an outcome is a value', () => {
       code: 'NOT_FOUND',
     });
   });
+
+  test('UNIQUE_VIOLATION of a constraint over several fields names the fields', async () => {
+    const taken = answering(
+      409,
+      problem('UNIQUE_VIOLATION', { collection: 'articles', fields: ['supplier', 'sku'] }),
+    );
+    expect(await taken.client.create('articles', {})).toEqual({
+      ok: false,
+      code: 'UNIQUE_VIOLATION',
+      fields: ['supplier', 'sku'],
+    });
+  });
+
+  test.each([[['supplier', 5]], ['supplier'], [Array.from({ length: 9 }, () => 'f')]])(
+    'UNIQUE_VIOLATION whose fields are %j is no outcome the SDK knows',
+    async (fields) => {
+      const { client } = answering(409, problem('UNIQUE_VIOLATION', { fields }));
+      await expect(client.create('articles', {})).rejects.toBeInstanceOf(SdkError);
+    },
+  );
 });
 
 describe('what is no outcome is thrown, as an SdkError that holds no body', () => {

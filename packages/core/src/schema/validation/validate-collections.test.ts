@@ -9,6 +9,7 @@ import {
   RESERVED_FIELD_NAMES,
   toSnakeCase,
 } from './identifiers.ts';
+import { checkComposites } from './check-composites.ts';
 import { validateCollections } from './validate-collections.ts';
 
 const options = { locales: ['hr', 'en'] };
@@ -1015,5 +1016,196 @@ describe('derived names', () => {
   test('two uppercase letters in a row are refused', () => {
     expect(isValidName('userId')).toBe(true);
     expect(isValidName('userID')).toBe(false);
+  });
+});
+
+// `unique` and `indexes` of a collection (plan repository, ADR 0157).
+describe('constraints and indexes over several fields', () => {
+  const FIELDS: FieldDefinitions = {
+    title: { id: 'fld_aaaaaaab', type: 'text', maxLength: 100 },
+    sku: { id: 'fld_aaaaaaac', type: 'slug', from: 'title' },
+    supplier: { id: 'fld_aaaaaaad', type: 'enum', options: [{ value: 'a' }, { value: 'b' }] },
+    day: { id: 'fld_aaaaaaae', type: 'date' },
+    rank: { id: 'fld_aaaaaaaf', type: 'integer' },
+    done: { id: 'fld_aaaaaaag', type: 'boolean' },
+    teaser: { id: 'fld_aaaaaaah', type: 'text', localized: true },
+    cost: { id: 'fld_aaaaaaaj', type: 'integer', private: true },
+  };
+  const withOptions = (
+    options: Pick<CollectionDefinition, 'unique' | 'indexes'>,
+    drafts = true,
+  ): CollectionDefinition => collection({ fields: FIELDS, drafts, ...options });
+
+  test.each([
+    [{ unique: [{ fields: ['sku', 'supplier'] }] }],
+    [{ unique: [{ fields: ['title', 'day', 'rank', 'supplier', 'sku'] }] }],
+    [{ indexes: [{ fields: ['supplier', 'day'] }] }],
+    // A private field may be in an index: it is built in "content" only.
+    [{ indexes: [{ fields: ['supplier', 'cost'] }] }],
+    // The same fields as a unique and as an index, and an index in each order.
+    [
+      {
+        unique: [{ fields: ['supplier', 'day'] }],
+        indexes: [{ fields: ['supplier', 'day'] }, { fields: ['day', 'supplier'] }],
+      },
+    ],
+    [{ unique: [], indexes: [] }],
+  ])('%j is accepted', (options) => {
+    expect(found(withOptions(options))).toEqual([]);
+  });
+
+  test.each([
+    ['no field', { unique: [{ fields: [] }] }, 'unique[0].fields: CONFIG_INVALID_FIELD_LIST'],
+    [
+      'one field, which is "unique: true" on the field',
+      { unique: [{ fields: ['sku'] }] },
+      'unique[0].fields: CONFIG_INVALID_FIELD_LIST',
+    ],
+    [
+      'one field in an index',
+      { indexes: [{ fields: ['day'] }] },
+      'indexes[0].fields: CONFIG_INVALID_FIELD_LIST',
+    ],
+    [
+      'a field named twice',
+      { unique: [{ fields: ['sku', 'supplier', 'sku'] }] },
+      'unique[0].fields[2]: CONFIG_INVALID_FIELD_LIST',
+    ],
+    [
+      'a field the collection does not have',
+      { indexes: [{ fields: ['supplier', 'price'] }] },
+      'indexes[0].fields[1]: CONFIG_UNKNOWN_FIELD',
+    ],
+    [
+      'a localized field in a unique',
+      { unique: [{ fields: ['sku', 'teaser'] }] },
+      'unique[0].fields[1]: CONFIG_LOCALIZED_FIELD_NOT_ALLOWED',
+    ],
+    [
+      'a localized field in an index',
+      { indexes: [{ fields: ['teaser', 'day'] }] },
+      'indexes[0].fields[0]: CONFIG_LOCALIZED_FIELD_NOT_ALLOWED',
+    ],
+    [
+      'a boolean in a unique',
+      { unique: [{ fields: ['supplier', 'done'] }] },
+      'unique[0].fields[1]: CONFIG_OPTION_NOT_FOR_FIELD_TYPE',
+    ],
+    [
+      'a boolean in an index',
+      { indexes: [{ fields: ['done', 'day'] }] },
+      'indexes[0].fields[0]: CONFIG_OPTION_NOT_FOR_FIELD_TYPE',
+    ],
+    [
+      'a private field in a unique',
+      { unique: [{ fields: ['supplier', 'cost'] }] },
+      'unique[0].fields[1]: CONFIG_PRIVATE_UNIQUE_FIELD',
+    ],
+    [
+      'two uniques over the same fields, in another order',
+      { unique: [{ fields: ['sku', 'supplier'] }, { fields: ['supplier', 'sku'] }] },
+      'unique[1]: CONFIG_DUPLICATE_CONSTRAINT',
+    ],
+    [
+      'two indexes with the same order',
+      { indexes: [{ fields: ['supplier', 'day'] }, { fields: ['supplier', 'day'] }] },
+      'indexes[1]: CONFIG_DUPLICATE_CONSTRAINT',
+    ],
+  ])('%s is refused', (_what, options, expected) => {
+    expect(found(withOptions(options))).toEqual([expected]);
+  });
+
+  // ADR 0157 refuses it always. Whether a collection without drafts may
+  // do it is for the ADR on views to decide.
+  test('a private field in a unique is refused in a collection without drafts too', () => {
+    expect(found(withOptions({ unique: [{ fields: ['supplier', 'cost'] }] }, false))).toEqual([
+      'unique[0].fields[1]: CONFIG_PRIVATE_UNIQUE_FIELD',
+    ]);
+  });
+
+  test('more than eight fields are refused', () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 9 }, (_unused, index) => [
+        `f${index}`,
+        { id: `fld_aaaaaab${'abcdefghi'[index] ?? ''}`, type: 'integer' },
+      ]),
+    ) as FieldDefinitions;
+    const fields = Object.keys(many);
+    expect(found(collection({ fields: many, unique: [{ fields }] }))).toEqual([
+      'unique[0].fields: CONFIG_INVALID_FIELD_LIST',
+    ]);
+    expect(found(collection({ fields: many, unique: [{ fields: fields.slice(0, 8) }] }))).toEqual(
+      [],
+    );
+  });
+
+  // Not options yet (ADR 0157): a condition waits for open question 8, and
+  // a scope for the constraints over localized fields.
+  test.each(['where', 'scope'])('"%s" on an entry is refused as an unknown option', (option) => {
+    const entry = { fields: ['sku', 'supplier'], [option]: {} };
+    for (const options of [{ unique: [entry] }, { indexes: [entry] }]) {
+      const problems = found(withOptions(options));
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toMatch(/^(unique|indexes)\[0\](\.\w+)?: CONFIG_UNKNOWN_OPTION$/);
+    }
+  });
+
+  test('each entry gets its own problems, and one refused entry does not hide the next', () => {
+    expect(
+      found(
+        withOptions({
+          unique: [{ fields: ['sku'] }, { fields: ['supplier', 'nothing'] }],
+          indexes: [{ fields: ['done', 'teaser'] }],
+        }),
+      ),
+    ).toEqual([
+      'unique[0].fields: CONFIG_INVALID_FIELD_LIST',
+      'unique[1].fields[1]: CONFIG_UNKNOWN_FIELD',
+      'indexes[0].fields[0]: CONFIG_OPTION_NOT_FOR_FIELD_TYPE',
+      'indexes[0].fields[1]: CONFIG_LOCALIZED_FIELD_NOT_ALLOWED',
+    ]);
+  });
+
+  test('a message names the fields of the collection, and never a value', () => {
+    const [problem] = validateCollections(
+      [withOptions({ unique: [{ fields: ['sku', 'price'] }] })],
+      options,
+    );
+    expect(problem?.message).toContain('There is no field named "price"');
+    expect(problem?.message).toContain('"sku"');
+  });
+});
+
+describe('two entries that would get one name in the database', () => {
+  const fields = new Map<string, FieldDefinition>([
+    ['a', { id: 'fld_aaaaaaab', type: 'integer' }],
+    ['b', { id: 'fld_aaaaaaac', type: 'integer' }],
+    ['c', { id: 'fld_aaaaaaad', type: 'integer' }],
+  ]);
+  const check = (nameOf?: Parameters<typeof checkComposites>[2]): string[] => {
+    const problems: string[] = [];
+    checkComposites(
+      { id: 'col_aaaaaaaa', unique: [{ fields: ['a', 'b'] }, { fields: ['b', 'c'] }] },
+      {
+        fields,
+        fieldNames: [...fields.keys()],
+        report: (path, code, message) => problems.push(`${path}: ${code}: ${message}`),
+      },
+      nameOf,
+    );
+    return problems;
+  };
+
+  test('with the real names there is no problem', () => {
+    expect(check()).toEqual([]);
+  });
+
+  // SHA-256 will not make two identities meet for a test, so the names are handed in.
+  test('is a problem that names both, never one object written over the other', () => {
+    const problems = check(() => 'col_aaaaaaaa_000000000000_key');
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/^unique\[1\]: CONFIG_DUPLICATE_CONSTRAINT: /);
+    expect(problems[0]).toContain('unique[0]');
+    expect(problems[0]).toContain('"col_aaaaaaaa_000000000000_key"');
   });
 });

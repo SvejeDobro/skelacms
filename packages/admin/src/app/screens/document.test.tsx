@@ -520,6 +520,25 @@ describe('the problems of a refused save (ADR 0136, 0139)', () => {
     ).toBeDefined();
   });
 
+  test('values another document has together are said at each of their fields', async () => {
+    const update = vi.fn<Update>(() =>
+      Promise.resolve({ ok: false, code: 'UNIQUE_VIOLATION', fields: ['slug', 'title'] }),
+    );
+    open(PATH, { update });
+
+    await userEvent.type(await field(/^Slug/), '-2');
+    await save();
+
+    for (const name of [/^Slug/, /^Title/]) {
+      expect(
+        await screen.findByRole('textbox', {
+          name,
+          description: /Another document already has these values together\./,
+        }),
+      ).toBeDefined();
+    }
+  });
+
   test('a problem at a choice and at a date is tied to its control', async () => {
     open(PATH, {
       update: refused([

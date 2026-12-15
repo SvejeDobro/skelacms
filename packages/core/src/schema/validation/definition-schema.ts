@@ -36,6 +36,15 @@ export const FieldDefinitionSchema = Type.Union([
 
 const fieldName = Type.String({ description: 'the name of a field' });
 
+/** An entry of `unique` or of `indexes`: nothing but its fields. A condition and a scope are not options yet (ADR 0157). */
+const fieldList = Type.Array(
+  Type.Object(
+    { fields: Type.Array(fieldName, { description: 'a list of names of fields' }) },
+    { ...strict, description: 'an object { fields }' },
+  ),
+  { description: 'a list of { fields }' },
+);
+
 const collectionOptions = {
   schemaVersion: Type.Literal(SCHEMA_VERSION, { description: `${SCHEMA_VERSION}` }),
   id: Type.TemplateLiteral('col_${string}', { description: 'an id that starts with "col_"' }),
@@ -101,6 +110,8 @@ const collectionOptions = {
       { ...strict, description: 'an object { fields }' },
     ),
   ),
+  unique: Type.Optional(fieldList),
+  indexes: Type.Optional(fieldList),
   graphql: Type.Optional(
     Type.Object(
       { typeName: Type.String({ description: 'a name of a GraphQL type, for example "Article"' }) },

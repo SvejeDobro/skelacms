@@ -1,3 +1,4 @@
+import { compositeName } from '../../schema/composite-names.ts';
 import { toSnakeCase } from '../../schema/validation/identifiers.ts';
 import type { ColumnSuffix } from './storage-column.ts';
 
@@ -71,6 +72,12 @@ export const OBJECT_NAMES = {
   enumOptions: (collectionId: string, fieldId: string) =>
     `${collectionId}_${fieldId}_options_check`,
   range: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_range_check`,
+  /** A unique constraint over several fields, from the ids of its fields in any order (ADR 0157). */
+  compositeUnique: (collectionId: string, fieldIds: readonly string[]) =>
+    compositeName(collectionId, 'key', fieldIds),
+  /** An index over several fields, from the ids of its fields in their order (ADR 0157). */
+  compositeIndex: (collectionId: string, fieldIds: readonly string[]) =>
+    compositeName(collectionId, 'idx', fieldIds),
   /** The columns of a field that are empty together or set together (ADR 0156). */
   together: (collectionId: string, fieldId: string) =>
     `${collectionId}_${fieldId}_together_check`,

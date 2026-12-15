@@ -1,5 +1,6 @@
 import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
+import { quoteList } from '../../schema/validation/quote-list.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import { OBJECT_NAMES } from '../migrations/database-names.ts';
 import { queryFailed } from '../query-failed.ts';
@@ -43,7 +44,8 @@ const UNIQUE_VIOLATION_STATE = '23505';
  * The error of a unique field whose value is taken, or nothing when the
  * failure was another one.
  *
- * It names the field and the locale. It holds neither the value nor the
+ * It names the field and the locale, or for a constraint over several
+ * fields, the fields. It holds neither the value nor the
  * other document, and not the error of the driver either: that one quotes
  * the value in its detail.
  */
@@ -69,6 +71,19 @@ function uniqueViolation(
           ...(field.localized === true ? { locale } : {}),
         },
       },
+    );
+  }
+  // A constraint of the collection over several fields (ADR 0157). The
+  // name is that of the set of its fields; the details name the fields as
+  // the definition writes them, and never a value.
+  for (const entry of collection.unique ?? []) {
+    const ids = entry.fields.map((name) => collection.fields[name]?.id);
+    if (!ids.every((id) => id !== undefined)) continue;
+    if (OBJECT_NAMES.compositeUnique(collection.id, ids) !== constraint) continue;
+    return new CmsError(
+      ERROR_CODES.UNIQUE_VIOLATION,
+      `Another document of "${collection.name}" already has these values of ${quoteList(entry.fields)} together.`,
+      { details: { collection: collection.name, fields: [...entry.fields] } },
     );
   }
   return undefined;

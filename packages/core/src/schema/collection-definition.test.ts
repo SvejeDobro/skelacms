@@ -73,6 +73,31 @@ describe('what the type of a definition rejects', () => {
     });
   });
 
+  test('a unique constraint or an index over a field the collection does not have', () => {
+    defineCollection({
+      schemaVersion: 1,
+      id: 'col_aaaaaaaa',
+      name: 'notes',
+      labels,
+      drafts: false,
+      unique: [
+        { fields: ['text', 'day'] },
+        // @ts-expect-error -- there is no field named "date"
+        { fields: ['text', 'date'] },
+      ],
+      indexes: [
+        // @ts-expect-error -- there is no field named "txt"
+        { fields: ['txt', 'day'] },
+        // @ts-expect-error -- a condition is not an option yet (ADR 0157)
+        { fields: ['day', 'text'], where: {} },
+      ],
+      fields: {
+        text: { id: 'fld_aaaaaaaa', type: 'text' },
+        day: { id: 'fld_aaaaaaab', type: 'date' },
+      },
+    });
+  });
+
   test('an option that belongs to another field type', () => {
     defineCollection({
       schemaVersion: 1,

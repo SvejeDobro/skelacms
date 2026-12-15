@@ -12,6 +12,23 @@ export interface SearchField<FieldName extends string = string> {
   readonly weight: 'A' | 'B' | 'C' | 'D';
 }
 
+/**
+ * Fields that no two documents may share together (plan repository, ADR
+ * 0157): one SKU per supplier. Two to eight fields; one field alone is
+ * `unique: true` on the field.
+ */
+export interface CompositeUnique<FieldName extends string = string> {
+  readonly fields: readonly FieldName[];
+}
+
+/**
+ * An index over several fields, in the order they are written (ADR 0157):
+ * a list ordered by category and then by date.
+ */
+export interface CompositeIndex<FieldName extends string = string> {
+  readonly fields: readonly FieldName[];
+}
+
 export interface VersionRetention {
   readonly keep: { readonly count?: number; readonly days?: number };
 }
@@ -44,6 +61,10 @@ export interface CollectionDefinition<
   readonly titleField?: string;
   readonly defaultSort?: readonly SortRule[];
   readonly search?: { readonly fields: readonly SearchField[] };
+  /** Constraints over several fields. A row in which one of the fields is empty is outside the constraint. */
+  readonly unique?: readonly CompositeUnique[];
+  /** Indexes over several fields. */
+  readonly indexes?: readonly CompositeIndex[];
   /**
    * The name the types of the collection start with in GraphQL, when it is
    * not to be the name of the collection with a capital letter: `Article`
@@ -62,6 +83,8 @@ interface FieldReferences<FieldName extends string> {
   readonly titleField?: FieldName;
   readonly defaultSort?: readonly SortRule<FieldName>[];
   readonly search?: { readonly fields: readonly SearchField<FieldName>[] };
+  readonly unique?: readonly CompositeUnique<FieldName>[];
+  readonly indexes?: readonly CompositeIndex<FieldName>[];
 }
 
 /**

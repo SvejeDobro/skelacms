@@ -137,7 +137,8 @@ export type KnownRule =
   | 'notAnObject'
   | 'locale'
   | 'version'
-  | 'unique';
+  | 'unique'
+  | 'uniqueTogether';
 
 const LOCALES: Readonly<Record<UiLanguage, string>> = { en: 'en-US', hr: 'hr-HR' };
 

@@ -117,5 +117,6 @@ export const hr: Texts<'hr'> = {
     locale: 'Ovaj projekt nema ovaj jezik.',
     version: 'Spremanje nije reklo na kojoj se verziji temelji. Otvori dokument ponovno.',
     unique: 'Drugi dokument već ima ovu vrijednost.',
+    uniqueTogether: 'Drugi dokument već ima ove vrijednosti zajedno.',
   },
 };

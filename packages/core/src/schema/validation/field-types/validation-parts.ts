@@ -54,7 +54,7 @@ export function checkByType(field: FieldDefinition, at: FieldAt): void {
 /** What a part says of its type without being handed a field of it. */
 export type ValidationFacts = Pick<
   ValidationPart<FieldType>,
-  'isSearchable' | 'isSortableAsWritten'
+  'isSearchable' | 'isSortableAsWritten' | 'takesUnique' | 'takesIndex'
 >;
 
 /** The facts of a type named by a text that may be no type at all. */
