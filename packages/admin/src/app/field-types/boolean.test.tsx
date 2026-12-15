@@ -10,8 +10,8 @@ import { booleanForm } from './boolean.tsx';
 
 afterEach(cleanup);
 
-// The control of a boolean (plan repository, ADR 0147, 0153, 0155): a
-// switch where "not set" cannot be meant, a choice of three everywhere else.
+// The control of a boolean (plan repository, ADR 0147, 0155): a switch
+// where "not set" cannot be meant, a choice of three everywhere else.
 
 const field = (more: Partial<FieldDescriptionByType['boolean']> = {}) =>
   ({
@@ -48,11 +48,14 @@ function show(
 const optionsOf = (): string[] =>
   screen.getAllByRole<HTMLOptionElement>('option').map((option) => option.text);
 
-describe('a field that may be without a value', () => {
+describe.each([
+  ['without a default', field()],
+  ['with a default', field({ hasDefault: true })],
+])('a field that is not required, %s', (_what, described) => {
   test.each(['', 'true', 'false'])(
-    'is a choice of three, whatever the document holds ("%s"): "not set" is an answer',
+    'is a choice of three, whatever the document holds ("%s"): "not set" is an answer the API allows',
     (saved) => {
-      show(field(), saved, saved);
+      show(described, saved, saved);
 
       expect(screen.queryByRole('switch')).toBeNull();
       expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Done' }).value).toBe(saved);
@@ -63,7 +66,7 @@ describe('a field that may be without a value', () => {
   test('answers with the text the form keeps: "true", "false" and the empty text', async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
-    show(field(), 'true', 'true', onChange);
+    show(described, 'true', 'true', onChange);
     const control = screen.getByRole('combobox', { name: 'Done' });
 
     await user.selectOptions(control, 'No');
@@ -76,7 +79,7 @@ describe('a field that may be without a value', () => {
 describe.each([
   ['required', field({ required: true })],
   ['required on every save', field({ required: 'always' })],
-  ['with a default', field({ hasDefault: true })],
+  ['required, with a default', field({ required: true, hasDefault: true })],
 ])('a field that is %s', (_what, described) => {
   test('is a choice of three while the document holds no value: a switch would say "no" before anyone answered', () => {
     show(described, '', '');
@@ -114,6 +117,12 @@ describe.each([
 });
 
 test('a private field says so under either control', () => {
-  show(field({ private: true, hasDefault: true }), 'true', 'true');
+  show(field({ private: true, required: true }), 'true', 'true');
   expect(screen.getByText(en.privateField)).toBeDefined();
+  cleanup();
+  show(field({ private: true }), 'true', 'true');
+  const choice = screen.getByRole('combobox', { name: 'Done' });
+  expect(document.getElementById(choice.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+    en.privateField,
+  );
 });

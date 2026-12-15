@@ -211,7 +211,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       await done(admin);
     });
 
-    test('a form with a field of every type: a boolean is a choice of three until the document holds a value, and a switch after (ADR 0147, 0155)', async () => {
+    test('a form with a field of every type: a required boolean is a choice of three until the document holds a value and a switch after, one that is not required stays a choice of three (ADR 0147, 0155)', async () => {
       const admin = await open('/admin/collections/samples/new?locale=hr');
       const { page } = admin;
       await page.getByRole('textbox', { name: /^Name/ }).waitFor();
@@ -258,8 +258,9 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       await page.getByRole('button', { name: 'Save' }).click();
       await page.getByRole('switch', { name: /^Active/ }).waitFor();
 
-      // Saved: the server filled "Active" from its default, so it is a switch,
-      // and it is on. "Done" may be without a value, so it stays a choice of three.
+      // Saved: "Active" is required and the server filled it from its default, so
+      // it is a switch, and it is on. "Done" is not required: it holds a value
+      // now and stays a choice of three, since "Not set" is an answer it may have.
       expect(await page.locator('form').ariaSnapshot()).toMatchInlineSnapshot(`
         "- status
         - text: Name (required)
@@ -300,6 +301,13 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       await page.getByRole('combobox', { name: /^Done/ }).selectOption('Not set');
       await page.getByRole('button', { name: 'Save' }).click();
       await page.locator('form').getByRole('status').getByText('Saved.').waitFor();
+
+      // Both cases after the second save: the switch is off, and the field
+      // that is not required was cleared, which a switch could not have done.
+      expect(await active.isChecked()).toBe(false);
+      const cleared = page.getByRole('combobox', { name: /^Done/ });
+      expect(await cleared.inputValue()).toBe('');
+      expect(await page.getByRole('switch').count()).toBe(1);
 
       const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
       expect(valueOf(await client.read('samples', id, { locale: 'hr' }))).toMatchObject({

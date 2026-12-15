@@ -10,15 +10,17 @@ const NO = 'false';
 // form keeps them as the texts "true", "false" and the empty text.
 export const booleanForm: FormPart<'boolean'> = {
   // A switch cannot say "not set", so it stands only where that cannot be
-  // meant: the field is required or has a default, **and the document
-  // already holds a value**. Until then the choice is of three, and "not
-  // set" leaves the answer to the server: its default, or its sentence
-  // that the field is required. A switch shown before anyone answered
-  // would say "no" for a field whose default may be "yes".
+  // meant: the field is required, **and the document already holds a
+  // value**. Until then the choice is of three, and "not set" leaves the
+  // answer to the server: its default, or its sentence that the field is
+  // required. A switch shown before anyone answered would say "no" for a
+  // field whose default may be "yes". A field that is not required is
+  // always the choice of three, with a default or without one: "not set"
+  // is a state the API allows, and the admin does not take it away.
   control: ({ field, shared, texts }) => {
     const { saved, value, onChange, ...rest } = shared;
     const description = field.private ? { description: texts.privateField } : {};
-    return (field.required !== false || field.hasDefault) && saved !== '' ? (
+    return field.required !== false && saved !== '' ? (
       <Switch
         {...rest}
         {...description}
@@ -30,6 +32,7 @@ export const booleanForm: FormPart<'boolean'> = {
     ) : (
       <Picker
         {...rest}
+        {...description}
         value={value}
         onChange={onChange}
         options={[
