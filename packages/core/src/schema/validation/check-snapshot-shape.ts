@@ -22,6 +22,7 @@ const Column = Type.Object(
       Type.Literal('text'),
       Type.Literal('date'),
       Type.Literal('integer'),
+      Type.Literal('bigint'),
       Type.Literal('boolean'),
       Type.Literal('timestamptz(3)'),
     ]),
@@ -51,6 +52,11 @@ const Check = Type.Union([
       min: Type.Optional(Type.Integer()),
       max: Type.Optional(Type.Integer()),
     },
+    strict,
+  ),
+  // The columns of one field that are empty together or set together (ADR 0156).
+  Type.Object(
+    { rule: Type.Literal('together'), columns: Type.Array(Type.String(), { minItems: 2 }) },
     strict,
   ),
 ]);

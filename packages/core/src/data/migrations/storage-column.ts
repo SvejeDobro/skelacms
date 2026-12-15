@@ -2,7 +2,23 @@
 // storage model (storage-model.ts) that the parts of the field types name.
 // In a module of its own so that they can, without a cycle.
 
-export type ColumnType = 'uuid' | 'text' | 'date' | 'integer' | 'boolean' | 'timestamptz(3)';
+export type ColumnType =
+  | 'uuid'
+  | 'text'
+  | 'date'
+  | 'integer'
+  | 'bigint'
+  | 'boolean'
+  | 'timestamptz(3)';
+
+/**
+ * What a further column of a field may be called after the name of the
+ * first: `price` and `price_currency` (plan repository, ADR 0156). A closed
+ * list of lowercase words: nothing of a definition reaches a suffix. A type
+ * that needs another adds it here, in its own pull request.
+ */
+export const COLUMN_SUFFIXES = ['currency'] as const;
+export type ColumnSuffix = (typeof COLUMN_SUFFIXES)[number];
 
 /** The collations a column may be declared with. A name from this list, never SQL text. */
 export type ColumnCollation = 'C';
@@ -15,4 +31,14 @@ export type CheckRule =
   | { readonly rule: 'notEmpty'; readonly column: string }
   | { readonly rule: 'oneOf'; readonly column: string; readonly values: readonly string[] }
   /** The limits of a number, either or both: one constraint for the two (ADR 0154). */
-  | { readonly rule: 'range'; readonly column: string; readonly min?: number; readonly max?: number };
+  | { readonly rule: 'range'; readonly column: string; readonly min?: number; readonly max?: number }
+  /**
+   * Every column of the list is empty or none is: the columns of one field
+   * that mean something only together (ADR 0156). Two or more.
+   */
+  | { readonly rule: 'together'; readonly columns: readonly string[] };
+
+/** The columns a CHECK names: one, or for `together` all of them. */
+export function checkColumns(check: CheckRule): readonly string[] {
+  return check.rule === 'together' ? check.columns : [check.column];
+}

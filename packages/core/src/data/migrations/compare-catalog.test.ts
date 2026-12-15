@@ -115,6 +115,67 @@ describe('reading the definition of a CHECK', () => {
     expect(readCheckDefinition(definition)?.rule).not.toBe('range');
   });
 
+  test('the limits of a 64-bit number, which PostgreSQL writes as a bigint past 32 bits', () => {
+    expect(
+      readCheckDefinition(
+        "CHECK (((price >= '-9007199254740991'::bigint) AND (price <= '9007199254740991'::bigint)))",
+      ),
+    ).toEqual({
+      rule: 'range',
+      column: 'price',
+      min: -9_007_199_254_740_991,
+      max: 9_007_199_254_740_991,
+    });
+    expect(readCheckDefinition("CHECK ((price <= '2147483649'::bigint))")).toEqual({
+      rule: 'range',
+      column: 'price',
+      max: 2_147_483_649,
+    });
+  });
+
+  test.each([
+    // Past what a number holds exactly, a number of 32 bits written as a bigint, and other casts.
+    "CHECK ((price <= '9007199254740992'::bigint))",
+    "CHECK ((price <= '99999999999999999'::bigint))",
+    "CHECK ((price <= '5'::bigint))",
+    "CHECK ((price <= '2147483648'::bigint))",
+    "CHECK ((price <= '09007199254740991'::bigint))",
+    "CHECK ((price <= '9007199254740991'::numeric))",
+    "CHECK ((price <= ('9007199254740991'::bigint + 1)))",
+  ])('%s is not read as the limits of a 64-bit number', (definition) => {
+    expect(readCheckDefinition(definition)).toBeUndefined();
+  });
+
+  test('columns that are empty together or set together: two, and more', () => {
+    expect(
+      readCheckDefinition('CHECK (((price IS NULL) = (price_currency IS NULL)))'),
+    ).toEqual({ rule: 'together', columns: ['price', 'price_currency'] });
+    expect(
+      readCheckDefinition(
+        'CHECK ((((a IS NULL) = (b IS NULL)) AND ((a IS NULL) = ("order" IS NULL))))',
+      ),
+    ).toEqual({ rule: 'together', columns: ['a', 'b', 'order'] });
+  });
+
+  test.each([
+    // What only looks like it: the opposite, another operator, a column with itself,
+    // pairs that do not share their first column, one named twice, and anything after.
+    'CHECK (((price IS NULL) = (price_currency IS NOT NULL)))',
+    'CHECK (((price IS NOT NULL) = (price_currency IS NOT NULL)))',
+    'CHECK (((price IS NULL) <> (price_currency IS NULL)))',
+    'CHECK (((price IS NULL) = (price IS NULL)))',
+    'CHECK (((price IS NULL) OR (price_currency IS NULL)))',
+    'CHECK (((price IS NULL) = (price_currency IS NULL))) NOT VALID',
+    'CHECK ((((price IS NULL) = (price_currency IS NULL)) OR true))',
+    'CHECK ((((a IS NULL) = (b IS NULL)) AND ((b IS NULL) = (c IS NULL))))',
+    'CHECK ((((a IS NULL) = (b IS NULL)) AND ((a IS NULL) = (b IS NULL))))',
+    'CHECK ((((a IS NULL) = (b IS NULL)) OR ((a IS NULL) = (c IS NULL))))',
+    'CHECK ((((a IS NULL) = (b IS NULL)) AND ((a IS NULL) = (c IS NULL)) AND true))',
+    'CHECK (((lower(price) IS NULL) = (price_currency IS NULL)))',
+  ])('%s is not read as columns that are set together', (definition) => {
+    expect(readCheckDefinition(definition)).toBeUndefined();
+  });
+
   test('a column whose name PostgreSQL quotes', () => {
     expect(readCheckDefinition('CHECK ((char_length("publishedOn") <= 5))')).toMatchObject({
       column: 'publishedOn',

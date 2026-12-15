@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'vitest';
 
-import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './testing/storage-fixtures.ts';
+import {
+  ARTICLE_FIELDS,
+  ARTICLES,
+  articlesWith,
+  modelOf,
+  withMoney,
+} from './testing/storage-fixtures.ts';
+import { checkSnapshotShape } from '../../schema/validation/check-snapshot-shape.ts';
+import { formatSnapshot } from './migration-file.ts';
 import { hashStorageModel } from './storage-hash.ts';
 import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
 
@@ -76,5 +84,70 @@ describe('the storage hash', () => {
       );
     };
     expect(hashStorageModel(reverseKeys(model) as StorageModel)).toBe(hashStorageModel(model));
+  });
+});
+
+// A field with several columns (plan repository, ADR 0156). The two pinned
+// hashes above are the other half of the proof: a model of one-column
+// fields has the hash it had before a column could have a key with a suffix.
+describe('the storage hash of a field with two columns', () => {
+  const base = modelOf(ARTICLES);
+  const PRICE = { id: 'fld_pricepri', name: 'price' } as const;
+  const withPrice = withMoney(base, ARTICLES.id, PRICE);
+
+  test('changes with the field, with its id, and with the key of its second column', () => {
+    const hash = hashStorageModel(withPrice);
+    expect(hash).not.toBe(hashStorageModel(base));
+    expect(hashStorageModel(withMoney(base, ARTICLES.id, { ...PRICE, id: 'fld_otherpri' }))).not.toBe(
+      hash,
+    );
+    // The same SQL, and the currency column said to belong to another field.
+    const moved: StorageModel = {
+      ...withPrice,
+      tables: withPrice.tables.map((table) => ({
+        ...table,
+        columns: table.columns.map((column) =>
+          column.key === 'fld_pricepri/currency'
+            ? { ...column, key: 'fld_otherpri/currency' }
+            : column,
+        ),
+      })),
+    };
+    expect(hashStorageModel(moved)).not.toBe(hash);
+  });
+
+  test('is the same after the model went through a snapshot file, and a snapshot that is not a model is not read', () => {
+    const text = formatSnapshot(withPrice);
+    // The key of the second column is written as it is: the id of its field, a slash, the suffix.
+    expect(text).toContain('"key": "fld_pricepri/currency"');
+    const read = checkSnapshotShape(JSON.parse(text));
+    expect(read.isValid && hashStorageModel(read.snapshot)).toBe(hashStorageModel(withPrice));
+
+    // "together" names two columns or more, and nothing else is a column type or a rule.
+    const broken = (from: string, to: string): boolean =>
+      checkSnapshotShape(JSON.parse(text.replace(from, to))).isValid;
+    expect(text).toContain('"type": "bigint"');
+    expect(broken('"type": "bigint"', '"type": "bigint"')).toBe(true);
+    expect(broken('"type": "bigint"', '"type": "int8"')).toBe(false);
+    expect(broken('"rule": "together"', '"rule": "apart"')).toBe(false);
+    expect(
+      broken('"columns": [\n              "price",\n              "price_currency"\n            ]', '"columns": ["price"]'),
+    ).toBe(false);
+    expect(broken('"rule": "together",', '"rule": "together", "column": "price",')).toBe(false);
+  });
+
+  test('changes with the order of the columns of "together": the order is in the SQL', () => {
+    const reordered: StorageModel = {
+      ...withPrice,
+      tables: withPrice.tables.map((table) => ({
+        ...table,
+        constraints: table.constraints.map((constraint) =>
+          constraint.kind === 'check' && constraint.check.rule === 'together'
+            ? { ...constraint, check: { ...constraint.check, columns: [...constraint.check.columns].reverse() } }
+            : constraint,
+        ),
+      })),
+    };
+    expect(hashStorageModel(reordered)).not.toBe(hashStorageModel(withPrice));
   });
 });

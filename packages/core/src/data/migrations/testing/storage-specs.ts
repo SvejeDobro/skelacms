@@ -157,7 +157,8 @@ export const everyId = (...models: StorageModel[]): Set<string> =>
     models.flatMap((model) =>
       model.tables.flatMap((table) => [
         table.key.split('/')[0] ?? '',
-        ...table.columns.map((column) => column.key),
+        // Retiring is by field: a further column of a field has its id before the slash (ADR 0156).
+        ...table.columns.map((column) => column.key.split('/')[0] ?? ''),
       ]),
     ),
   );

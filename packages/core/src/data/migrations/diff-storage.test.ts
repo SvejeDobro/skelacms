@@ -3,7 +3,14 @@ import { describe, expect, test } from 'vitest';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import { diffStorageModels, type StorageOperation } from './diff-storage.ts';
 import { renderMigrationSql } from './migration-sql.ts';
-import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './testing/storage-fixtures.ts';
+import {
+  ARTICLE_FIELDS,
+  ARTICLES,
+  articlesWith,
+  modelOf,
+  tableOf,
+  withMoney,
+} from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL } from './storage-model.ts';
 
 const { title, slug, body, status, publishedOn, internalNotes } = ARTICLE_FIELDS;
@@ -417,5 +424,217 @@ describe('changes that are refused for now', () => {
     );
     expect(refusal(isPrivate)).toContain('became private');
     expect(diffStorageModels(before, isPrivate, retired(body.id)).operations).toEqual([]);
+  });
+});
+
+// A field that owns two columns (plan repository, ADR 0156), on the model
+// of a money field built by hand as ADR 0149 has it: no field type builds
+// it yet, and the difference works on models, not on types.
+describe('a field with two columns', () => {
+  const PRICE = { id: 'fld_pricepri', name: 'price' } as const;
+  const withPrice = withMoney(before, ARTICLES.id, PRICE);
+  const checks = (fieldId: string): string[] =>
+    ['currency', 'range', 'together'].map((rule) => `${ARTICLES.id}_${fieldId}_${rule}_check`);
+
+  test('the hand-built model is what ADR 0149 says: the amount, its currency, and three checks', () => {
+    const main = tableOf(withPrice, 'published', 'articles');
+    expect(main.columns.filter((column) => column.name.startsWith('price'))).toEqual([
+      {
+        key: 'fld_pricepri',
+        name: 'price',
+        type: 'bigint',
+        isNullable: true,
+        default: null,
+        collation: null,
+      },
+      {
+        key: 'fld_pricepri/currency',
+        name: 'price_currency',
+        type: 'text',
+        isNullable: true,
+        default: null,
+        collation: 'C',
+      },
+    ]);
+    expect(
+      main.constraints.flatMap((constraint) =>
+        constraint.kind === 'check' && constraint.name.includes('fld_pricepri')
+          ? [constraint.check]
+          : [],
+      ),
+    ).toEqual([
+      { rule: 'oneOf', column: 'price_currency', values: ['EUR', 'USD'] },
+      { rule: 'range', column: 'price', min: -9007199254740991, max: 9007199254740991 },
+      { rule: 'together', columns: ['price', 'price_currency'] },
+    ]);
+  });
+
+  test('is added as both columns in both schemas, with its checks after them', () => {
+    const { problems, operations } = diffStorageModels(before, withPrice, NOTHING_RETIRED);
+
+    expect(problems).toEqual([]);
+    expect(summary(operations)).toEqual([
+      'add content.articles.price',
+      'add content.articles.price_currency',
+      'add published.articles.price',
+      'add published.articles.price_currency',
+      ...checks(PRICE.id).map((name) => `constrain content.articles ${name}`),
+      ...checks(PRICE.id).map((name) => `constrain published.articles ${name}`),
+    ]);
+  });
+
+  test('a private one is added in "content" only, both columns', () => {
+    const after = withMoney(before, ARTICLES.id, { ...PRICE, isPrivate: true });
+    const { operations } = diffStorageModels(before, after, NOTHING_RETIRED);
+
+    expect(summary(operations).filter((line) => line.startsWith('add'))).toEqual([
+      'add content.articles.price',
+      'add content.articles.price_currency',
+    ]);
+    expect(summary(operations).some((line) => line.includes('published'))).toBe(false);
+  });
+
+  test('is renamed as both columns, and no check is dropped or added: the checks name the columns by their new names', () => {
+    const after = withMoney(before, ARTICLES.id, { ...PRICE, name: 'cost' });
+    const { problems, operations } = diffStorageModels(withPrice, after, NOTHING_RETIRED);
+
+    expect(problems).toEqual([]);
+    expect(summary(operations)).toEqual([
+      'rename content.articles.price to cost',
+      'rename content.articles.price_currency to cost_currency',
+      'rename published.articles.price to cost',
+      'rename published.articles.price_currency to cost_currency',
+    ]);
+  });
+
+  test('renamed while a new field takes the freed name: every rename is written before any column is added', () => {
+    const NEW = { id: 'fld_newprice', name: 'price' } as const;
+    const after = withMoney(before, ARTICLES.id, { ...PRICE, name: 'cost' }, NEW);
+    const { problems, operations } = diffStorageModels(withPrice, after, NOTHING_RETIRED);
+    const steps = summary(operations);
+
+    expect(problems).toEqual([]);
+    expect(steps.slice(0, 8)).toEqual([
+      'rename content.articles.price to cost',
+      'rename content.articles.price_currency to cost_currency',
+      'rename published.articles.price to cost',
+      'rename published.articles.price_currency to cost_currency',
+      'add content.articles.price',
+      'add content.articles.price_currency',
+      'add published.articles.price',
+      'add published.articles.price_currency',
+    ]);
+    // The checks of the old field stay as they are; only those of the new one are added.
+    expect(steps.slice(8)).toEqual([
+      ...checks(NEW.id).map((name) => `constrain content.articles ${name}`),
+      ...checks(NEW.id).map((name) => `constrain published.articles ${name}`),
+    ]);
+    const lastRename = steps.findLastIndex((step) => step.startsWith('rename'));
+    const firstAdd = steps.findIndex((step) => step.startsWith('add'));
+    expect(lastRename).toBeLessThan(firstAdd);
+  });
+
+  test('is not dropped while its id is not retired, and each of its columns is named', () => {
+    const { problems, operations } = diffStorageModels(withPrice, before, NOTHING_RETIRED);
+
+    expect(operations).toEqual([]);
+    expect(problems.map((problem) => [problem.code, problem.subject])).toEqual([
+      [ERROR_CODES.DB_MIGRATION_NOT_RETIRED, 'content.articles.price'],
+      [ERROR_CODES.DB_MIGRATION_NOT_RETIRED, 'content.articles.price_currency'],
+      [ERROR_CODES.DB_MIGRATION_NOT_RETIRED, 'published.articles.price'],
+      [ERROR_CODES.DB_MIGRATION_NOT_RETIRED, 'published.articles.price_currency'],
+    ]);
+    // The id to retire is that of the field, never the key of a column.
+    for (const problem of problems) {
+      expect(problem.message).toContain('--retire fld_pricepri"');
+      expect(problem.message).not.toContain('/currency');
+    }
+  });
+
+  test('retiring its id drops every column of it, in both schemas, and no check by name', () => {
+    const { problems, operations } = diffStorageModels(withPrice, before, retired(PRICE.id));
+
+    expect(problems).toEqual([]);
+    expect(summary(operations)).toEqual([
+      'drop content.articles.price',
+      'drop content.articles.price_currency',
+      'drop published.articles.price',
+      'drop published.articles.price_currency',
+    ]);
+    expect(
+      operations.map((operation) => (operation.kind === 'dropColumn' ? operation.retiredId : '')),
+    ).toEqual(Array.from({ length: 4 }, () => PRICE.id));
+  });
+
+  test('the key of a column retires nothing: only the id of the field does', () => {
+    const { operations } = diffStorageModels(withPrice, before, retired('fld_pricepri/currency'));
+    expect(operations).toEqual([]);
+  });
+
+  test.each([
+    ['loses a column', (name: string) => name !== 'price_currency'],
+    ['loses its first column', (name: string) => name !== 'price'],
+  ])('a field that %s changed its type, which is refused: nothing is dropped', (_what, kept) => {
+    const after = {
+      ...withPrice,
+      tables: withPrice.tables.map((table) => ({
+        ...table,
+        columns: table.columns.filter((column) => kept(column.name)),
+        constraints: table.constraints.filter((constraint) => !constraint.name.includes(PRICE.id)),
+      })),
+    };
+    const { problems, operations } = diffStorageModels(withPrice, after, retired(PRICE.id));
+
+    expect(operations).toEqual([]);
+    expect(problems.map((problem) => problem.code)).toEqual([
+      ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED,
+    ]);
+    expect(problems[0]?.message).toContain('other columns than it has (2 before, 1 after)');
+  });
+
+  test('a field that gains a column changed its type too: no column is added to it', () => {
+    const single = {
+      ...withPrice,
+      tables: withPrice.tables.map((table) => ({
+        ...table,
+        columns: table.columns.filter((column) => column.name !== 'price_currency'),
+        constraints: table.constraints.filter((constraint) => !constraint.name.includes(PRICE.id)),
+      })),
+    };
+    const { problems, operations } = diffStorageModels(single, withPrice, NOTHING_RETIRED);
+
+    expect(operations).toEqual([]);
+    expect(problems.map((problem) => problem.code)).toEqual([
+      ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED,
+    ]);
+  });
+
+  test('a new list of currencies replaces one check and touches no column', () => {
+    const after = withMoney(before, ARTICLES.id, { ...PRICE, currencies: ['EUR'] });
+    const { operations } = diffStorageModels(withPrice, after, NOTHING_RETIRED);
+
+    expect(summary(operations)).toEqual([
+      `unconstrain content.articles ${ARTICLES.id}_fld_pricepri_currency_check`,
+      `unconstrain published.articles ${ARTICLES.id}_fld_pricepri_currency_check`,
+      `constrain content.articles ${ARTICLES.id}_fld_pricepri_currency_check`,
+      `constrain published.articles ${ARTICLES.id}_fld_pricepri_currency_check`,
+    ]);
+  });
+
+  test('the SQL of the field: bigint, text with the "C" collation, and the three checks', () => {
+    const { operations } = diffStorageModels(before, withPrice, NOTHING_RETIRED);
+    const sql = renderMigrationSql(
+      operations.filter((operation) => !('schema' in operation) || operation.schema === 'content'),
+    );
+
+    expect(sql).toBe(
+      [
+        'ALTER TABLE "content"."articles" ADD COLUMN "price" bigint;',
+        'ALTER TABLE "content"."articles" ADD COLUMN "price_currency" text COLLATE pg_catalog."C";',
+        `ALTER TABLE "content"."articles" ADD CONSTRAINT "${ARTICLES.id}_fld_pricepri_currency_check" CHECK ("price_currency" IN ('EUR', 'USD'));`,
+        `ALTER TABLE "content"."articles" ADD CONSTRAINT "${ARTICLES.id}_fld_pricepri_range_check" CHECK ("price" >= -9007199254740991 AND "price" <= 9007199254740991);`,
+        `ALTER TABLE "content"."articles" ADD CONSTRAINT "${ARTICLES.id}_fld_pricepri_together_check" CHECK (("price" IS NULL) = ("price_currency" IS NULL));`,
+      ].join('\n\n') + '\n',
+    );
   });
 });

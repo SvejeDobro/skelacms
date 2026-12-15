@@ -28,6 +28,7 @@ const TYPES: Readonly<Record<ColumnType, string>> = {
   text: 'text',
   date: 'date',
   integer: 'integer',
+  bigint: 'bigint',
   boolean: 'boolean',
   'timestamptz(3)': 'timestamp(3) with time zone',
 };
@@ -84,6 +85,17 @@ function constraintSql(schema: StorageSchema, constraint: StorageConstraint): st
   }
 
   const check = constraint.check;
+  if (check.rule === 'together') {
+    // "a IS NULL" is the same for every column: all empty or none (ADR 0156).
+    const [first, ...others] = check.columns;
+    if (first === undefined || others.length === 0) {
+      throw new TypeError('Columns that are set together are two or more.');
+    }
+    const pairs = others.map(
+      (other) => `(${identifier(first)} IS NULL) = (${identifier(other)} IS NULL)`,
+    );
+    return `${name} CHECK (${pairs.join(' AND ')})`;
+  }
   const column = identifier(check.column);
   switch (check.rule) {
     case 'maxLength':

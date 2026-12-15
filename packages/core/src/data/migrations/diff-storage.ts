@@ -1,6 +1,8 @@
 import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
 import { collectionIdOf, isFieldKey, isLocaleTable, type StorageColumn, type StorageConstraint, type StorageIndex, type StorageModel, type StorageSchema, type StorageTable } from './storage-model.ts';
 import { compareText } from '../compare-text.ts';
+import { fieldIdOf } from './database-names.ts';
+import { checkColumns } from './storage-column.ts';
 
 // The difference between two storage models, as a list of operations
 // (plan repository, ADR 0050). SQL is rendered from the operations and from
@@ -93,7 +95,7 @@ const tableId = (table: StorageTable): string => `${table.schema}:${table.key}`;
 
 /** The columns a constraint is about. A constraint goes with its column when the column is dropped. */
 function columnsOf(constraint: StorageConstraint): readonly string[] {
-  return constraint.kind === 'check' ? [constraint.check.column] : constraint.columns;
+  return constraint.kind === 'check' ? checkColumns(constraint.check) : constraint.columns;
 }
 
 /** Models are plain JSON, written by one function, so their text compares them. */
@@ -105,7 +107,10 @@ function fieldLocations(model: StorageModel): Map<string, string> {
   const locations = new Map<string, string>();
   for (const table of model.tables) {
     for (const column of table.columns) {
-      if (isFieldKey(column.key)) locations.set(`${table.schema}:${column.key}`, table.key);
+      // Every column of a field is in the same table (ADR 0156).
+      if (isFieldKey(column.key)) {
+        locations.set(`${table.schema}:${fieldIdOf(column.key)}`, table.key);
+      }
     }
   }
   return locations;
@@ -132,7 +137,10 @@ function withNewNames(
           case 'check':
             return {
               ...constraint,
-              check: { ...constraint.check, column: column(constraint.check.column) },
+              check:
+                constraint.check.rule === 'together'
+                  ? { ...constraint.check, columns: columns(constraint.check.columns) }
+                  : { ...constraint.check, column: column(constraint.check.column) },
             };
           case 'foreignKey':
             return {
@@ -150,6 +158,22 @@ function withNewNames(
   });
 }
 
+/** The keys of the columns of each field of a table, in their order. */
+function keysByField(table: StorageTable): Map<string, string[]> {
+  const keys = new Map<string, string[]>();
+  for (const column of table.columns) {
+    if (!isFieldKey(column.key)) continue;
+    const fieldId = fieldIdOf(column.key);
+    keys.set(fieldId, [...(keys.get(fieldId) ?? []), column.key].sort(compareText));
+  }
+  return keys;
+}
+
+/** The name of the first column of a field, which is the name of the field in the database. */
+function nameOfField(table: StorageTable, fieldId: string): string {
+  return table.columns.find((column) => column.key === fieldId)?.name ?? fieldId;
+}
+
 /** Tables that reference another come after it when created, and before it when dropped. */
 const hasForeignKey = (table: StorageTable): boolean =>
   table.constraints.some((constraint) => constraint.kind === 'foreignKey');
@@ -159,8 +183,11 @@ const hasForeignKey = (table: StorageTable): boolean =>
  * (plan repository, ADR 0050).
  *
  * Tables and columns are matched by key, so a rename is a rename. A column
- * or a table is dropped only when its id is retired. Refused for now, each
- * with a problem: a change of a column's type, a field that moves between
+ * or a table is dropped only when its id is retired. A field may own several
+ * columns (ADR 0156): they are renamed and dropped together, and every
+ * rename is written before any column is added, so that a new field may
+ * take a name a rename freed. Refused for now, each with a problem: a
+ * change of a column's type or of the columns of a field, a field that moves between
  * the main and the locale table ("localized"), a field that becomes private
  * or stops being private, and a rename to a name that is in use.
  */
@@ -293,7 +320,14 @@ export function diffStorageModels(
     if (afterById.has(tableId(previous))) continue;
 
     const collectionId = collectionIdOf(previous);
-    const fieldIds = previous.columns.map((column) => column.key).filter(isFieldKey);
+    const fieldIds = [
+      ...new Set(
+        previous.columns
+          .map((column) => column.key)
+          .filter(isFieldKey)
+          .map(fieldIdOf),
+      ),
+    ];
     const isCollectionRetired = options.retired.has(collectionId);
     const areFieldsRetired =
       isLocaleTable(previous) &&
@@ -328,7 +362,24 @@ export function diffStorageModels(
     const subject = `${table.schema}.${table.name}`;
     const at = { schema: table.schema, table: table.name } as const;
     const isRefused = (column: StorageColumn): boolean =>
-      refused.has(`${table.schema}:${column.key}`);
+      refused.has(`${table.schema}:${fieldIdOf(column.key)}`);
+
+    // A field that is in the table before and after with another list of
+    // columns changed its type (ADR 0156). Neither a column added to it nor
+    // one dropped from it is written.
+    const keysBefore = keysByField(previous);
+    for (const [fieldId, keys] of keysByField(table)) {
+      const earlier = keysBefore.get(fieldId);
+      if (earlier === undefined || isSame(earlier, keys)) continue;
+      if (refused.has(`${table.schema}:${fieldId}`)) continue;
+      refused.add(`${table.schema}:${fieldId}`);
+      if (table.schema === 'content') {
+        notSupported(
+          `${subject}.${nameOfField(table, fieldId)}`,
+          `The field ${fieldId} would have other columns than it has (${earlier.length} before, ${keys.length} after). That is a change of its type, which is not supported yet.`,
+        );
+      }
+    }
 
     // Columns.
     const columnsAfter = new Map(table.columns.map((column) => [column.key, column]));
@@ -349,16 +400,18 @@ export function diffStorageModels(
         continue;
       }
       if (isRefused(column)) continue;
-      if (!options.retired.has(column.key)) {
+      // Retiring is by field: every column of a retired field goes, in this one migration.
+      const fieldId = fieldIdOf(column.key);
+      if (!options.retired.has(fieldId)) {
         problems.push({
           code: ERROR_CODES.DB_MIGRATION_NOT_RETIRED,
           subject: `${subject}.${column.name}`,
-          message: `The column "${column.name}" would be dropped, and its field ${column.key} is not retired. A column is dropped only for a field retired with "skelacms schema lock --retire ${column.key}".`,
+          message: `The column "${column.name}" would be dropped, and its field ${fieldId} is not retired. A column is dropped only for a field retired with "skelacms schema lock --retire ${fieldId}".`,
         });
         continue;
       }
       dropped.add(column.name);
-      dropColumns.push({ kind: 'dropColumn', ...at, column: column.name, retiredId: column.key });
+      dropColumns.push({ kind: 'dropColumn', ...at, column: column.name, retiredId: fieldId });
     }
     for (const column of table.columns) {
       if (columnsBefore.has(column.key) || isRefused(column)) continue;
