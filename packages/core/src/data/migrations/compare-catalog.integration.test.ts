@@ -8,7 +8,7 @@ import { createTestInstallation, type TestInstallation } from '../testing/test-i
 import { compareCatalog } from './compare-catalog.ts';
 import { readCatalog } from './read-catalog.ts';
 import { fillRolePlaceholders } from './role-placeholders.ts';
-import { createSql, modelOfSpecs, QUIET } from './testing/storage-specs.ts';
+import { createSql, modelOfSpecs, QUIET, withOwnNames } from './testing/storage-specs.ts';
 import { collectionSpecs, noise } from './testing/storage-arbitraries.ts';
 import { ARTICLES, articlesWith, modelOf, withMoney } from './testing/storage-fixtures.ts';
 import { diffStorageModels } from './diff-storage.ts';
@@ -50,6 +50,75 @@ function afterChange(sql: string, searchPath = ''): Promise<string[]> {
     return compareCatalog(ARTICLES_MODEL, await readCatalog(deploy, roles));
   }, searchPath);
 }
+
+/** What a property test on the database works with: a connection and names that are its own. */
+interface Own {
+  readonly client: Client;
+  /** The model under the names of this test. */
+  readonly named: (model: StorageModel) => StorageModel;
+  /** Runs as the owner role in a transaction of this test's connection, rolled back whatever happens. */
+  readonly rolledBack: <Result>(action: () => Promise<Result>) => Promise<Result>;
+  readonly create: (model: StorageModel) => Promise<unknown>;
+}
+
+/**
+ * Runs a property test on the database **on its own**, so that no test
+ * depends on what the one before it left:
+ *
+ * - on a connection opened for it and closed in `finally`, with whatever
+ *   transaction is open rolled back first;
+ * - over names of its own (`withOwnNames`), so it meets no table or index
+ *   of another test, not even one in a transaction that is still open;
+ * - and it stops when the test is over. When a test passes its timeout,
+ *   Vitest goes on to the next one while `fc.assert` is still running;
+ *   `signal` is aborted then, and the next run of the property throws
+ *   instead of making tables.
+ *
+ * Every run is inside a transaction that is rolled back, so nothing is
+ * ever committed: the test after the describe block reads the catalog and
+ * finds it empty.
+ */
+async function onItsOwn(
+  signal: AbortSignal,
+  prefix: string,
+  run: (own: Own) => Promise<void>,
+): Promise<void> {
+  const client = await installation.connect(installation.deployUrl);
+  const own: Own = {
+    client,
+    named: (model) => withOwnNames(model, prefix),
+    rolledBack: async (action) => {
+      if (signal.aborted) throw new Error('The test is over: nothing more is made in the database.');
+      await client.query('begin');
+      try {
+        await client.query('set local role ' + JSON.stringify(roles.owner));
+        await client.query("select set_config('search_path', '', true)");
+        // It waits for nobody: a name it shares with an open transaction of
+        // another test is an error in five seconds, not a test that hangs.
+        await client.query("set local lock_timeout = '5s'");
+        return await action();
+      } finally {
+        await client.query('rollback');
+      }
+    },
+    create: (model) => client.query(fillRolePlaceholders('test.sql', createSql(model), roles)),
+  };
+  try {
+    await run(own);
+  } finally {
+    await client.query('rollback').catch(() => undefined);
+    await client.end();
+  }
+}
+
+/**
+ * How long a property test on the database may take. The longest makes 400
+ * models and takes about seven seconds alone on a development machine,
+ * more beside the other test files: the default of five was never enough.
+ * A test that passes this limit fails alone; the ones after it do not
+ * depend on it (`onItsOwn`).
+ */
+const PROPERTY_TEST_MS = 30_000;
 
 beforeAll(async () => {
   installation = await createTestInstallation(NAME);
@@ -279,39 +348,113 @@ const compared = (model: StorageModel): string =>
   );
 
 describe('generated models, made in a real database and read back', () => {
-  test('every model reads back as itself', async () => {
-    await fc.assert(
-      fc.asyncProperty(collectionSpecs, noise, async (specs, how) => {
-        const model = modelOfSpecs(specs, how);
-        const differences = await rolledBack(async () => {
-          await create(model);
-          return compareCatalog(model, await readCatalog(deploy, roles));
-        });
-        expect(differences).toEqual([]);
-      }),
-      { numRuns: 400 },
-    );
-    // An exception, with its reason and its condition. 400 models are made
-    // in the database. Alone that takes about two seconds; in a full run,
-    // beside the other files, it has passed the default of five, and the
-    // test after it then fails on its tables. It holds until the property
-    // tests on the database are isolated from one another (each over its
-    // own names, cleaning up after itself), and is looked at again then.
-  }, 60_000);
+  test(
+    'every model reads back as itself',
+    async ({ signal }) => {
+      await onItsOwn(signal, 'p1', async (own) => {
+        await fc.assert(
+          fc.asyncProperty(collectionSpecs, noise, async (specs, how) => {
+            const model = own.named(modelOfSpecs(specs, how));
+            const differences = await own.rolledBack(async () => {
+              await own.create(model);
+              return compareCatalog(model, await readCatalog(own.client, roles));
+            });
+            expect(differences).toEqual([]);
+          }),
+          { numRuns: 400 },
+        );
+      });
+    },
+    PROPERTY_TEST_MS,
+  );
 
-  test('against another model there is a difference exactly when the two differ in what is compared', async () => {
-    await fc.assert(
-      fc.asyncProperty(collectionSpecs, collectionSpecs, async (inDatabase, inSnapshot) => {
-        const made = modelOfSpecs(inDatabase, QUIET);
-        const expected = modelOfSpecs(inSnapshot, QUIET);
-        const differences = await rolledBack(async () => {
-          await create(made);
-          return compareCatalog(expected, await readCatalog(deploy, roles));
+  test(
+    'against another model there is a difference exactly when the two differ in what is compared',
+    async ({ signal }) => {
+      await onItsOwn(signal, 'p2', async (own) => {
+        await fc.assert(
+          fc.asyncProperty(collectionSpecs, collectionSpecs, async (inDatabase, inSnapshot) => {
+            const made = own.named(modelOfSpecs(inDatabase, QUIET));
+            const expected = own.named(modelOfSpecs(inSnapshot, QUIET));
+            const differences = await own.rolledBack(async () => {
+              await own.create(made);
+              return compareCatalog(expected, await readCatalog(own.client, roles));
+            });
+            expect(differences.length === 0).toBe(compared(made) === compared(expected));
+          }),
+          { numRuns: 60 },
+        );
+      });
+    },
+    PROPERTY_TEST_MS,
+  );
+});
+
+// That a property test is on its own is a property too, and is tested: the
+// first failure of this kind was a test that passed its timeout and went on
+// making tables under the test after it.
+describe('a property test on the database is on its own', () => {
+  const never = new AbortController().signal;
+
+  test('one left in the middle of a transaction, with its tables made, does not disturb another', async () => {
+    const left = await installation.connect(installation.deployUrl);
+    await left.query('begin');
+    try {
+      await left.query('set local role ' + JSON.stringify(roles.owner));
+      await left.query(
+        fillRolePlaceholders('test.sql', createSql(withOwnNames(ARTICLES_MODEL, 'p8')), roles),
+      );
+
+      await onItsOwn(never, 'p9', async (own) => {
+        const model = own.named(ARTICLES_MODEL);
+        const differences = await own.rolledBack(async () => {
+          await own.create(model);
+          return compareCatalog(model, await readCatalog(own.client, roles));
         });
-        expect(differences.length === 0).toBe(compared(made) === compared(expected));
+        // Its own tables and nothing else: what the other one made is not seen.
+        expect(differences).toEqual([]);
+      });
+    } finally {
+      await left.query('rollback');
+    }
+  });
+
+  test('when the test is over, the next run makes nothing', async () => {
+    const over = new AbortController();
+    let made = 0;
+    await expect(
+      onItsOwn(over.signal, 'p9', async (own) => {
+        await own.rolledBack(async () => {
+          await own.create(own.named(ARTICLES_MODEL));
+          made += 1;
+        });
+        over.abort();
+        await own.rolledBack(async () => {
+          await own.create(own.named(ARTICLES_MODEL));
+          made += 1;
+        });
       }),
-      { numRuns: 60 },
-    );
+    ).rejects.toThrow('The test is over');
+    expect(made).toBe(1);
+  });
+
+  test('a run that fails leaves nothing: the connection is rolled back and closed', async () => {
+    let client: Client | undefined;
+    await expect(
+      onItsOwn(never, 'p9', async (own) => {
+        client = own.client;
+        await own.client.query('begin');
+        await own.client.query('set local role ' + JSON.stringify(roles.owner));
+        await own.create(own.named(ARTICLES_MODEL));
+        throw new Error('the property failed');
+      }),
+    ).rejects.toThrow('the property failed');
+    await expect(client?.query('select 1')).rejects.toThrow();
+    expect(await readCatalog(deploy, roles)).toEqual([]);
+  });
+
+  test('after all of them the database holds no table', async () => {
+    expect(await readCatalog(deploy, roles)).toEqual([]);
   });
 });
 
@@ -1145,42 +1288,47 @@ describe('a field with two columns', () => {
   // Any set of such fields to any other: added, renamed, made private or
   // public, retired, with names that take over one another. What the
   // difference does not refuse, it writes so that the database is the model.
-  test('from any set of such fields to any other, the migration leaves what the model says, or is refused whole', async () => {
-    const field = fc.record({
-      id: fc.constantFrom('fld_moneyaaa', 'fld_moneybbb', 'fld_moneyccc'),
-      name: fc.constantFrom('price', 'cost', 'fee'),
-      isPrivate: fc.boolean(),
-      currencies: fc.constantFrom(['EUR'], ['EUR', 'USD']),
-    });
-    const fields = fc.uniqueArray(field, { maxLength: 3, selector: (one) => one.id }).filter(
-      (list) => new Set(list.map((one) => one.name)).size === list.length,
-    );
-    let applied = 0;
+  test(
+    'from any set of such fields to any other, the migration leaves what the model says, or is refused whole',
+    async ({ signal }) => {
+      const field = fc.record({
+        id: fc.constantFrom('fld_moneyaaa', 'fld_moneybbb', 'fld_moneyccc'),
+        name: fc.constantFrom('price', 'cost', 'fee'),
+        isPrivate: fc.boolean(),
+        currencies: fc.constantFrom(['EUR'], ['EUR', 'USD']),
+      });
+      const fields = fc
+        .uniqueArray(field, { maxLength: 3, selector: (one) => one.id })
+        .filter((list) => new Set(list.map((one) => one.name)).size === list.length);
+      let applied = 0;
 
-    await fc.assert(
-      fc.asyncProperty(fields, fields, async (earlier, later) => {
-        const from = withMoney(ARTICLES_MODEL, ARTICLES.id, ...earlier);
-        const to = withMoney(ARTICLES_MODEL, ARTICLES.id, ...later);
-        const diff = diffStorageModels(from, to, {
-          retired: new Set(earlier.map((one) => one.id)),
-        });
-        if (diff.problems.length > 0) {
-          expect(diff.operations).toEqual([]);
-          return;
-        }
-        applied += 1;
-        const differences = await rolledBack(async () => {
-          await create(from);
-          await deploy.query(
-            fillRolePlaceholders('test.sql', renderMigrationSql(diff.operations), roles),
-          );
-          return compareCatalog(to, await readCatalog(deploy, roles));
-        });
-        expect(differences).toEqual([]);
-      }),
-      { numRuns: 60 },
-    );
-    expect(applied).toBeGreaterThan(10);
-    // 400 pairs of models, each made and migrated in the database: the same reason as above.
-  }, 60_000);
+      await onItsOwn(signal, 'p3', async (own) => {
+        await fc.assert(
+          fc.asyncProperty(fields, fields, async (earlier, later) => {
+            const from = own.named(withMoney(ARTICLES_MODEL, ARTICLES.id, ...earlier));
+            const to = own.named(withMoney(ARTICLES_MODEL, ARTICLES.id, ...later));
+            const diff = diffStorageModels(from, to, {
+              retired: new Set(earlier.map((one) => one.id)),
+            });
+            if (diff.problems.length > 0) {
+              expect(diff.operations).toEqual([]);
+              return;
+            }
+            applied += 1;
+            const differences = await own.rolledBack(async () => {
+              await own.create(from);
+              await own.client.query(
+                fillRolePlaceholders('test.sql', renderMigrationSql(diff.operations), roles),
+              );
+              return compareCatalog(to, await readCatalog(own.client, roles));
+            });
+            expect(differences).toEqual([]);
+          }),
+          { numRuns: 60 },
+        );
+      });
+      expect(applied).toBeGreaterThan(10);
+    },
+    PROPERTY_TEST_MS,
+  );
 });
