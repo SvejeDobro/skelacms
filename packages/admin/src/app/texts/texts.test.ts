@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { en } from './en.ts';
 import { hr } from './hr.ts';
-import { chooseLanguage, formatMoment, labelOf, plural } from './texts.ts';
+import { chooseLanguage, formatMoment, labelOf, plural, shownZone } from './texts.ts';
 
 // The texts of the interface (plan repository, ADR 0138).
 
@@ -78,8 +78,30 @@ describe('a label from a definition', () => {
 
 describe('a moment', () => {
   test('is written as the language writes a date and a time, and nothing for what is no moment', () => {
-    expect(formatMoment('en', '2026-12-14T09:30:00.000Z')).toMatch(/Dec 14, 2026/);
-    expect(formatMoment('hr', '2026-12-14T09:30:00.000Z')).toMatch(/14\. pro 2026\./);
-    expect(formatMoment('en', 'never')).toBe('');
+    expect(formatMoment('en', '2026-12-14T09:30:00.000Z', 'UTC')).toMatch(/Dec 14, 2026/);
+    expect(formatMoment('hr', '2026-12-14T09:30:00.000Z', 'UTC')).toMatch(/14\. pro 2026\./);
+    expect(formatMoment('en', 'never', 'UTC')).toBe('');
+  });
+
+  // Plan repository, ADR 0152, 0163: the zone of the project, whatever the
+  // zone of the browser. Half past eleven at night in UTC is the next day
+  // in Zagreb and the same day in New York.
+  test('is in the time zone of the project, never that of the browser', () => {
+    const late = '2026-12-14T23:30:00.000Z';
+    expect(formatMoment('en', late, 'Europe/Zagreb')).toBe('Dec 15, 2026, 12:30 AM');
+    expect(formatMoment('en', late, 'America/New_York')).toBe('Dec 14, 2026, 6:30 PM');
+    expect(formatMoment('en', late, 'UTC')).toBe('Dec 14, 2026, 11:30 PM');
+    // Summer time is the zone's own rule: one hour more in July.
+    expect(formatMoment('en', '2026-07-14T23:30:00.000Z', 'Europe/Zagreb')).toBe(
+      'Jul 15, 2026, 1:30 AM',
+    );
+  });
+
+  test('a zone the browser does not know is shown as UTC, and named so', () => {
+    expect(shownZone('Europe/Zagreb')).toBe('Europe/Zagreb');
+    expect(shownZone('Europe/Nowhere')).toBe('UTC');
+    expect(formatMoment('en', '2026-12-14T23:30:00.000Z', 'Europe/Nowhere')).toBe(
+      'Dec 14, 2026, 11:30 PM',
+    );
   });
 });

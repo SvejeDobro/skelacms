@@ -5,6 +5,8 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import type { InferDocument, Perspective } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
 import { notFound, storedAs } from '../document-values.ts';
+import { hasInstantForm } from '../instant.ts';
+import { instantText } from '../instant-sql.ts';
 import { type FieldValue, hasKind } from '../value-kind.ts';
 import { localeTableName, mainTableName } from '../migrations/database-names.ts';
 import { queryFailed } from '../query-failed.ts';
@@ -297,11 +299,7 @@ function beyond(
  */
 function publishedColumns(collection: CollectionDefinition, perspective: Perspective) {
   if (!collection.drafts) return [];
-  const at = sql<
-    string | null
-  >`pg_catalog.to_char(${sql.ref(`${MAIN}._published_at`)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`.as(
-    '_published_at',
-  );
+  const at = instantText<string | null>(sql.ref(`${MAIN}._published_at`)).as('_published_at');
   // In `published` the time is a field of the query (ADR 0100) and is
   // selected with the others.
   return perspective === 'published'
@@ -386,7 +384,7 @@ function selected(field: ReadableField, build: Build) {
     case 'asDate':
       return sql<string | null>`pg_catalog.to_char(${column}, 'YYYY-MM-DD')`;
     case 'asTime':
-      return sql<string>`pg_catalog.to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+      return instantText(column);
     case 'stored':
       return sql<string | null>`${column}`;
   }
@@ -502,8 +500,6 @@ function translated(
   }
 }
 
-const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-
 /** A row as a document: one entry for each field of the perspective, by its name. */
 function documentOf(
   collection: CollectionDefinition,
@@ -515,7 +511,7 @@ function documentOf(
     const value = storedAs(readPartOf(field).kind, row[field.column]);
     if (
       (field.type === 'id' && (!hasKind('text', value) || !UUID_AS_STORED.test(value))) ||
-      (field.type === 'time' && (!hasKind('text', value) || !TIME.test(value)))
+      (field.type === 'time' && !hasInstantForm(value))
     ) {
       throw new TypeError('The database returned system columns that are not what a document has.');
     }

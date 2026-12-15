@@ -47,8 +47,10 @@ import {
   limitProblems,
   recordedStorageHash,
   sessionIsEncrypted,
+  sessionProblemsOfPools,
   type StartupProblem,
   storageHashProblems,
+  timeZoneProblems,
   weakTlsProblems,
 } from './startup-checks.ts';
 
@@ -70,10 +72,12 @@ export const STARTUP_STEPS = [
   'migrate',
   'connections',
   'limits',
+  'session',
   'storageHash',
   'catalog',
   'collations',
   'collationVersions',
+  'timeZone',
 ] as const;
 
 export type StartupStep = (typeof STARTUP_STEPS)[number];
@@ -87,10 +91,12 @@ const IN_WORDS: Readonly<Record<StartupStep, string>> = {
   migrate: 'migrating',
   connections: "the server's own connections",
   limits: 'the timeouts of the pools',
+  session: 'the time zone and the date style of the sessions',
   storageHash: 'the storage hash',
   catalog: 'the database against the definitions',
   collations: 'the collations of the locales',
   collationVersions: 'the versions of the collations',
+  timeZone: 'the time zone of the project',
 };
 
 /** A problem that did not stop the server. One line of the log each, with the text a refusal would have. */
@@ -212,11 +218,12 @@ function partsOf(config: unknown): Omit<ProjectConfig, 'collections' | 'delivery
   readonly delivery: { readonly corsOrigins: readonly string[] };
 } {
   if (isPlainObject(config)) {
-    const { locales, defaultLocale, collections } = config;
+    const { locales, defaultLocale, timeZone, collections } = config;
     if (
       Array.isArray(locales) &&
       locales.every((locale): locale is string => typeof locale === 'string') &&
       typeof defaultLocale === 'string' &&
+      typeof timeZone === 'string' &&
       Array.isArray(collections)
     ) {
       // Checked by validateConfig: a list of origins, or nothing.
@@ -225,11 +232,11 @@ function partsOf(config: unknown): Omit<ProjectConfig, 'collections' | 'delivery
       const corsOrigins = Array.isArray(origins)
         ? origins.filter((origin): origin is string => typeof origin === 'string')
         : [];
-      return { locales, defaultLocale, collections, delivery: { corsOrigins } };
+      return { locales, defaultLocale, timeZone, collections, delivery: { corsOrigins } };
     }
   }
   throw new TypeError(
-    'A configuration that passed its check has locales, a default locale and collections.',
+    'A configuration that passed its check has locales, a default locale, a time zone and collections.',
   );
 }
 
@@ -247,10 +254,12 @@ function partsOf(config: unknown): Omit<ProjectConfig, 'collections' | 'delivery
  * | `migrate`: when it is on, the migration files are applied, on a connection of their own that is closed before the next step | stops | stops |
  * | `connections`: what each connection is and may do (ADR 0046) | stops | warns |
  * | `limits`: the timeouts are in force on both pools (ADR 0096) | stops | stops |
+ * | `session`: every session runs in UTC and writes dates as ISO, on both pools (ADR 0160) | stops | stops |
  * | `storageHash`: the definitions against the database (ADR 0052) | stops | stops |
  * | `catalog`: the catalog against the storage model, whole (ADR 0050, 0108) | stops | warns, when the server does not migrate |
  * | `collations`: the ICU collation of every locale exists (ADR 0077) | stops | stops |
  * | `collationVersions`: recorded against actual | warns | warns |
+ * | `timeZone`: the database knows the time zone of the project by its exact name (ADR 0161) | stops | stops |
  *
  * Within a step every problem is reported, not the first.
  *
@@ -432,6 +441,9 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
           ...(await limitProblems(onDelivery, 'delivery', delivery.limits)),
         ]);
 
+        step = 'session';
+        must(step, await sessionProblemsOfPools({ admin: onAdmin, delivery: onDelivery }));
+
         step = 'storageHash';
         must(step, storageHashProblems(await recordedStorageHash(onAdmin), storageHash));
 
@@ -450,11 +462,15 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
         step = 'collationVersions';
         for (const problem of collations.versions) warn({ step, ...problem });
 
+        step = 'timeZone';
+        must(step, await timeZoneProblems(onAdmin, parts.timeZone));
+
         return {
           environment,
           config: {
             locales: parts.locales,
             defaultLocale: parts.defaultLocale,
+            timeZone: parts.timeZone,
             collections,
             delivery: parts.delivery,
           },

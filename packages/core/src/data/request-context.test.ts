@@ -24,6 +24,7 @@ const base = {
   locale: 'hr',
   locales: ['hr', 'en'],
   defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
 } as const;
 
 function refused(action: () => unknown): unknown {
@@ -38,7 +39,12 @@ function refused(action: () => unknown): unknown {
 describe('a context', () => {
   test('holds the perspective of its factory, and the locale as the list has it', () => {
     const working = workingContext({ ...base, locale: 'en', database: admin });
-    expect(working).toMatchObject({ perspective: 'working', locale: 'en', defaultLocale: 'hr' });
+    expect(working).toMatchObject({
+      perspective: 'working',
+      locale: 'en',
+      defaultLocale: 'hr',
+      timeZone: 'Europe/Zagreb',
+    });
     expect(working.database).toBe(admin);
     const published = publishedContext({ ...base, database: delivery });
     expect(published).toMatchObject({ perspective: 'published', locale: 'hr' });
@@ -77,6 +83,15 @@ describe('a context', () => {
       publishedContext({ ...base, locale: locale as string, database: delivery }),
     );
     expect((error as CmsError).code).toBe('VALIDATION_FAILED');
+  });
+
+  // Plan repository, ADR 0152, 0161: the zone reaches SQL as a bound value,
+  // and only a name of the rule is taken at all.
+  test('a context that writes holds the time zone of the project, and takes no other text for one', () => {
+    expect(workingContext({ ...base, database: admin }).timeZone).toBe('Europe/Zagreb');
+    for (const timeZone of ['CET', '+01:00', "Europe/Zagreb'; drop", '', 'europe/zagreb']) {
+      expect(() => workingContext({ ...base, timeZone, database: admin })).toThrow(TypeError);
+    }
   });
 
   test('a list of locales that could not name a collation is a fault of the program, whatever was asked', () => {

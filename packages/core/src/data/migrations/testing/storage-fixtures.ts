@@ -132,5 +132,60 @@ export function withMoney(
   };
 }
 
+export interface InstantField {
+  readonly id: string;
+  readonly name: string;
+  readonly min?: string;
+  readonly max?: string;
+}
+
+/**
+ * A model with columns of instants added to the main tables of a
+ * collection, each with the limits of ADR 0152 in a `CHECK`, built by hand
+ * as `withMoney` is: no field type builds it yet. When `datetime` does, a
+ * test holds its model equal to this one.
+ */
+export function withInstants(
+  model: StorageModel,
+  collectionId: string,
+  ...fields: InstantField[]
+): StorageModel {
+  return {
+    ...model,
+    tables: model.tables.map((table) => {
+      if (table.key !== collectionId) return table;
+      const columns: StorageColumn[] = fields.map((field) => ({
+        key: field.id,
+        name: field.name,
+        type: 'timestamptz(3)',
+        isNullable: true,
+        default: null,
+        collation: null,
+      }));
+      const constraints: StorageConstraint[] = fields
+        .filter((field) => field.min !== undefined || field.max !== undefined)
+        .map((field) => ({
+          kind: 'check',
+          name: OBJECT_NAMES.range(collectionId, field.id),
+          check: {
+            rule: 'instantRange',
+            column: field.name,
+            ...(field.min === undefined ? {} : { min: field.min }),
+            ...(field.max === undefined ? {} : { max: field.max }),
+          },
+        }));
+      return {
+        ...table,
+        columns: [...table.columns, ...columns].sort((left, right) =>
+          left.name === 'id' ? -1 : right.name === 'id' ? 1 : compareText(left.name, right.name),
+        ),
+        constraints: [...table.constraints, ...constraints].sort((left, right) =>
+          compareText(left.name, right.name),
+        ),
+      };
+    }),
+  };
+}
+
 export const ARTICLES = articles;
 export const ARTICLE_FIELDS = articles.fields;

@@ -90,6 +90,8 @@ export const ERROR_CODES = {
 
   /** A locale of the project does not have the shape of a locale, such as `hr` or `pt-BR`. */
   CONFIG_INVALID_LOCALE: 'CONFIG_INVALID_LOCALE',
+  /** `timeZone` of the project is not "UTC" or the name of a place such as "Europe/Zagreb" (ADR 0161). */
+  CONFIG_INVALID_TIME_ZONE: 'CONFIG_INVALID_TIME_ZONE',
   /** `locales` names the same locale twice. */
   CONFIG_DUPLICATE_LOCALE: 'CONFIG_DUPLICATE_LOCALE',
   /** The configuration has a key or a value that looks like a secret. Secrets come from the environment only. */
@@ -214,6 +216,10 @@ export const ERROR_CODES = {
   DB_CONNECTION_NOT_ENCRYPTED: 'DB_CONNECTION_NOT_ENCRYPTED',
   /** A timeout that every connection of a pool is opened with is not in force on a connection of it: something between the server and the database drops the parameters of a connection. Found at startup. */
   DB_LIMITS_NOT_IN_FORCE: 'DB_LIMITS_NOT_IN_FORCE',
+  /** The time zone or the date style of a session is not the one every connection of ours is opened with (ADR 0160): something between the server and the database drops the options of a connection. Found at startup. */
+  DB_SESSION_SETTINGS_NOT_IN_FORCE: 'DB_SESSION_SETTINGS_NOT_IN_FORCE',
+  /** The database does not know the time zone of the project by that exact name (ADR 0161). Found at startup. */
+  DB_TIME_ZONE_UNKNOWN: 'DB_TIME_ZONE_UNKNOWN',
   /** The database is not at the storage hash of the definitions the server loaded: migrations are pending, or the server is older than the database. Found at startup. */
   DB_STORAGE_HASH_MISMATCH: 'DB_STORAGE_HASH_MISMATCH',
   /** The tables, columns, constraints, indexes, grants or owners in `content` and `published` are not what the definitions describe, although the storage hash agrees: the database was changed outside of migrations. Found at startup. */

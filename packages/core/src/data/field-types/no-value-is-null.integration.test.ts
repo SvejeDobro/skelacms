@@ -80,6 +80,7 @@ const working = (): WorkingContext =>
     actor: { kind: 'system' },
     locales: ['hr', 'en'],
     defaultLocale: 'hr',
+    timeZone: 'Europe/Zagreb',
     locale: 'hr',
     database: admin.handle,
   });

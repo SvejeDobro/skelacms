@@ -42,7 +42,12 @@ let delivery: Database<DeliveryHandle>;
 let deliveryUrl: string;
 let adminUrl: string;
 
-const base = { actor: { kind: 'system' }, locales: ['hr', 'en'], defaultLocale: 'hr' } as const;
+const base = {
+  actor: { kind: 'system' },
+  locales: ['hr', 'en'],
+  defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
+} as const;
 const working = (locale = 'hr', database = admin): WorkingContext =>
   workingContext({ ...base, locale, database: database.handle });
 const published = (locale = 'hr'): PublishedContext =>

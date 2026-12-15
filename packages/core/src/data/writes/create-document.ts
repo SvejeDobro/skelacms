@@ -6,7 +6,8 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import { runBeforeWrite } from '../hooks/before-write.ts';
 import { localeTableName, mainTableName } from '../migrations/database-names.ts';
 import type { WorkingContext } from '../request-context.ts';
-import { checkWrite, writeRefused, type WriteValue } from './check-write.ts';
+import { checkStored, checkWrite, writeRefused, type WriteValue } from './check-write.ts';
+import { readClock } from './clock.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
 import {
   columnsOf,
@@ -52,15 +53,31 @@ export async function createDocument<Collection extends CollectionDefinition>(
   if (!checked.ok) throw writeRefused(collection, checked.problems);
 
   const sent = new Map(checked.values);
+  // The fields "now" is to fill: the clock is the database's, asked inside
+  // the transaction (ADR 0162).
+  const fromTheClock: string[] = [];
   for (const [name, field] of Object.entries(collection.fields)) {
     if (sent.has(name) || !('defaultFrom' in field)) continue;
-    sent.set(name, generatedDefault(field.defaultFrom));
+    if (field.defaultFrom === 'now') fromTheClock.push(name);
+    else sent.set(name, randomUUID());
   }
   const actor = context.actor.kind === 'user' ? context.actor.id : null;
 
   let written: { system: Record<string, unknown>; values: ReadonlyMap<string, WriteValue> };
   try {
     written = await context.database.transaction().execute(async (transaction) => {
+      if (fromTheClock.length > 0) {
+        // One question for the whole write, and none when no field asks.
+        const clock = await readClock(transaction, context.timeZone);
+        for (const name of fromTheClock) {
+          const field = collection.fields[name];
+          if (field === undefined) continue;
+          // A value of the write like one that was sent: the same rules.
+          const found = checkStored(name, field, clock.today);
+          if (found !== undefined) throw writeRefused(collection, [{ field: name, ...found }]);
+          sent.set(name, clock.today);
+        }
+      }
       // The hooks run in the transaction of the write (ADR 0011), and what
       // they set is checked like input.
       const values = await runBeforeWrite(
@@ -116,16 +133,4 @@ export async function createDocument<Collection extends CollectionDefinition>(
     // What the row says, not what a new document must be: the database's word.
     ...(collection.drafts ? publishedState(system._version, written.system) : {}),
   } as WrittenDocument<Collection>;
-}
-
-function generatedDefault(from: 'now' | 'uuid'): WriteValue {
-  switch (from) {
-    case 'uuid':
-      return randomUUID();
-    case 'now':
-      // Temporary: the date in UTC. For a project in Croatia "today" is
-      // still yesterday between midnight and 1 or 2 in the morning. The time
-      // zone of a project comes with its configuration.
-      return new Date().toISOString().slice(0, 10);
-  }
 }

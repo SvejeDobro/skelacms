@@ -68,6 +68,7 @@ const context = (database: Database<AdminHandle> = admin) =>
     locale: 'hr',
     locales: ['hr', 'en'],
     defaultLocale: 'hr',
+    timeZone: 'Europe/Zagreb',
   });
 
 const published = (database: Database<DeliveryHandle>) =>

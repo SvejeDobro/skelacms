@@ -101,6 +101,7 @@ export const COLLECTION_CHECKS = {
 export const PROJECT_CHECKS = {
   locales: listOf(isString),
   defaultLocale: isString,
+  timeZone: isString,
   collections: listOf((collection) => passes(COLLECTION_CHECKS, collection)),
 } satisfies Checks<ProjectDescription>;
 

@@ -2,6 +2,7 @@ import { SLUG_PATTERN } from './migration-sql.ts';
 import type { CatalogConstraint, CatalogIndex, CatalogRelation } from './read-catalog.ts';
 import type { ColumnDefault, StorageConstraint, StorageIndex, StorageModel, StorageTable } from './storage-model.ts';
 import { compareText } from '../compare-text.ts';
+import { isInstant } from '../instant.ts';
 import { checkColumns, type CheckRule, type ColumnType } from './storage-column.ts';
 
 // The comparison of a database with a storage model (plan repository, ADR
@@ -235,6 +236,60 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
     return { rule: 'range', column: first.column, min: first.min, max: second.max };
   };
 
+  // An instant as a session in UTC with the ISO date style writes it back
+  // (ADR 0160): '2026-12-14 21:30:00+00', the fraction without the zeros at
+  // its end, and the type by its long name. Any other form, of a session
+  // that is not ours or of a hand, is no instant here: a difference.
+  const instant = (at: number): { value: string; end: number } | undefined => {
+    const found =
+      /^'(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?\+00'::timestamp with time zone/.exec(
+        definition.slice(at),
+      );
+    if (found === null) return undefined;
+    const value = `${found[1] ?? ''}T${found[2] ?? ''}.${(found[3] ?? '').padEnd(3, '0')}Z`;
+    return isInstant(value) ? { value, end: at + found[0].length } : undefined;
+  };
+
+  const instantLimit = (
+    at: number,
+  ): { min?: string; max?: string; column: string; end: number } | undefined => {
+    const column = readIdentifier(definition, at);
+    if (column === undefined) return undefined;
+    const isMin = definition.startsWith(' >= ', column.end);
+    if (!isMin && !definition.startsWith(' <= ', column.end)) return undefined;
+    const moment = instant(column.end + ' >= '.length);
+    if (moment === undefined) return undefined;
+    return {
+      column: column.value,
+      end: moment.end,
+      ...(isMin ? { min: moment.value } : { max: moment.value }),
+    };
+  };
+
+  const instantRange = (): CheckRule | undefined => {
+    const one = skip(definition, 0, 'CHECK ((');
+    const only = one === undefined ? undefined : instantLimit(one);
+    if (only !== undefined && definition.slice(only.end) === '))') {
+      return only.min === undefined
+        ? {
+            rule: 'instantRange',
+            column: only.column,
+            ...(only.max === undefined ? {} : { max: only.max }),
+          }
+        : { rule: 'instantRange', column: only.column, min: only.min };
+    }
+    const two = skip(definition, 0, 'CHECK (((');
+    const first = two === undefined ? undefined : instantLimit(two);
+    const and = first === undefined ? undefined : skip(definition, first.end, ') AND (');
+    const second = and === undefined ? undefined : instantLimit(and);
+    if (first === undefined || second === undefined) return undefined;
+    if (definition.slice(second.end) !== ')))') return undefined;
+    if (first.min === undefined || second.max === undefined || first.column !== second.column) {
+      return undefined;
+    }
+    return { rule: 'instantRange', column: first.column, min: first.min, max: second.max };
+  };
+
   // One pair, "(a IS NULL) = (b IS NULL)", from a position.
   const pair = (at: number): { first: string; other: string; end: number } | undefined => {
     const open = skip(definition, at, '(');
@@ -271,7 +326,15 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
     return undefined;
   };
 
-  return maxLength() ?? slugFormat() ?? notEmpty() ?? oneOf() ?? range() ?? together();
+  return (
+    maxLength() ??
+    slugFormat() ??
+    notEmpty() ??
+    oneOf() ??
+    range() ??
+    instantRange() ??
+    together()
+  );
 }
 
 const list = (names: readonly string[]): string => names.join(', ');
@@ -319,6 +382,16 @@ function describeConstraint(table: StorageTable, constraint: StorageConstraint):
           (check.max === undefined ? '' : ' at most ' + String(check.max))
         );
       }
+      if (check.rule === 'instantRange') {
+        return (
+          'a check that ' +
+          check.column +
+          ' is' +
+          (check.min === undefined ? '' : ' not before ' + check.min) +
+          (check.min !== undefined && check.max !== undefined ? ' and' : '') +
+          (check.max === undefined ? '' : ' not after ' + check.max)
+        );
+      }
       return 'a check that ' + check.column + ' is one of ' + JSON.stringify(check.values);
     }
   }
@@ -338,6 +411,11 @@ function sameRule(found: CheckRule | undefined, expected: CheckRule): boolean {
     return found.rule === 'maxLength' && found.max === expected.max;
   if (expected.rule === 'range') {
     return found.rule === 'range' && found.min === expected.min && found.max === expected.max;
+  }
+  if (expected.rule === 'instantRange') {
+    return (
+      found.rule === 'instantRange' && found.min === expected.min && found.max === expected.max
+    );
   }
   if (expected.rule === 'oneOf') {
     // IN is a set: PostgreSQL keeps the order it was written in, and no order means anything.

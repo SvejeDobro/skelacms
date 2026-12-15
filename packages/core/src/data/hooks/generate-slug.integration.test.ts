@@ -30,6 +30,7 @@ function context(overrides: Partial<ContextInput<AdminHandle>> = {}): WorkingCon
     locale: 'hr',
     locales: ['hr', 'en'],
     defaultLocale: 'hr',
+    timeZone: 'Europe/Zagreb',
     ...overrides,
   });
 }

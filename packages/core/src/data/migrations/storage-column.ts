@@ -33,6 +33,17 @@ export type CheckRule =
   /** The limits of a number, either or both: one constraint for the two (ADR 0154). */
   | { readonly rule: 'range'; readonly column: string; readonly min?: number; readonly max?: number }
   /**
+   * The limits of an instant, either or both, each in the one form of an
+   * instant (`2026-12-14T21:30:00.000Z`; ADR 0152, 0160). The name of the
+   * constraint is that of `range`: a field has one or the other.
+   */
+  | {
+      readonly rule: 'instantRange';
+      readonly column: string;
+      readonly min?: string;
+      readonly max?: string;
+    }
+  /**
    * Every column of the list is empty or none is: the columns of one field
    * that mean something only together (ADR 0156). Two or more.
    */

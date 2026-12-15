@@ -393,6 +393,7 @@ describe('the description of the collections', () => {
   const DESCRIPTION = {
     locales: ['hr', 'en'],
     defaultLocale: 'hr',
+    timeZone: 'Europe/Zagreb',
     collections: [
       {
         name: 'articles',

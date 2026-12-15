@@ -25,6 +25,7 @@ const base = {
   locale: 'hr',
   locales: ['hr', 'en'],
   defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
 } as const;
 const working = workingContext({ ...base, database: unconnected as AdminHandle });
 const published = publishedContext({ ...base, database: unconnected as DeliveryHandle });

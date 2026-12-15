@@ -5,7 +5,12 @@ import config from '../../testing/skelacms.config.ts';
 import { defineConfig } from '../project-config.ts';
 import { validateConfig } from './validate-config.ts';
 
-const valid = { locales: ['hr', 'en'], defaultLocale: 'hr', collections: [] };
+const valid = {
+  locales: ['hr', 'en'],
+  defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
+  collections: [],
+};
 
 /** The problems as "path: CODE", which is what a test should match on. */
 const problems = (input: unknown): string[] =>
@@ -22,16 +27,21 @@ describe('a valid configuration', () => {
   });
 
   test('defineConfig returns its argument unchanged', () => {
-    const input = { locales: ['hr', 'en'], defaultLocale: 'hr', collections: [articles] } as const;
+    const input = {
+      locales: ['hr', 'en'],
+      defaultLocale: 'hr',
+      timeZone: 'Europe/Zagreb',
+      collections: [articles],
+    } as const;
 
     expect(defineConfig(input)).toBe(input);
   });
 
   test('the types refuse a default locale that is not listed, and an empty list', () => {
     // @ts-expect-error "de" is not one of the locales
-    defineConfig({ locales: ['hr', 'en'], defaultLocale: 'de', collections: [] });
+    defineConfig({ locales: ['hr', 'en'], defaultLocale: 'de', timeZone: 'UTC', collections: [] });
     // @ts-expect-error a project has at least one locale
-    defineConfig({ locales: [], defaultLocale: 'hr', collections: [] });
+    defineConfig({ locales: [], defaultLocale: 'hr', timeZone: 'UTC', collections: [] });
     // The value check says the same to a file that was not type checked.
     expect(problems({ ...valid, defaultLocale: 'de' })).toEqual([
       'defaultLocale: CONFIG_UNKNOWN_LOCALE',
@@ -54,6 +64,7 @@ describe('the shape', () => {
     expect(problems({})).toEqual([
       'locales: CONFIG_MISSING_OPTION',
       'defaultLocale: CONFIG_MISSING_OPTION',
+      'timeZone: CONFIG_MISSING_OPTION',
       'collections: CONFIG_MISSING_OPTION',
     ]);
   });
@@ -65,7 +76,9 @@ describe('the shape', () => {
       'locale: CONFIG_UNKNOWN_OPTION',
       'drafts: CONFIG_UNKNOWN_OPTION',
     ]);
-    expect(found[0]?.message).toContain('"locales", "defaultLocale", "collections"');
+    expect(found[0]?.message).toContain(
+      '"locales", "defaultLocale", "timeZone", "collections", "delivery"',
+    );
   });
 
   test('a key a client could not have written safely is cut short and cleaned in the message', () => {
@@ -302,5 +315,47 @@ describe('delivery.corsOrigins (ADR 0101)', () => {
       'delivery.corsOrigin: CONFIG_UNKNOWN_OPTION',
       'delivery.cors: CONFIG_UNKNOWN_OPTION',
     ]);
+  });
+});
+
+describe('timeZone (ADR 0152, 0161)', () => {
+  test.each(['UTC', 'Europe/Zagreb', 'America/Argentina/Buenos_Aires'])(
+    '%s is accepted',
+    (timeZone) => {
+      expect(validateConfig({ ...valid, timeZone })).toEqual([]);
+    },
+  );
+
+  test('is required, and the message shows how it is written', () => {
+    const found = validateConfig({
+      locales: valid.locales,
+      defaultLocale: valid.defaultLocale,
+      collections: valid.collections,
+    });
+    expect(found.map(({ path, code }) => `${path}: ${code}`)).toEqual([
+      'timeZone: CONFIG_MISSING_OPTION',
+    ]);
+    expect(found[0]?.message).toContain("timeZone: 'Europe/Zagreb'");
+  });
+
+  test.each([
+    'CET',
+    '+01:00',
+    'Etc/GMT+1',
+    'US/Eastern',
+    'europe/zagreb',
+    'Europe/Nowhere',
+    '',
+    1,
+    null,
+    ['Europe/Zagreb'],
+  ])('%j is refused with its own code', (timeZone) => {
+    expect(problems({ ...valid, timeZone })).toEqual(['timeZone: CONFIG_INVALID_TIME_ZONE']);
+  });
+
+  test('the message does not repeat what was written', () => {
+    const [problem] = validateConfig({ ...valid, timeZone: "Europe/Zagreb'; drop schema cms" });
+    expect(problem?.code).toBe('CONFIG_INVALID_TIME_ZONE');
+    expect(problem?.message).not.toContain('drop');
   });
 });

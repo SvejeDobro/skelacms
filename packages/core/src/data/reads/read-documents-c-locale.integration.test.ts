@@ -29,6 +29,7 @@ const context = (): WorkingContext =>
     locale: 'hr',
     locales: ['hr', 'en'],
     defaultLocale: 'hr',
+    timeZone: 'Europe/Zagreb',
     database: admin.handle,
   });
 
