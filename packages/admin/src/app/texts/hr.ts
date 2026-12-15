@@ -109,7 +109,7 @@ export const hr: Texts<'hr'> = {
     typeInteger: 'Ovo nije cijeli broj.',
     min: 'Ovo je ispod onoga što polje dopušta.',
     max: 'Ovo je iznad onoga što polje dopušta.',
-    generated: 'Iz naslova se nije mogao napraviti slug. Upiši ga.',
+    generated: 'Iz polja „{source}” nije se mogao napraviti slug. Upiši ga.',
     readOnly: 'Ovo polje se ovdje ne može mijenjati.',
     unknownField: 'Poslužitelj ne poznaje ovo polje.',
     forbiddenKey: 'Poslužitelj ne prima polje ovog imena.',

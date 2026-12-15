@@ -18,6 +18,7 @@ import { DOCUMENT_ID } from '../routes/document-search.ts';
 import { useDocumentSearch, useNewDocumentSearch } from '../routes/use-document-search.ts';
 import { readPreferences, writePreferences } from '../storage/preferences.ts';
 import { useSpeech } from '../texts/texts-context.tsx';
+import { SOURCE } from '../texts/texts.ts';
 import type { KnownRule } from '../texts/texts.ts';
 import { Button } from '../ui/button.tsx';
 import { ConfirmDialog } from '../ui/confirm-dialog.tsx';
@@ -448,18 +449,26 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
     answer('unpublished', [], true);
   };
 
+  // A field that is not in the description is named as it is written.
+  const labelOfField = (name: string): string =>
+    label(fields.find((field) => field.name === name)?.label, name);
+
   /** The sentence for a problem: ours by the name of the rule, else the server's own (ADR 0136). */
   const sentenceOf = (problem: RequestProblem, field?: FieldDescription): string => {
     // A rule that reads differently for a type, the part of the type names (ADR 0146).
     const rule = field === undefined ? problem.rule : FORM_PARTS[field.type].ruleOf(problem.rule);
-    return Object.hasOwn(texts.problems, rule)
-      ? texts.problems[rule as KnownRule]
-      : problem.message;
+    if (!Object.hasOwn(texts.problems, rule)) return problem.message;
+    const sentence = texts.problems[rule as KnownRule];
+    if (!sentence.includes(SOURCE)) return sentence;
+    // A sentence that names the field a value is made from is put together
+    // here, from the description of the field: the server is not asked.
+    // Where no source is known, the words of the server stand.
+    const source =
+      field === undefined ? undefined : withFormPart(field, (part, one) => part.madeFrom(one));
+    return source === undefined
+      ? problem.message
+      : sentence.replace(SOURCE, () => labelOfField(source));
   };
-
-  // A field that is not in the description is named as it is written.
-  const labelOfField = (name: string): string =>
-    label(fields.find((field) => field.name === name)?.label, name);
 
   const set = (name: string) => (value: string) => {
     setValues((current) => ({ ...current, [name]: value }));

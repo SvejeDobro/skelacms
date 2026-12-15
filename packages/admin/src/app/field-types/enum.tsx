@@ -7,6 +7,7 @@ export const enumForm: FormPart<'enum'> = {
   control: ({ field, shared, texts, label }) => (
     <Picker
       {...shared}
+      {...(field.private ? { description: texts.privateField } : {})}
       options={[
         { value: '', label: texts.notChosen },
         ...field.options.map((option) => ({
@@ -25,5 +26,5 @@ export const enumForm: FormPart<'enum'> = {
   asSent: (typed) => typed,
   ruleOf: (rule) => rule,
   isLanguage: false,
-  filledByServer: () => false,
+  madeFrom: () => undefined,
 };

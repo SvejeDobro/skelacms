@@ -75,10 +75,12 @@ export interface FormPart<Type extends FieldType> {
    */
   readonly isLanguage: boolean;
   /**
-   * Whether the server gives a new document a value of the field when it is
-   * sent empty, by something else than a default: a slug is generated from
+   * The name of the field the server makes a value of this one from, when a
+   * new document is sent with this field empty: a slug is generated from
    * its source (ADR 0064). The form does not stop a new document for such
-   * a field (ADR 0153).
+   * a field (ADR 0153), and a sentence with the place `{source}` names the
+   * source by its label. `undefined` for a type the server fills from
+   * nothing but a default.
    */
-  readonly filledByServer: (field: FieldDescriptionByType[Type]) => boolean;
+  readonly madeFrom: (field: FieldDescriptionByType[Type]) => string | undefined;
 }

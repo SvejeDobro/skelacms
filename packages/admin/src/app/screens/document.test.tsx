@@ -415,6 +415,50 @@ describe('the problems of a refused save (ADR 0136, 0139)', () => {
     expect(await screen.findByText('Ovo je dulje nego što polje dopušta.')).toBeDefined();
   });
 
+  test('a slug that could not be generated: the sentence names the field it is made from, by its label', async () => {
+    open(PATH, {
+      update: refused([{ field: 'slug', locale: 'hr', rule: 'generated', message: 'SERVER' }]),
+    });
+
+    await userEvent.type(await field(/^Title/), '!');
+    await save();
+
+    expect(
+      await screen.findByText('No slug could be made from the field "Title". Type one.'),
+    ).toBeDefined();
+    expect(screen.queryByText(/SERVER|\{source\}/)).toBeNull();
+  });
+
+  test('in Croatian, with the Croatian label of the source', async () => {
+    localStorage.setItem(PREFERENCES_KEY, '{"version":1,"language":"hr"}');
+    open(PATH, {
+      update: refused([{ field: 'slug', locale: 'hr', rule: 'generated', message: 'SERVER' }]),
+    });
+
+    await userEvent.type(await field(/^Naslov/), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Spremi' }));
+
+    expect(
+      await screen.findByText('Iz polja „Naslov” nije se mogao napraviti slug. Upiši ga.'),
+    ).toBeDefined();
+  });
+
+  test('the same rule at a field that is made from no other, or at no field, is said in the words of the server, never with an empty place', async () => {
+    open(PATH, {
+      update: refused([
+        { field: 'title', locale: 'hr', rule: 'generated', message: 'Words of the server A.' },
+        { rule: 'generated', message: 'Words of the server B.' },
+      ]),
+    });
+
+    await userEvent.type(await field(/^Title/), '!');
+    await save();
+
+    expect(await screen.findByText('Words of the server A.')).toBeDefined();
+    expect(screen.getByText('Words of the server B.')).toBeDefined();
+    expect(screen.queryByText(/\{source\}/)).toBeNull();
+  });
+
   test('a rule the admin has no sentence for is shown in the words of the server', async () => {
     open(PATH, {
       update: refused([{ field: 'title', rule: 'ruleOfNextYear', message: 'The title is odd.' }]),

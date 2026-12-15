@@ -105,7 +105,7 @@ export const en: Texts<'en'> = {
     typeInteger: 'This is not a whole number.',
     min: 'This is below what the field allows.',
     max: 'This is above what the field allows.',
-    generated: 'No slug could be made from the title. Type one.',
+    generated: 'No slug could be made from the field "{source}". Type one.',
     readOnly: 'This field cannot be changed here.',
     unknownField: 'The server does not know this field.',
     forbiddenKey: 'The server does not take a field of this name.',

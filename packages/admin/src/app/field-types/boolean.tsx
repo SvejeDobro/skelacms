@@ -49,5 +49,5 @@ export const booleanForm: FormPart<'boolean'> = {
   asSent: (typed) => (typed === YES ? true : typed === NO ? false : typed),
   ruleOf: (rule) => rule,
   isLanguage: false,
-  filledByServer: () => false,
+  madeFrom: () => undefined,
 };
