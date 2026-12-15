@@ -26,4 +26,5 @@ export const textForm: FormPart<'text'> = {
   asSent: (typed) => typed,
   ruleOf: (rule) => rule,
   isLanguage: true,
+  filledByServer: () => false,
 };

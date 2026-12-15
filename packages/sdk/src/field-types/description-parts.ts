@@ -2,6 +2,7 @@ import type { FieldType } from '@skelacms/core';
 
 import { type Check, passes } from '../checks.ts';
 
+import { booleanDescription } from './boolean.ts';
 import { dateDescription } from './date.ts';
 import type { DescriptionPart } from './description-part.ts';
 import { enumDescription } from './enum.ts';
@@ -19,6 +20,7 @@ export const DESCRIPTION_PARTS = {
   enum: enumDescription,
   date: dateDescription,
   integer: integerDescription,
+  boolean: booleanDescription,
 } satisfies { readonly [Type in FieldType]: DescriptionPart<Type> };
 
 /** Whether a value of a response names a field type this SDK knows. */

@@ -25,4 +25,5 @@ export const enumForm: FormPart<'enum'> = {
   asSent: (typed) => typed,
   ruleOf: (rule) => rule,
   isLanguage: false,
+  filledByServer: () => false,
 };

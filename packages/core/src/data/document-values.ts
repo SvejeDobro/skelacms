@@ -1,7 +1,13 @@
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
 import type { CollectionDefinition } from '../schema/collection-definition.ts';
-import { type FieldValue, hasKind, type ValueByKind, type ValueKind } from './value-kind.ts';
+import {
+  type FieldValue,
+  hasKind,
+  isFieldValue,
+  type ValueByKind,
+  type ValueKind,
+} from './value-kind.ts';
 
 /**
  * The value of a column as a row holds it, where the field it belongs to
@@ -11,7 +17,7 @@ import { type FieldValue, hasKind, type ValueByKind, type ValueKind } from './va
  */
 export function stored(value: unknown): FieldValue | null {
   if (value === undefined || value === null) return null;
-  if (hasKind('text', value) || hasKind('number', value)) return value;
+  if (isFieldValue(value)) return value;
   throw new TypeError('The database returned a value of a field that is of no kind a field has.');
 }
 

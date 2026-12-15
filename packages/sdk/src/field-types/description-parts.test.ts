@@ -45,9 +45,21 @@ describe('the registry of the SDK', () => {
     required: false,
     localized: false,
     private: false,
+    hasDefault: false,
     filterable: true,
     sortable: true,
   };
+
+  test('every description says whether the field has a default (ADR 0153)', () => {
+    const without = Object.fromEntries(
+      Object.entries(every).filter(([member]) => member !== 'hasDefault'),
+    );
+    expect(isFieldDescription({ ...every, type: 'boolean' })).toBe(true);
+    expect(isFieldDescription({ ...without, type: 'boolean' })).toBe(false);
+    expect(isFieldDescription({ ...every, hasDefault: 'yes', type: 'boolean' })).toBe(false);
+    // A boolean has nothing of its own: what belongs to another type is refused.
+    expect(isFieldDescription({ ...every, type: 'boolean', options: [] })).toBe(false);
+  });
 
   test('what belongs to a type is required of it', () => {
     expect(isFieldDescription({ ...every, type: 'enum', options: [{ value: 'a' }] })).toBe(true);

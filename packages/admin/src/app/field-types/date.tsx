@@ -13,4 +13,5 @@ export const dateForm: FormPart<'date'> = {
   asSent: (typed) => typed,
   ruleOf: (rule) => (rule === 'format' ? 'formatDate' : rule),
   isLanguage: false,
+  filledByServer: () => false,
 };

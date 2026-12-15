@@ -69,6 +69,7 @@ const field: fc.Arbitrary<Omit<FieldDefinition, 'id'>> = fc.oneof(
     .uniqueArray(fc.constantFrom(...OPTIONS), { minLength: 1, maxLength: 4 })
     .map((values) => ({ type: 'enum' as const, options: values.map((value) => ({ value })) })),
   fc.constant({ type: 'date' as const }),
+  fc.constant({ type: 'boolean' as const }),
   // Limits around zero, so that a small number falls on both sides of them.
   fc
     .uniqueArray(fc.integer({ min: -3, max: 3 }), { maxLength: 2 })

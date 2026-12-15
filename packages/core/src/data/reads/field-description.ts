@@ -13,6 +13,11 @@ export interface EveryFieldDescription {
   readonly localized: boolean;
   /** Never shown by the delivery API. The admin marks it. */
   readonly private: boolean;
+  /**
+   * Whether the server fills an empty field of a new document from the
+   * definition. Never the default itself (plan repository, ADR 0153).
+   */
+  readonly hasDefault: boolean;
   /** Whether a list of the working state can be filtered by it. */
   readonly filterable: boolean;
   /** Whether a list of the working state can be sorted by it. */
@@ -51,6 +56,10 @@ export interface IntegerDescription extends EveryFieldDescription {
   readonly max?: number;
 }
 
+export interface BooleanDescription extends EveryFieldDescription {
+  readonly type: 'boolean';
+}
+
 /**
  * The description of a field, by its type: what belongs to a type is
  * required there and exists nowhere else, so the compiler ties a member to
@@ -63,6 +72,7 @@ export interface FieldDescriptionByType {
   enum: EnumDescription;
   date: DateDescription;
   integer: IntegerDescription;
+  boolean: BooleanDescription;
 }
 
 export type FieldDescription = FieldDescriptionByType[FieldType];

@@ -83,7 +83,7 @@ describe('how a query reads a type', () => {
 
 describe('the kind of a value (ADR 0154)', () => {
   test('a type says its kind once: the part that reads and the shape that is run say the same', () => {
-    const jsonType = { text: 'string', number: 'number' } as const;
+    const jsonType = { text: 'string', number: 'number', boolean: 'boolean' } as const;
     for (const type of Object.keys(DATA_PARTS) as FieldType[]) {
       const { kind } = DATA_PARTS[type];
       expect(DATA_PARTS[type].read.kind, type).toBe(kind);

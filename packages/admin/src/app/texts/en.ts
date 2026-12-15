@@ -83,6 +83,9 @@ export const en: Texts<'en'> = {
   required: 'required',
   requiredToPublish: 'required to publish',
   notChosen: 'Not chosen',
+  notSet: 'Not set',
+  yes: 'Yes',
+  no: 'No',
   privateField: 'For editors only. It is never published.',
   slugHint:
     'Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title.',

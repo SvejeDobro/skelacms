@@ -89,6 +89,15 @@ export interface IntegerField extends FieldBase {
   readonly default?: number;
 }
 
+export interface BooleanField extends FieldBase {
+  readonly type: 'boolean';
+  /**
+   * `true`, `false` or no value: three states (plan repository, ADR 0147).
+   * `index` and `unique` are refused for this type by the config validator.
+   */
+  readonly default?: boolean;
+}
+
 /**
  * Every field type the core knows, by name (plan repository, ADR 0146).
  *
@@ -104,6 +113,7 @@ export interface FieldDefinitionByType {
   readonly enum: EnumField;
   readonly date: DateField;
   readonly integer: IntegerField;
+  readonly boolean: BooleanField;
 }
 
 export type FieldType = keyof FieldDefinitionByType;

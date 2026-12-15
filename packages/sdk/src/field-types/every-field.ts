@@ -9,6 +9,7 @@ export const EVERY_FIELD_CHECKS = {
   required: (value) => isBoolean(value) || value === 'always',
   localized: isBoolean,
   private: isBoolean,
+  hasDefault: isBoolean,
   filterable: isBoolean,
   sortable: isBoolean,
 } satisfies Checks<EveryFieldDescription>;

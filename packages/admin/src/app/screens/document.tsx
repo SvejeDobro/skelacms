@@ -322,19 +322,23 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
   /** Saves the typed values over the document they are based on. */
   const send = async (from: AdminDocument | undefined, typed: FormValues): Promise<void> => {
     const changes = changesOf(valuesOf(from, fields), typed);
-    if (from !== undefined) {
-      if (Object.keys(changes).length === 0) {
-        answer('noChanges');
-        return;
-      }
-      const empty = emptyRequired(collection, typed, locale, project.defaultLocale);
-      if (empty.length > 0) {
-        answer(
-          'notSaved',
-          empty.map((field) => ({ field, rule: 'required', message: texts.problems.required })),
-        );
-        return;
-      }
+    if (from !== undefined && Object.keys(changes).length === 0) {
+      answer('noChanges');
+      return;
+    }
+    const empty = emptyRequired(
+      collection,
+      typed,
+      locale,
+      project.defaultLocale,
+      from === undefined ? 'create' : 'update',
+    );
+    if (empty.length > 0) {
+      answer(
+        'notSaved',
+        empty.map((field) => ({ field, rule: 'required', message: texts.problems.required })),
+      );
+      return;
     }
     const outcome = await run(
       () =>
@@ -566,6 +570,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
           const shared: ControlValue = {
             label: label(field.label, field.name),
             value: values[field.name] ?? '',
+            saved: baseValues[field.name] ?? '',
             onChange: set(field.name),
             ...(isRequiredOnSave(collection, field)
               ? { requiredMark: texts.required }

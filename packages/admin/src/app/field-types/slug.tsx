@@ -10,4 +10,6 @@ export const slugForm: FormPart<'slug'> = {
   asSent: (typed) => typed,
   ruleOf: (rule) => (rule === 'format' ? 'formatSlug' : rule),
   isLanguage: false,
+  // Every slug has a source (ADR 0064).
+  filledByServer: () => true,
 };

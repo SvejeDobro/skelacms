@@ -59,7 +59,7 @@ export function MergeScreen({
   const shown = (field: FieldDescription, value: string): string =>
     value === ''
       ? texts.emptyValue
-      : withFormPart(field, (part, one) => part.shown(one, value, label));
+      : withFormPart(field, (part, one) => part.shown(one, value, label, texts));
 
   /** The language of a value that is shown, when it is content: a localized text that is not empty (WCAG 3.1.2). */
   const langOf = (field: FieldDescription, value: string): string | undefined =>

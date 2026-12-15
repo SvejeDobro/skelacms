@@ -53,7 +53,7 @@ export function changesOf(base: FormValues, current: FormValues): Record<string,
 export function sentOf(
   changes: Readonly<Record<string, string | null>>,
   fields: readonly FieldDescription[],
-): Record<string, string | number | null> {
+): Record<string, string | number | boolean | null> {
   const byName = new Map(fields.map((field) => [field.name, field]));
   return Object.fromEntries(
     Object.entries(changes).map(([name, typed]) => {
@@ -70,19 +70,27 @@ export function sentOf(
 
 /**
  * The one thing the browser stops a save for (0136): a field the server
- * requires on every save, empty, in the default locale, **on an update**.
- * On a create the server may fill an empty field from its default, which
- * the description of a field does not tell; there the server judges alone.
+ * requires on every save, empty, in the default locale.
+ *
+ * A new document is not stopped for a field the server will fill: one with
+ * a default, which the description says with `hasDefault` and never with
+ * the default itself (0153), or one its type generates (a slug, 0064).
  */
 export function emptyRequired(
   collection: CollectionDescription,
   values: FormValues,
   locale: string,
   defaultLocale: string,
+  operation: 'create' | 'update',
 ): string[] {
   if (locale !== defaultLocale) return [];
   return collection.fields
     .filter((field) => isRequiredOnSave(collection, field) && (values[field.name] ?? '') === '')
+    .filter(
+      (field) =>
+        operation === 'update' ||
+        !(field.hasDefault || withFormPart(field, (part, one) => part.filledByServer(one))),
+    )
     .map((field) => field.name);
 }
 

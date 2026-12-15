@@ -59,6 +59,8 @@ export const ERROR_CODES = {
   CONFIG_UNIQUE_SCOPE_NOT_LOCALIZED: 'CONFIG_UNIQUE_SCOPE_NOT_LOCALIZED',
   /** `live` is set on a field that cannot be live. */
   CONFIG_LIVE_FIELD_NOT_ALLOWED: 'CONFIG_LIVE_FIELD_NOT_ALLOWED',
+  /** An option every field has is set on a field of a type that does not take it, such as `index` on a boolean. */
+  CONFIG_OPTION_NOT_FOR_FIELD_TYPE: 'CONFIG_OPTION_NOT_FOR_FIELD_TYPE',
   /** A slug is generated from a field that is not text. */
   CONFIG_SLUG_SOURCE_NOT_TEXT: 'CONFIG_SLUG_SOURCE_NOT_TEXT',
   /** A localized slug is generated from a field that is not localized. */

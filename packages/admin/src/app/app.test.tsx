@@ -33,6 +33,7 @@ const PROJECT: ProjectDescription = {
           required: 'always',
           localized: true,
           private: false,
+          hasDefault: false,
           filterable: true,
           sortable: true,
         },

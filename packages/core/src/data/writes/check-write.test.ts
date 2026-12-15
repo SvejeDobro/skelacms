@@ -523,6 +523,57 @@ describe('the kind of a value (ADR 0154)', () => {
     expect(problems({ rank: null }, { collection: required })).toEqual(['rank: required']);
   });
 
+  const flags = collection({
+    done: { id: 'fld_aaaaaaae', type: 'boolean' },
+    active: { id: 'fld_aaaaaaaf', type: 'boolean', default: true },
+    hidden: { id: 'fld_aaaaaaag', type: 'boolean', default: false },
+  });
+
+  test('true and false are written as they are, and a literal default is a boolean, false too (ADR 0147)', () => {
+    expect(values({ done: true }, { collection: flags })).toEqual({
+      done: true,
+      active: true,
+      hidden: false,
+    });
+    expect(values({ done: false, active: false, hidden: true }, { collection: flags })).toEqual({
+      done: false,
+      active: false,
+      hidden: true,
+    });
+    expect(values({ done: false }, { collection: flags, operation: 'update' })).toEqual({
+      done: false,
+    });
+  });
+
+  test('false is a value: it satisfies a required field; null and nothing do not', () => {
+    const required = collection({
+      done: { id: 'fld_aaaaaaae', type: 'boolean', required: 'always' },
+    });
+    expect(values({ done: false }, { collection: required })).toEqual({ done: false });
+    expect(problems({}, { collection: required })).toEqual(['done: required']);
+    expect(problems({ done: null }, { collection: required })).toEqual(['done: required']);
+  });
+
+  test('null clears a boolean: the third state', () => {
+    expect(values({ done: null }, { collection: flags, operation: 'update' })).toEqual({
+      done: null,
+    });
+  });
+
+  test.each([0, 1, -1, 'true', 'false', '', 'yes', 'on', [true], { value: true }, {}])(
+    'a boolean field refuses %j: nothing is read as true or false',
+    (value) => {
+      expect(problems({ done: value }, { collection: flags })).toEqual(['done: type']);
+      expect(problems({ done: value }, { collection: flags, operation: 'update' })).toEqual([
+        'done: type',
+      ]);
+    },
+  );
+
+  test.each([true, false])('a field of text and an integer field refuse %j', (value) => {
+    expect(problems({ title: value, count: value }, on)).toEqual(['title: type', 'count: type']);
+  });
+
   test('null clears an integer', () => {
     expect(values({ count: null }, updating)).toEqual({ count: null });
   });

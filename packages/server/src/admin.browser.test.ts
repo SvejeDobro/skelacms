@@ -211,6 +211,108 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       await done(admin);
     });
 
+    test('a form with a field of every type: a boolean is a choice of three until the document holds a value, and a switch after (ADR 0147, 0155)', async () => {
+      const admin = await open('/admin/collections/samples/new?locale=hr');
+      const { page } = admin;
+      await page.getByRole('textbox', { name: /^Name/ }).waitFor();
+
+      // A new document: nobody answered, so neither boolean is a switch.
+      // "Active" has a default the form does not know; "Not set" leaves it to the server.
+      expect(await page.locator('form').ariaSnapshot()).toMatchInlineSnapshot(`
+        "- status
+        - text: Name (required)
+        - textbox "Name (required)"
+        - text: 0 / 200 Code
+        - textbox "Code"
+        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title. Kind
+        - combobox "Kind":
+          - option "Not chosen" [selected]
+          - option "Small"
+          - option "Medium"
+          - option "Large"
+        - text: Day
+        - group "Day":
+          - spinbutton "month, Day": mm
+          - spinbutton "day, Day": dd
+          - spinbutton "year, Day": yyyy
+        - text: Count
+        - textbox "Count"
+        - text: "-10 – 1000 Rank"
+        - textbox "Rank"
+        - text: Done
+        - combobox "Done":
+          - option "Not set" [selected]
+          - option "Yes"
+          - option "No"
+        - text: Active (required to publish)
+        - combobox "Active (required to publish)":
+          - option "Not set" [selected]
+          - option "Yes"
+          - option "No"
+        - button "Save""
+      `);
+
+      await page.getByRole('textbox', { name: /^Name/ }).fill('Uzorak iz preglednika');
+      await page.getByRole('textbox', { name: /^Count/ }).fill('12');
+      await page.getByRole('combobox', { name: /^Done/ }).selectOption('No');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.getByRole('switch', { name: /^Active/ }).waitFor();
+
+      // Saved: the server filled "Active" from its default, so it is a switch,
+      // and it is on. "Done" may be without a value, so it stays a choice of three.
+      expect(await page.locator('form').ariaSnapshot()).toMatchInlineSnapshot(`
+        "- status
+        - text: Name (required)
+        - textbox "Name (required)": Uzorak iz preglednika
+        - text: 21 / 200 Code
+        - textbox "Code": uzorak-iz-preglednika
+        - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the title. Kind
+        - combobox "Kind":
+          - option "Not chosen" [selected]
+          - option "Small"
+          - option "Medium"
+          - option "Large"
+        - text: Day
+        - group "Day":
+          - spinbutton "month, Day": mm
+          - spinbutton "day, Day": dd
+          - spinbutton "year, Day": yyyy
+        - text: Count
+        - textbox "Count": "12"
+        - text: "-10 – 1000 Rank"
+        - textbox "Rank"
+        - text: Done
+        - combobox "Done":
+          - option "Not set"
+          - option "Yes"
+          - option "No" [selected]
+        - switch "Active (required to publish)" [checked]
+        - text: Active (required to publish)
+        - button "Save"
+        - button "Publish""
+      `);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      // The switch is turned by keyboard, and a save sends false, which is a value.
+      const active = page.getByRole('switch', { name: /^Active/ });
+      await active.focus();
+      await page.keyboard.press('Space');
+      await page.getByRole('combobox', { name: /^Done/ }).selectOption('Not set');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.locator('form').getByRole('status').getByText('Saved.').waitFor();
+
+      const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+      expect(valueOf(await client.read('samples', id, { locale: 'hr' }))).toMatchObject({
+        name: 'Uzorak iz preglednika',
+        count: 12,
+        done: null,
+        active: false,
+        _version: 2,
+      });
+      expect(await isFocused(page.getByRole('button', { name: 'Save' }))).toBe(true);
+      await done(admin);
+    });
+
     test('a save that passes is said in a live region, and focus stays on the button', async () => {
       const admin = await openForm(await create('Žuti čaj'));
       const { page } = admin;

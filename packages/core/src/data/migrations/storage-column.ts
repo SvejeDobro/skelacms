@@ -2,7 +2,7 @@
 // storage model (storage-model.ts) that the parts of the field types name.
 // In a module of its own so that they can, without a cycle.
 
-export type ColumnType = 'uuid' | 'text' | 'date' | 'integer' | 'timestamptz(3)';
+export type ColumnType = 'uuid' | 'text' | 'date' | 'integer' | 'boolean' | 'timestamptz(3)';
 
 /** The collations a column may be declared with. A name from this list, never SQL text. */
 export type ColumnCollation = 'C';

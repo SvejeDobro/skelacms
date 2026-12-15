@@ -11,7 +11,7 @@ import { buildStorageModel, EMPTY_STORAGE_MODEL, type StorageModel } from '../st
 export interface FieldSpec {
   readonly id: number;
   readonly name: string;
-  readonly type: 'text' | 'slug' | 'enum' | 'date' | 'integer';
+  readonly type: 'text' | 'slug' | 'enum' | 'date' | 'integer' | 'boolean';
   readonly isLocalized: boolean;
   readonly isPrivate: boolean;
   readonly unique: 'no' | 'yes' | 'locale';
@@ -106,6 +106,14 @@ function definitionOf(spec: CollectionSpec, noise: Noise): CollectionDefinition 
                 : { min: first }
               : { min: Math.min(first, second), max: Math.max(first, second) };
         return [field.name, { ...shared, type: 'integer', ...limits, default: limits.min }];
+      }
+      case 'boolean': {
+        // A boolean takes no index and is never unique (ADR 0147): neither
+        // is asked for. A default changes nothing the database is told.
+        const allowed = Object.fromEntries(
+          Object.entries(shared).filter(([option]) => option !== 'index' && option !== 'unique'),
+        );
+        return [field.name, { ...allowed, type: 'boolean', default: field.isIndexed }];
       }
     }
   });

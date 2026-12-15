@@ -88,6 +88,9 @@ export const hr: Texts<'hr'> = {
   required: 'obavezno',
   requiredToPublish: 'obavezno za objavu',
   notChosen: 'Nije odabrano',
+  notSet: 'Nije postavljeno',
+  yes: 'Da',
+  no: 'Ne',
   privateField: 'Samo za urednike. Nikad se ne objavljuje.',
   slugHint:
     'Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz naslova.',

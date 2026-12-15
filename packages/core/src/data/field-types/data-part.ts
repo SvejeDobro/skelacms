@@ -16,6 +16,7 @@ export interface ValueKindByType {
   readonly enum: 'text';
   readonly date: 'text';
   readonly integer: 'number';
+  readonly boolean: 'boolean';
 }
 
 /** A value of a field of one type. */
