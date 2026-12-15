@@ -25,6 +25,7 @@ import {
   RESERVED_FIELD_NAMES,
 } from './identifiers.ts';
 import { quoteList } from './quote-list.ts';
+import { checkComposites } from './check-composites.ts';
 import { checkLocalizedText } from './check-localized-text.ts';
 import { validationPartOf } from './field-types/validation-parts.ts';
 import type { Report } from './field-types/validation-part.ts';
@@ -227,6 +228,8 @@ export function validateCollections(
         );
       }
     });
+
+    checkComposites(collection, { fields, fieldNames, reachesPublished, report });
 
     for (const name of fieldNames) {
       const path = `fields.${name}`;

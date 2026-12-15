@@ -31,6 +31,13 @@ export interface ValidationPart<Type extends FieldType> {
   readonly schema: TSchema;
   /** The rules of the options of this type. The field has passed the shape check. */
   readonly check: (field: FieldDefinitionByType[Type], at: FieldAt) => void;
+  /**
+   * Whether a field of this type takes `unique`, on the field and as one
+   * of the fields of a `unique` of the collection (ADR 0157).
+   */
+  readonly takesUnique: boolean;
+  /** The same for `index` and the `indexes` of the collection. */
+  readonly takesIndex: boolean;
   /** Whether full-text search can index a field of this type. */
   readonly isSearchable: boolean;
   /**

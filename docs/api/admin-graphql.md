@@ -34,7 +34,7 @@ A mutation that the data layer refuses is still an operation that ran, so its st
 | The data was refused       | `400`, `VALIDATION_FAILED` | `200`, `extensions.code`: `VALIDATION_FAILED`                  |
 | A unique value is taken    | `409`, `UNIQUE_VIOLATION`  | `200`, `extensions.code`: `UNIQUE_VIOLATION`                   |
 
-**A client decides by `errors[].extensions.code`, never by the status.** The codes and their `details` are the same as in REST: a conflict carries `details.currentVersion`, a refusal `details.problems`.
+**A client decides by `errors[].extensions.code`, never by the status.** The codes and their `details` are the same as in REST: a conflict carries `details.currentVersion`, a refusal `details.problems`, and a unique value that is taken `details.field` (with `details.locale` for a localized field) or, for a constraint of the collection over several fields, `details.fields`. None of them holds a value.
 
 ```json
 {

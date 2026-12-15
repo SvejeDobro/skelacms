@@ -113,5 +113,6 @@ export const en: Texts<'en'> = {
     locale: 'This project does not have this language.',
     version: 'The save did not say which version it was based on. Open the document again.',
     unique: 'Another document already has this value.',
+    uniqueTogether: 'Another document already has these values together.',
   },
 };

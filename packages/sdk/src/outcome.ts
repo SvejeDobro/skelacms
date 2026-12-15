@@ -50,6 +50,8 @@ export interface UniqueViolation {
   /** The field whose value another document holds, when the server names it. */
   readonly field?: string;
   readonly locale?: string;
+  /** The fields whose values another document holds together: a constraint of the collection over several fields. */
+  readonly fields?: readonly string[];
 }
 
 export type Failure = ValidationFailed | VersionConflict | NotFound | UniqueViolation;

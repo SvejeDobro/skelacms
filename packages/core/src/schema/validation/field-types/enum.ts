@@ -71,6 +71,8 @@ export const enumValidation: ValidationPart<'enum'> = {
   check: (field, { path, locales, report }) => {
     checkEnum(field, path, locales, report);
   },
+  takesUnique: true,
+  takesIndex: true,
   isSearchable: false,
   // No value of an enum is longer than a sortable text (`MAX_ENUM_VALUE_LENGTH`).
   isSortableAsWritten: () => true,

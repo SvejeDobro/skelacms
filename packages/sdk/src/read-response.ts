@@ -21,6 +21,11 @@ import type { Failure, RequestProblem } from './outcome.ts';
 const isOptional = (value: unknown, is: (value: unknown) => boolean): boolean =>
   value === undefined || is(value);
 
+/** The names of the fields of a constraint over several fields: the server sends two to eight. */
+function isFieldNames(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.length <= 8 && value.every(isString);
+}
+
 function isVersion(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
@@ -153,13 +158,15 @@ export function readFailure(code: string, details: unknown): Failure | undefined
     case 'NOT_FOUND':
       return { ok: false, code };
     case 'UNIQUE_VIOLATION': {
-      const { field, locale } = members;
+      const { field, locale, fields } = members;
       if (!isOptional(field, isString) || !isOptional(locale, isString)) return undefined;
+      if (!isOptional(fields, isFieldNames)) return undefined;
       return {
         ok: false,
         code,
         ...(isString(field) ? { field } : {}),
         ...(isString(locale) ? { locale } : {}),
+        ...(isFieldNames(fields) ? { fields: [...fields] } : {}),
       };
     }
     default:

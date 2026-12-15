@@ -288,8 +288,24 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
   /** A value another document holds: at its field when the server names it. */
   const taken = (
     refused: Notice,
-    outcome: { readonly field?: string; readonly locale?: string },
+    outcome: {
+      readonly field?: string;
+      readonly locale?: string;
+      readonly fields?: readonly string[];
+    },
   ): void => {
+    // A constraint over several fields: the sentence stands at each of them.
+    if (outcome.fields !== undefined && outcome.fields.length > 0) {
+      answer(
+        refused,
+        outcome.fields.map((field) => ({
+          field,
+          rule: 'uniqueTogether',
+          message: texts.problems.uniqueTogether,
+        })),
+      );
+      return;
+    }
     if (outcome.field === undefined) {
       answer('valueTaken');
       return;

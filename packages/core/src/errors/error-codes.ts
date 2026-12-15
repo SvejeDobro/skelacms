@@ -61,6 +61,14 @@ export const ERROR_CODES = {
   CONFIG_LIVE_FIELD_NOT_ALLOWED: 'CONFIG_LIVE_FIELD_NOT_ALLOWED',
   /** An option every field has is set on a field of a type that does not take it, such as `index` on a boolean. */
   CONFIG_OPTION_NOT_FOR_FIELD_TYPE: 'CONFIG_OPTION_NOT_FOR_FIELD_TYPE',
+  /** A `unique` or an index of a collection names fewer than two fields, more than eight, or one field twice (ADR 0157). */
+  CONFIG_INVALID_FIELD_LIST: 'CONFIG_INVALID_FIELD_LIST',
+  /** A `unique` or an index of a collection names a localized field, which the first slice does not build (ADR 0157). */
+  CONFIG_LOCALIZED_FIELD_NOT_ALLOWED: 'CONFIG_LOCALIZED_FIELD_NOT_ALLOWED',
+  /** A `unique` of a collection names a private field, which has no column in "published", where the constraint must hold too. */
+  CONFIG_PRIVATE_UNIQUE_FIELD: 'CONFIG_PRIVATE_UNIQUE_FIELD',
+  /** Two entries of `unique` are over the same fields, two of `indexes` over the same fields in the same order, or two entries would get the same name in the database. */
+  CONFIG_DUPLICATE_CONSTRAINT: 'CONFIG_DUPLICATE_CONSTRAINT',
   /** A slug is generated from a field that is not text. */
   CONFIG_SLUG_SOURCE_NOT_TEXT: 'CONFIG_SLUG_SOURCE_NOT_TEXT',
   /** A localized slug is generated from a field that is not localized. */
