@@ -189,6 +189,8 @@ export const ERROR_CODES = {
   DB_MIGRATION_DATABASE_DIFFERS: 'DB_MIGRATION_DATABASE_DIFFERS',
   /** After the SQL of a migration: the database is not what the migration's own snapshot says. Rolled back. */
   DB_MIGRATION_RESULT_DIFFERS: 'DB_MIGRATION_RESULT_DIFFERS',
+  /** Rows the database holds break a CHECK or a unique index a migration adds or changes (ADR 0158). Names the rule and the table from the model of the migration, never a row. Rolled back; nothing was changed. */
+  DB_MIGRATION_ROWS_BREAK_RULE: 'DB_MIGRATION_ROWS_BREAK_RULE',
   /** The SQL of a migration failed, or left the transaction, the role or the search path it was given. Rolled back where that is still possible. */
   DB_MIGRATION_FAILED: 'DB_MIGRATION_FAILED',
   /** A lock was not given within the lock timeout: another run migrates, or a query of the server holds a table. Rolled back; the command can be run again. */

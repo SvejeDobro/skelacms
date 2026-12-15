@@ -50,6 +50,12 @@ export interface Texts<Language extends UiLanguage> {
   readonly saveFailed: string;
   readonly documentMissing: string;
   readonly valueTaken: string;
+  /**
+   * At each field of a constraint over several fields, when another document
+   * holds the same values. `{fields}` (`FIELDS`) is the list of the labels of
+   * all of them: a reader at one field hears which others are in it.
+   */
+  readonly valuesTakenTogether: string;
   readonly problemsElsewhere: string;
   readonly leaveUnsaved: string;
   readonly leaveHeading: string;
@@ -114,6 +120,8 @@ export interface Texts<Language extends UiLanguage> {
 /** The rules of a write the admin has a sentence for (the `WriteRule` of the core, and what the form adds). */
 /** The place, in a sentence, of the label of the field a value is made from. */
 export const SOURCE = '{source}';
+/** The place, in a sentence, of a list of labels of fields. */
+export const FIELDS = '{fields}';
 
 export type KnownRule =
   | 'required'
@@ -137,8 +145,7 @@ export type KnownRule =
   | 'notAnObject'
   | 'locale'
   | 'version'
-  | 'unique'
-  | 'uniqueTogether';
+  | 'unique';
 
 const LOCALES: Readonly<Record<UiLanguage, string>> = { en: 'en-US', hr: 'hr-HR' };
 
@@ -161,6 +168,13 @@ export function plural<Language extends UiLanguage>(
   const all: Readonly<Partial<Record<Intl.LDMLPluralRule, string>>> = forms;
   const sentence = all[category] ?? all.other ?? '';
   return sentence.replace('{count}', new Intl.NumberFormat(localeOf(language)).format(count));
+}
+
+/** A list as the language of the interface writes one: "A and B", "A, B i C". */
+export function formatList(language: UiLanguage, items: readonly string[]): string {
+  return new Intl.ListFormat(localeOf(language), { style: 'long', type: 'conjunction' }).format(
+    items,
+  );
 }
 
 /** A moment, as the language of the interface writes a date and a time. */

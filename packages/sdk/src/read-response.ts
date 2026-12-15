@@ -21,9 +21,9 @@ import type { Failure, RequestProblem } from './outcome.ts';
 const isOptional = (value: unknown, is: (value: unknown) => boolean): boolean =>
   value === undefined || is(value);
 
-/** The names of the fields of a constraint over several fields: the server sends two to eight. */
+/** The names of the fields of a constraint over several fields: two to eight (ADR 0157). */
 function isFieldNames(value: unknown): value is readonly string[] {
-  return Array.isArray(value) && value.length <= 8 && value.every(isString);
+  return Array.isArray(value) && value.length >= 2 && value.length <= 8 && value.every(isString);
 }
 
 function isVersion(value: unknown): value is number {
@@ -161,6 +161,8 @@ export function readFailure(code: string, details: unknown): Failure | undefined
       const { field, locale, fields } = members;
       if (!isOptional(field, isString) || !isOptional(locale, isString)) return undefined;
       if (!isOptional(fields, isFieldNames)) return undefined;
+      // One field or several, never both: a response that names both is none the SDK knows.
+      if (fields !== undefined && field !== undefined) return undefined;
       return {
         ok: false,
         code,

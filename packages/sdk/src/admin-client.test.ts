@@ -247,13 +247,28 @@ describe('an outcome is a value', () => {
     });
   });
 
-  test.each([[['supplier', 5]], ['supplier'], [Array.from({ length: 9 }, () => 'f')]])(
-    'UNIQUE_VIOLATION whose fields are %j is no outcome the SDK knows',
-    async (fields) => {
-      const { client } = answering(409, problem('UNIQUE_VIOLATION', { fields }));
-      await expect(client.create('articles', {})).rejects.toBeInstanceOf(SdkError);
-    },
-  );
+  // Strictly: two to eight names, and one field or several, never both.
+  test.each([
+    ['a name that is no text', { fields: ['supplier', 5] }],
+    ['one name', { fields: ['supplier'] }],
+    ['no name', { fields: [] }],
+    ['nine names', { fields: Array.from({ length: 9 }, () => 'f') }],
+    ['no list', { fields: 'supplier' }],
+    ['a field beside the fields', { field: 'sku', fields: ['supplier', 'sku'] }],
+  ])('UNIQUE_VIOLATION with %s is no outcome the SDK knows', async (_what, details) => {
+    const { client } = answering(409, problem('UNIQUE_VIOLATION', details));
+    await expect(client.create('articles', {})).rejects.toBeInstanceOf(SdkError);
+  });
+
+  test('eight names are the most, and are returned', async () => {
+    const fields = Array.from({ length: 8 }, (_unused, index) => `f${String(index)}`);
+    const { client } = answering(409, problem('UNIQUE_VIOLATION', { fields }));
+    expect(await client.create('articles', {})).toEqual({
+      ok: false,
+      code: 'UNIQUE_VIOLATION',
+      fields,
+    });
+  });
 });
 
 describe('what is no outcome is thrown, as an SdkError that holds no body', () => {

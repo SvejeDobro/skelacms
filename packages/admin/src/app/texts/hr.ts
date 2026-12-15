@@ -40,6 +40,7 @@ export const hr: Texts<'hr'> = {
     'Dokument se nije mogao spremiti. Ono što si upisao je i dalje ovdje; pokušaj ponovno.',
   documentMissing: 'Ovaj dokument ne postoji, ili više ne postoji.',
   valueTaken: 'Nije spremljeno: drugi dokument već ima jednu od ovih vrijednosti.',
+  valuesTakenTogether: 'Drugi dokument već ima iste vrijednosti u poljima {fields}.',
   problemsElsewhere: 'Izvan polja ovog obrasca:',
   leaveUnsaved: 'Imaš izmjene koje nisu spremljene. Ako odeš, izgubit će se.',
   leaveHeading: 'Napustiti bez spremanja?',
@@ -117,6 +118,5 @@ export const hr: Texts<'hr'> = {
     locale: 'Ovaj projekt nema ovaj jezik.',
     version: 'Spremanje nije reklo na kojoj se verziji temelji. Otvori dokument ponovno.',
     unique: 'Drugi dokument već ima ovu vrijednost.',
-    uniqueTogether: 'Drugi dokument već ima ove vrijednosti zajedno.',
   },
 };

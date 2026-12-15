@@ -18,7 +18,7 @@ import { DOCUMENT_ID } from '../routes/document-search.ts';
 import { useDocumentSearch, useNewDocumentSearch } from '../routes/use-document-search.ts';
 import { readPreferences, writePreferences } from '../storage/preferences.ts';
 import { useSpeech } from '../texts/texts-context.tsx';
-import { SOURCE } from '../texts/texts.ts';
+import { FIELDS, formatList, SOURCE } from '../texts/texts.ts';
 import type { KnownRule } from '../texts/texts.ts';
 import { Button } from '../ui/button.tsx';
 import { ConfirmDialog } from '../ui/confirm-dialog.tsx';
@@ -215,7 +215,7 @@ interface FormProps {
  *   editor confirms (ADR 0135).
  */
 function DocumentForm({ project, collection, locale, loaded, toLocale }: FormProps) {
-  const { texts, label, moment } = useSpeech();
+  const { texts, label, moment, language } = useSpeech();
   const client = useAdminClient();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -294,15 +294,17 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
       readonly fields?: readonly string[];
     },
   ): void => {
-    // A constraint over several fields: the sentence stands at each of them.
+    // A constraint over several fields: the sentence stands at each of
+    // them and names them all by their labels, so that a reader at one field
+    // knows which others are in it. The rule has no sentence of its own
+    // among the problems, so this one is shown as it is.
     if (outcome.fields !== undefined && outcome.fields.length > 0) {
+      const message = texts.valuesTakenTogether.replace(FIELDS, () =>
+        formatList(language, (outcome.fields ?? []).map(labelOfField)),
+      );
       answer(
         refused,
-        outcome.fields.map((field) => ({
-          field,
-          rule: 'uniqueTogether',
-          message: texts.problems.uniqueTogether,
-        })),
+        outcome.fields.map((field) => ({ field, rule: 'uniqueTogether', message })),
       );
       return;
     }

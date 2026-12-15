@@ -436,6 +436,48 @@ describe('migrating at startup (ADR 0047, 0094)', () => {
     expect(server.migrated?.alreadyApplied).toBe(SQL_FILES.length);
   });
 
+  // Plan repository, ADR 0158. The log of a start is read by more people
+  // than the database is: a server that migrates at its start says which
+  // rule the rows break, and nothing of the rows.
+  test('a migration that rows of the database refuse stops the start, and the refusal holds nothing of the rows', async () => {
+    const MARK = 'zzmarkzz';
+    const last = SQL_FILES.at(-1) ?? '';
+    expect(last).toBe('0004_limit_name_and_key_by_kind.sql');
+    await runMigrations({
+      connectionString: installation.deployUrl,
+      files: MIGRATIONS.filter((file) => !file.name.startsWith('0004_')),
+    });
+    // Two samples of one kind on one day: what migration 0004 forbids.
+    await installation.asSuperuser(
+      `insert into content.samples (_created_at, _updated_at, _version, name, kind, day)
+       values (now(), now(), 1, '${MARK} a', 'small', '2031-07-19'), (now(), now(), 1, '${MARK} b', 'small', '2031-07-19')`,
+    );
+
+    const error = await refusal(start(development()));
+
+    expect(error.code, error.message).toBe('DB_MIGRATION_ROWS_BREAK_RULE');
+    expect(error.details).toMatchObject({
+      file: last,
+      schema: 'content',
+      table: 'samples',
+      columns: ['kind', 'day'],
+      rule: 'unique',
+    });
+    // What the server logs of a refused start is the code, the message and
+    // the details (run-server.test.ts); the warnings are logged too.
+    const logged = JSON.stringify([error.message, error.details, String(error.cause), warnings]);
+    expect(logged).not.toContain(MARK);
+    expect(logged).not.toContain('2031-07-19');
+    expect(error.cause).toBeUndefined();
+    // Nothing of the migration stays, and the connection of the migration is gone.
+    expect(await installation.asSuperuser('select number from cms.migrations order by 1')).toEqual([
+      { number: 1 },
+      { number: 2 },
+      { number: 3 },
+    ]);
+    expect(await sessionsOf(installation.deployUrl)).toBe(0);
+  });
+
   test('production does not migrate: a database that is behind stops it, and the refusal names the command', async () => {
     const error = await refusal(start(production({ DATABASE_OWNER_URL: installation.deployUrl })));
 

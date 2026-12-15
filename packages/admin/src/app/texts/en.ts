@@ -35,6 +35,7 @@ export const en: Texts<'en'> = {
   saveFailed: 'The document could not be saved. What you typed is still here; try again.',
   documentMissing: 'This document does not exist, or no longer does.',
   valueTaken: 'Not saved: another document already has one of these values.',
+  valuesTakenTogether: 'Another document already has the same values in the fields {fields}.',
   problemsElsewhere: 'Outside the fields of this form:',
   leaveUnsaved: 'You have changes that are not saved. If you leave, they are lost.',
   leaveHeading: 'Leave without saving?',
@@ -113,6 +114,5 @@ export const en: Texts<'en'> = {
     locale: 'This project does not have this language.',
     version: 'The save did not say which version it was based on. Open the document again.',
     unique: 'Another document already has this value.',
-    uniqueTogether: 'Another document already has these values together.',
   },
 };
