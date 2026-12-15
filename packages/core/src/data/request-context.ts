@@ -1,6 +1,7 @@
 import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
 import { LOCALE_SHAPE } from '../schema/locale.ts';
+import { isTimeZoneName } from '../schema/time-zone.ts';
 import type { AdminHandle, DeliveryHandle } from './database.ts';
 
 /**
@@ -55,6 +56,8 @@ interface ContextBase {
 export interface WorkingContext extends ContextBase {
   readonly perspective: 'working';
   readonly database: AdminHandle;
+  /** The time zone of the project (ADR 0152): what "today" is for a write. Checked by `workingContext`. */
+  readonly timeZone: string;
 }
 
 /**
@@ -129,8 +132,15 @@ function chosenLocale(input: ContextInput<unknown>): {
  *
  * @throws CmsError `VALIDATION_FAILED` when the locale is not a locale of the project; nothing has reached the database
  */
-export function workingContext(input: ContextInput<AdminHandle>): WorkingContext {
+export function workingContext(
+  input: ContextInput<AdminHandle> & { readonly timeZone: string },
+): WorkingContext {
+  if (!isTimeZoneName(input.timeZone)) {
+    // Configuration, not input: a fault of the program. It reaches SQL as a bound value only.
+    throw new TypeError('The time zone of a project is "UTC" or a place such as "Europe/Zagreb".');
+  }
   return {
+    timeZone: input.timeZone,
     [CHECKED]: true,
     perspective: 'working',
     database: input.database,

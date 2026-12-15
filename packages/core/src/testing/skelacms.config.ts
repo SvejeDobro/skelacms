@@ -9,6 +9,7 @@ import { samples } from './collections/samples/collection.ts';
 export default defineConfig({
   locales: ['hr', 'en'],
   defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
   collections: [articles, samples],
   // One origin whose pages may read the delivery API from a browser (ADR 0101).
   delivery: { corsOrigins: ['https://shop.example'] },

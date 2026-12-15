@@ -27,6 +27,8 @@ import { listBody, searchRequest } from './read-routes.ts';
 export interface AdminRoutesOptions {
   readonly locales: readonly string[];
   readonly defaultLocale: string;
+  /** The time zone of the project (ADR 0152). */
+  readonly timeZone: string;
   readonly collections: readonly CollectionDefinition[];
   readonly database: AdminHandle;
   /** Who a request acts as. The server knows; this package does not ask how. */
@@ -71,7 +73,7 @@ function refuseBody(body: unknown, refuse: Refuse): void {
  * server mounts them under its prefix, in development only (ADR 0095).
  */
 export function adminRoutes(options: AdminRoutesOptions): (scope: FastifyInstance) => void {
-  const { locales, defaultLocale, database, actorOf, refuse } = options;
+  const { locales, defaultLocale, timeZone, database, actorOf, refuse } = options;
   // The locale of a request only selects one of the project's; the context refuses any other.
   const contextOf = (request: FastifyRequest, locale: unknown): WorkingContext =>
     workingContext({
@@ -80,6 +82,7 @@ export function adminRoutes(options: AdminRoutesOptions): (scope: FastifyInstanc
       locale: locale === undefined ? defaultLocale : (locale as string),
       locales,
       defaultLocale,
+      timeZone,
     });
 
   // What the admin builds its screens from (ADR 0128): written out member
@@ -90,6 +93,7 @@ export function adminRoutes(options: AdminRoutesOptions): (scope: FastifyInstanc
   const description = describeProject({
     locales,
     defaultLocale,
+    timeZone,
     collections: options.collections,
   });
 

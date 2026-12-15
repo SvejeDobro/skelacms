@@ -14,6 +14,12 @@ export interface ProjectConfig {
   readonly locales: readonly string[];
   /** The locale in which `required: 'always'` holds (ADR 0059). One of `locales`. */
   readonly defaultLocale: string;
+  /**
+   * The time zone of the project (ADR 0152, 0161): "UTC", or a place such
+   * as "Europe/Zagreb". It decides what "today" is and in which zone the
+   * admin shows a time; what is stored and what the APIs carry stays UTC.
+   */
+  readonly timeZone: string;
   /** The collections, each imported from its definition file. */
   readonly collections: readonly CollectionDefinition[];
   /** Settings of the delivery API. */
@@ -44,6 +50,7 @@ export interface DeliveryConfig {
 export function defineConfig<const Locales extends readonly [string, ...string[]]>(config: {
   readonly locales: Locales;
   readonly defaultLocale: Locales[number];
+  readonly timeZone: string;
   readonly collections: readonly CollectionDefinition[];
   readonly delivery?: DeliveryConfig;
 }): ProjectConfig {

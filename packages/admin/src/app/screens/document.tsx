@@ -18,7 +18,7 @@ import { DOCUMENT_ID } from '../routes/document-search.ts';
 import { useDocumentSearch, useNewDocumentSearch } from '../routes/use-document-search.ts';
 import { readPreferences, writePreferences } from '../storage/preferences.ts';
 import { useSpeech } from '../texts/texts-context.tsx';
-import { FIELDS, formatList, SOURCE } from '../texts/texts.ts';
+import { FIELDS, formatList, shownZone, SOURCE } from '../texts/texts.ts';
 import type { KnownRule } from '../texts/texts.ts';
 import { Button } from '../ui/button.tsx';
 import { ConfirmDialog } from '../ui/confirm-dialog.tsx';
@@ -529,7 +529,8 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
             <>
               <dt>{texts.publishedAt}</dt>
               <dd>
-                <time dateTime={publishedAt}>{moment(publishedAt)}</time>
+                <time dateTime={publishedAt}>{moment(publishedAt, project.timeZone)}</time> (
+                {shownZone(project.timeZone)})
               </dd>
             </>
           )}

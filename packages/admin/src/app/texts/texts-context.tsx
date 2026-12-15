@@ -15,7 +15,8 @@ export interface Speech {
   readonly texts: AnyTexts;
   /** The sentence for a number, from the forms the language has. */
   readonly count: (forms: (texts: AnyTexts) => AnyPlural, count: number) => string;
-  readonly moment: (iso: string) => string;
+  /** A moment in the time zone of the project; the screen names the zone beside it. */
+  readonly moment: (iso: string, timeZone: string) => string;
   readonly label: (label: Readonly<Record<string, string>> | undefined, name: string) => string;
 }
 
@@ -42,7 +43,7 @@ export function TextsProvider({ language, setLanguage, children }: TextsProvider
       setLanguage,
       texts: language === 'hr' ? hr : en,
       count,
-      moment: (iso) => formatMoment(language, iso),
+      moment: (iso, timeZone) => formatMoment(language, iso, timeZone),
       label: (label, name) => labelOf(label, language, name),
     };
   }, [language, setLanguage]);

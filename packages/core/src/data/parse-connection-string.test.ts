@@ -103,6 +103,10 @@ describe('the parameters of a connection string (ADR 0096)', () => {
     'ssl=false',
     'uselibpqcompat=true',
     'client_encoding=LATIN1',
+    // The time zone and the date style of a session are ours (ADR 0160).
+    'TimeZone=Asia/Tokyo',
+    'timezone=Asia/Tokyo',
+    'DateStyle=German',
     'port=5433',
     'user=postgres',
     'dbname=other',

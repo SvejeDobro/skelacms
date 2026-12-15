@@ -5,6 +5,8 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import type { FieldDefinition } from '../../schema/field-definition.ts';
 import type { InferDocument } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
+import { hasInstantForm } from '../instant.ts';
+import { instantText } from '../instant-sql.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
 import { columnName } from '../migrations/database-names.ts';
 
@@ -100,21 +102,13 @@ export function systemColumns(expression: ExpressionBuilder<Tables, string>) {
 export function publishedStateColumns(expression: ExpressionBuilder<Tables, string>) {
   return [
     expression.ref('_published_version').as('_published_version'),
-    sql<
-      string | null
-    >`pg_catalog.to_char(${expression.ref('_published_at')} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`.as(
-      '_published_at',
-    ),
+    instantText<string | null>(expression.ref('_published_at')).as('_published_at'),
   ];
 }
 
 function time(expression: ExpressionBuilder<Tables, string>, column: string) {
-  return sql<string>`pg_catalog.to_char(${expression.ref(column)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`.as(
-    column,
-  );
+  return instantText(expression.ref(column)).as(column);
 }
-
-const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /**
  * The system fields, from the row the statement returned. They are the
@@ -131,9 +125,9 @@ export function systemFields(row: Readonly<Record<string, unknown>>): SystemFiel
     typeof version !== 'number' ||
     !Number.isInteger(version) ||
     typeof createdAt !== 'string' ||
-    !TIME.test(createdAt) ||
+    !hasInstantForm(createdAt) ||
     typeof updatedAt !== 'string' ||
-    !TIME.test(updatedAt)
+    !hasInstantForm(updatedAt)
   ) {
     throw new TypeError('The database returned system columns that are not what a document has.');
   }
@@ -161,7 +155,7 @@ export function publishedState(
     !Number.isInteger(publishedVersion) ||
     publishedVersion > version ||
     typeof publishedAt !== 'string' ||
-    !TIME.test(publishedAt)
+    !hasInstantForm(publishedAt)
   ) {
     throw new TypeError('The database returned system columns that are not what a document has.');
   }

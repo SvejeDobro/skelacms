@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { useDocuments, useProject } from '../data/queries.ts';
 import { useListSearch } from '../routes/use-list-search.ts';
 import { readPreferences, writePreferences } from '../storage/preferences.ts';
+import { shownZone } from '../texts/texts.ts';
 import { useSpeech } from '../texts/texts-context.tsx';
 import { Button } from '../ui/button.tsx';
 import { Picker } from '../ui/picker.tsx';
@@ -205,7 +206,8 @@ function Documents({
           columns={[
             { key: 'title', header: texts.columnTitle },
             { key: 'status', header: texts.columnStatus },
-            { key: 'updated', header: texts.columnUpdated },
+            // The zone of the times of the column, named once (ADR 0163).
+            { key: 'updated', header: `${texts.columnUpdated} (${shownZone(project.timeZone)})` },
           ]}
           rows={documents.data.value.documents.map((document) => ({
             key: document.id,
@@ -220,7 +222,11 @@ function Documents({
                 </Link>
               ),
               status: document._status === undefined ? '' : texts.statuses[document._status],
-              updated: <time dateTime={document._updatedAt}>{moment(document._updatedAt)}</time>,
+              updated: (
+                <time dateTime={document._updatedAt}>
+                  {moment(document._updatedAt, project.timeZone)}
+                </time>
+              ),
             },
           }))}
         />

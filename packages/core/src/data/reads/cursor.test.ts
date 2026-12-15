@@ -246,6 +246,9 @@ describe('what is not a cursor', () => {
       '2026-01-31T12:00:00Z',
       '2026-01-31 12:00:00.000Z',
       '2026-02-30T12:00:00.000Z',
+      // PostgreSQL has no year 0000 (ADR 0162): refused here, never by the database.
+      '0000-01-01T00:00:00.000Z',
+      '2026-01-31T13:00:00.000+01:00',
       'now',
       1769860800000,
     ]) {

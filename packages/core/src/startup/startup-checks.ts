@@ -1,7 +1,11 @@
 import { icuCollationOf } from '../data/collation.ts';
 import { hashStorageModel } from '../data/migrations/storage-hash.ts';
 import { EMPTY_STORAGE_MODEL } from '../data/migrations/storage-model.ts';
-import type { DatabaseAddress, PoolLimits } from '../data/parse-connection-string.ts';
+import {
+  type DatabaseAddress,
+  type PoolLimits,
+  SESSION_SETTINGS,
+} from '../data/parse-connection-string.ts';
 import type { Queryable } from '../data/queryable.ts';
 import { WITHOUT_TLS_VARIABLE } from '../data/database-settings.ts';
 import { ERROR_CODES, type ErrorCode } from '../errors/error-codes.ts';
@@ -59,6 +63,70 @@ export async function limitProblems(
       },
     ];
   });
+}
+
+/**
+ * Whether a session of a pool runs in the time zone and with the date
+ * style every connection of ours is opened with (ADR 0160). Asked of the
+ * session itself: what a role or a database sets does not count, and a
+ * pooler that drops the options of a connection is found here.
+ */
+export async function sessionProblems(
+  connection: Queryable,
+  pool: 'admin' | 'delivery',
+): Promise<StartupProblem[]> {
+  const result = await connection.query<{ zone: string; style: string }>(
+    `select pg_catalog.current_setting('TimeZone') as zone, pg_catalog.current_setting('DateStyle') as style`,
+    [],
+  );
+  const row = result.rows[0];
+  const found = { TimeZone: row?.zone, DateStyle: row?.style };
+  return (['TimeZone', 'DateStyle'] as const).flatMap((name) =>
+    found[name] === SESSION_SETTINGS[name]
+      ? []
+      : [
+          {
+            code: ERROR_CODES.DB_SESSION_SETTINGS_NOT_IN_FORCE,
+            // A setting of the server, not data: it is safe to say.
+            message: `On a connection of the ${pool} pool ${name} is "${found[name] ?? ''}", and the server opens every connection with "${SESSION_SETTINGS[name]}". Something between the server and PostgreSQL drops the options of a connection (a connection pooler does). With another setting the database would print times differently, and the comparison of the catalog would not hold.`,
+          },
+        ],
+  );
+}
+
+/**
+ * The same question of a session of every pool the server has. It takes
+ * both by name, so that a pool cannot be left out where it is called.
+ */
+export async function sessionProblemsOfPools(
+  connections: Readonly<Record<'admin' | 'delivery', Queryable>>,
+): Promise<StartupProblem[]> {
+  return [
+    ...(await sessionProblems(connections.admin, 'admin')),
+    ...(await sessionProblems(connections.delivery, 'delivery')),
+  ];
+}
+
+/**
+ * Whether the database knows the time zone of the project, by exactly that
+ * name (ADR 0161). The name is a value of the statement, never part of it.
+ */
+export async function timeZoneProblems(
+  connection: Queryable,
+  timeZone: string,
+): Promise<StartupProblem[]> {
+  const result = await connection.query<{ known: boolean }>(
+    'select exists (select 1 from pg_catalog.pg_timezone_names where name = $1) as known',
+    [timeZone],
+  );
+  return result.rows[0]?.known === true
+    ? []
+    : [
+        {
+          code: ERROR_CODES.DB_TIME_ZONE_UNKNOWN,
+          message: `The database does not know the time zone "${timeZone}" of the project by that name, so it cannot say what "today" is there. Its time zone data may be older than the name; "timeZone" of the configuration must be a name of pg_timezone_names.`,
+        },
+      ];
 }
 
 /** The storage hash the database is at: that of the last applied migration (ADR 0052). */

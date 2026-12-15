@@ -54,6 +54,16 @@ const Check = Type.Union([
     },
     strict,
   ),
+  // The limits of an instant (ADR 0152). That each is an instant, the reader of a migration checks.
+  Type.Object(
+    {
+      rule: Type.Literal('instantRange'),
+      column: Type.String(),
+      min: Type.Optional(Type.String({ minLength: 24, maxLength: 24 })),
+      max: Type.Optional(Type.String({ minLength: 24, maxLength: 24 })),
+    },
+    strict,
+  ),
   // The columns of one field that are empty together or set together (ADR 0156).
   Type.Object(
     { rule: Type.Literal('together'), columns: Type.Array(Type.String(), { minItems: 2 }) },

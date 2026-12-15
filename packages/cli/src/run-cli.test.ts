@@ -80,7 +80,7 @@ ${names.map((name, index) => `import { ${exported[index]} } from './collections/
 
 export default defineConfig({
   locales: ['en'],
-  defaultLocale: 'en',
+  defaultLocale: 'en', timeZone: 'UTC',
   collections: [${exported.join(', ')}],
 });
 `;
@@ -336,7 +336,7 @@ export const notes = defineCollection({ schemaVersion: 1, name: 'notes', fields:
       join(project, 'cms/project.config.ts'),
       `${CONFIG_IMPORT}
 import { notes } from './content/notes/collection.ts';
-export default defineConfig({ locales: ['en'], defaultLocale: 'en', collections: [notes] });
+export default defineConfig({ locales: ['en'], defaultLocale: 'en', timeZone: 'UTC', collections: [notes] });
 `,
     );
 
@@ -815,7 +815,9 @@ describe('the configuration of the project (ADR 0093)', () => {
     expect((await check()).err).toContain('CONFIG_UNKNOWN_LOCALE');
 
     writeConfig(
-      config("  locales: ['en', 'hr'],\n  defaultLocale: 'hr',\n  collections: [notes],"),
+      config(
+        "  locales: ['en', 'hr'],\n  defaultLocale: 'hr', timeZone: 'UTC',\n  collections: [notes],",
+      ),
     );
     expect((await lock()).code).toBe(0);
   });
@@ -823,7 +825,7 @@ describe('the configuration of the project (ADR 0093)', () => {
   test('a problem of its values has a file, a line and a column, and nothing else is judged', async () => {
     writeConfig(
       config(
-        "  locales: ['en', 'EN'],\n  defaultLocale: 'en',\n  collections: [notes],\n  drafts: true,",
+        "  locales: ['en', 'EN'],\n  defaultLocale: 'en', timeZone: 'UTC',\n  collections: [notes],\n  drafts: true,",
       ),
     );
 
@@ -842,7 +844,7 @@ describe('the configuration of the project (ADR 0093)', () => {
   });
 
   test('an option that is missing is reported at the file', async () => {
-    writeConfig(config("  locales: ['en'],\n  collections: [notes],"));
+    writeConfig(config("  locales: ['en'],\n  timeZone: 'UTC',\n  collections: [notes],"));
 
     const result = await check();
 
@@ -857,7 +859,7 @@ describe('the configuration of the project (ADR 0093)', () => {
 import { writeFileSync } from 'node:fs';
 import { notes } from './collections/notes/collection.ts';
 writeFileSync(${JSON.stringify(marker)}, 'ran');
-export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLocale: 'en', collections: [notes] });
+export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLocale: 'en', timeZone: 'UTC', collections: [notes] });
 `,
     );
 
@@ -877,7 +879,7 @@ export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLoca
     const PASSWORD = 'hunter2-s3cret';
     writeConfig(
       config(
-        `  locales: ['en'],\n  defaultLocale: 'en',\n  collections: [notes],\n  databaseUrl: 'postgres://app:${PASSWORD}@db.example/shop',\n  delivery: { apiToken: '${PASSWORD}' },`,
+        `  locales: ['en'],\n  defaultLocale: 'en', timeZone: 'UTC',\n  collections: [notes],\n  databaseUrl: 'postgres://app:${PASSWORD}@db.example/shop',\n  delivery: { apiToken: '${PASSWORD}' },`,
       ),
     );
 
@@ -896,7 +898,8 @@ export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLoca
   });
 
   describe('an import must lead to a definition file inside the project', () => {
-    const body = "  locales: ['en'],\n  defaultLocale: 'en',\n  collections: [notes],";
+    const body =
+      "  locales: ['en'],\n  defaultLocale: 'en', timeZone: 'UTC',\n  collections: [notes],";
     let outside: string;
 
     beforeEach(() => {
@@ -979,7 +982,7 @@ export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLoca
     test('the file must export the name the configuration imports', async () => {
       writeConfig(
         config(
-          "  locales: ['en'],\n  defaultLocale: 'en',\n  collections: [memos],",
+          "  locales: ['en'],\n  defaultLocale: 'en', timeZone: 'UTC',\n  collections: [memos],",
           "import { memos } from './collections/notes/collection.ts';",
         ),
       );
@@ -994,7 +997,7 @@ export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLoca
     test('two names from one file are refused: a file defines one collection', async () => {
       writeConfig(
         config(
-          "  locales: ['en'],\n  defaultLocale: 'en',\n  collections: [notes, memos],",
+          "  locales: ['en'],\n  defaultLocale: 'en', timeZone: 'UTC',\n  collections: [notes, memos],",
           "import { notes, memos } from './collections/notes/collection.ts';",
         ),
       );
@@ -1013,7 +1016,7 @@ export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLoca
       "\n  id: 'col_eeeeeeee',",
     ).replaceAll('notes', 'events');
     const ONLY_NOTES = config(
-      "  locales: ['en'],\n  defaultLocale: 'en',\n  collections: [notes],",
+      "  locales: ['en'],\n  defaultLocale: 'en', timeZone: 'UTC',\n  collections: [notes],",
     );
 
     test('is named by the check in a warning, and the exit code stays 0', async () => {
@@ -1059,7 +1062,7 @@ export default defineConfig({ locales: [process.env.LOCALE ?? 'en'], defaultLoca
       mkdirSync(join(project, 'drafts'));
       writeFileSync(join(project, 'drafts/old.ts'), EVENTS);
       writeConfig(
-        "import { defineConfig } from '@skelacms/core';\nimport { events } from './events.ts';\nexport default defineConfig({ locales: ['en'], defaultLocale: 'en', collections: [events] });\n",
+        "import { defineConfig } from '@skelacms/core';\nimport { events } from './events.ts';\nexport default defineConfig({ locales: ['en'], defaultLocale: 'en', timeZone: 'UTC', collections: [events] });\n",
       );
 
       const result = await check();

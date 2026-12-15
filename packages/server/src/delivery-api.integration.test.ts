@@ -69,6 +69,7 @@ beforeAll(async () => {
       locale,
       locales: ['hr', 'en'],
       defaultLocale: 'hr',
+      timeZone: 'Europe/Zagreb',
     });
   const hr = contextIn('hr');
   const create = async (document: Record<string, unknown>): Promise<string> => {
@@ -570,6 +571,7 @@ describe('the longest cursor in a URL (ADR 0082)', () => {
       locale: 'hr',
       locales: ['hr', 'en'],
       defaultLocale: 'hr',
+      timeZone: 'Europe/Zagreb',
     });
     // Control characters are the worst case of a cursor: six characters of JSON each.
     const worst = String.fromCharCode(1).repeat(199);

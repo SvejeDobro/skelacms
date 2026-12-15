@@ -2,13 +2,20 @@ import { isPlainObject, shownKey } from '../../data/shown-key.ts';
 import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
 import { LOCALE_SHAPE, LOCALE_SHAPE_IN_WORDS } from '../locale.ts';
 import { CONFIG_FILE_NAME } from '../project-config.ts';
+import { isTimeZoneName, TIME_ZONE_IN_WORDS } from '../time-zone.ts';
 import type { ConfigProblem } from './config-problem.ts';
 import { quoteList } from './quote-list.ts';
 
 /** The name the problems of the configuration are reported under, where a collection's name stands otherwise. */
 export const CONFIG_PROBLEM_OWNER = `(${CONFIG_FILE_NAME})`;
 
-const KNOWN_KEYS: readonly string[] = ['locales', 'defaultLocale', 'collections', 'delivery'];
+const KNOWN_KEYS: readonly string[] = [
+  'locales',
+  'defaultLocale',
+  'timeZone',
+  'collections',
+  'delivery',
+];
 const DELIVERY_KEYS: readonly string[] = ['corsOrigins'];
 
 /** More origins than any project lists. The list is compared on every request of a browser. */
@@ -80,7 +87,7 @@ export function validateConfig(config: unknown): ConfigProblem[] {
     report(
       '',
       ERROR_CODES.CONFIG_INVALID_OPTION_VALUE,
-      'The configuration is an object: defineConfig({ locales, defaultLocale, collections }).',
+      'The configuration is an object: defineConfig({ locales, defaultLocale, timeZone, collections }).',
     );
     return problems;
   }
@@ -132,7 +139,7 @@ export function validateConfig(config: unknown): ConfigProblem[] {
     );
   }
 
-  const { locales, defaultLocale, collections, delivery } = config;
+  const { locales, defaultLocale, timeZone, collections, delivery } = config;
 
   if (delivery !== undefined) {
     if (!isPlainObject(delivery)) {
@@ -236,6 +243,21 @@ export function validateConfig(config: unknown): ConfigProblem[] {
       'defaultLocale',
       ERROR_CODES.CONFIG_UNKNOWN_LOCALE,
       `The default locale is not one of the locales of the project: ${quoteList(validLocales)}.`,
+    );
+  }
+
+  if (timeZone === undefined) {
+    report(
+      'timeZone',
+      ERROR_CODES.CONFIG_MISSING_OPTION,
+      '"timeZone" is missing: the time zone of the project, for example timeZone: \'Europe/Zagreb\'.',
+    );
+  } else if (!isTimeZoneName(timeZone)) {
+    // What was written is not repeated: it is not a name, and may be anything.
+    report(
+      'timeZone',
+      ERROR_CODES.CONFIG_INVALID_TIME_ZONE,
+      `This is not a time zone a project may have. It is ${TIME_ZONE_IN_WORDS}, written exactly so; an abbreviation such as "CET" and an offset such as "+01:00" are none.`,
     );
   }
 

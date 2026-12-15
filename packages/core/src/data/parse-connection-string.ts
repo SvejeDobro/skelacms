@@ -161,6 +161,18 @@ function guarded(inner: PostgresPoolClient, endedBy: () => Error | undefined): P
 const APPLICATION_NAME = 'skelacms';
 
 /**
+ * What every session of ours runs with, whatever its role or database says
+ * (plan repository, ADR 0160). PostgreSQL prints a time of a constraint in
+ * the time zone and the date style of the session that asks, so with any
+ * other the comparison of the catalog would depend on the machine. The
+ * start of a server reads them back (`sessionProblems`).
+ */
+export const SESSION_SETTINGS = { TimeZone: 'UTC', DateStyle: 'ISO, YMD' } as const;
+
+// A value of `options` has no space of its own: "ISO,YMD" is read as "ISO, YMD".
+const SESSION_OPTIONS = `-c client_encoding=UTF8 -c TimeZone=${SESSION_SETTINGS.TimeZone} -c DateStyle=${SESSION_SETTINGS.DateStyle.replace(' ', '')}`;
+
+/**
  * The driver's client, with nothing left for the environment to fill in
  * (plan repository, ADR 0107).
  *
@@ -365,7 +377,10 @@ export function parseConnectionString(
     password: password === '' ? () => '' : password,
     // Not PGOPTIONS, which could set any parameter of the session. It
     // cannot be empty, so it says what the next line says.
-    options: '-c client_encoding=UTF8',
+    // With it, the time zone and the date style of the session (plan
+    // repository, ADR 0160): given here they are stronger than what a role
+    // or a database sets, and the driver reads neither PGTZ nor PGDATESTYLE.
+    options: SESSION_OPTIONS,
     // Not PGCLIENT_ENCODING.
     client_encoding: 'UTF8',
     // Not PGAPPNAME.

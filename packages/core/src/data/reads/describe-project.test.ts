@@ -6,7 +6,12 @@ import { describeProject } from './describe-project.ts';
 
 // What the admin is told about a project (plan repository, ADR 0128).
 
-const PROJECT = { locales: ['hr', 'en'], defaultLocale: 'hr', collections: [articles] };
+const PROJECT = {
+  locales: ['hr', 'en'],
+  defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
+  collections: [articles],
+};
 
 /** A definition that uses every option a field and a collection have today. */
 const everything = defineCollection({
@@ -53,7 +58,7 @@ const everything = defineCollection({
 
 /** Every member a description may have. A new one is added here on purpose, or the test fails. */
 const MEMBERS = {
-  project: ['collections', 'defaultLocale', 'locales'],
+  project: ['collections', 'defaultLocale', 'locales', 'timeZone'],
   collection: ['defaultSort', 'drafts', 'fields', 'labels', 'name', 'titleField'],
   field: [
     'filterable',
@@ -78,6 +83,7 @@ describe('the description of a project', () => {
     expect(describeProject(PROJECT)).toEqual({
       locales: ['hr', 'en'],
       defaultLocale: 'hr',
+      timeZone: 'Europe/Zagreb',
       collections: [
         {
           name: 'articles',

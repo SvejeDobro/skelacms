@@ -41,6 +41,7 @@ beforeAll(async () => {
     locale: 'hr',
     locales: ['hr', 'en'],
     defaultLocale: 'hr',
+    timeZone: 'Europe/Zagreb',
   });
   const documents = [
     { title: 'Čaj od šipka', slug: 'caj-od-sipka', status: 'ready', publishedOn: '2026-03-01' },

@@ -26,6 +26,7 @@ import {
   STARTUP_STEPS,
   startUp,
 } from './start-up.ts';
+import { timeZoneProblems } from './startup-checks.ts';
 
 // The startup of the server on a real database (plan repository, ADR
 // 0098): each step in turn, what stops the server and what only warns in
@@ -40,7 +41,12 @@ const MIGRATIONS = readdirSync(join(PROJECT, 'migrations')).map((name) => ({
   name,
   content: readFileSync(join(PROJECT, 'migrations', name), 'utf8'),
 }));
-const CONFIG = { locales: ['hr', 'en'], defaultLocale: 'hr', collections: [articles, samples] };
+const CONFIG = {
+  locales: ['hr', 'en'],
+  defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
+  collections: [articles, samples],
+};
 /** Not a secret: the password of every user the test helper makes. It must never be printed all the same. */
 const PASSWORD = 'skelacms-test';
 
@@ -688,6 +694,54 @@ describe('the database against the definitions (ADR 0050, 0052)', () => {
       ['catalog', 'DB_CATALOG_DIFFERS'],
     ]);
     expect(inProduction.message).toContain(warnings[0]?.message);
+  });
+});
+
+describe('the time zone of the project (ADR 0161)', () => {
+  // A name the configuration takes and the database lacks cannot be made on
+  // purpose: both read the same list of zones. So the question is asked of
+  // the real database directly, as the user of the server.
+  test('the database knows the zone by its exact name, and no other spelling of it', async () => {
+    const connection = await installation.connect(adminUrl);
+
+    expect(await timeZoneProblems(connection, 'Europe/Zagreb')).toEqual([]);
+    expect(await timeZoneProblems(connection, 'UTC')).toEqual([]);
+    for (const name of ['Europe/Nowhere', 'europe/zagreb', "Europe/Zagreb' or true --", '']) {
+      const found = await timeZoneProblems(connection, name);
+      expect(
+        found.map((problem) => problem.code),
+        name,
+      ).toEqual(['DB_TIME_ZONE_UNKNOWN']);
+    }
+  });
+
+  test('the sessions of both pools are in UTC and write dates as ISO, on a database set otherwise', async () => {
+    await installation.asSuperuser(
+      `do $$ begin
+         execute pg_catalog.format('alter database %I set TimeZone = %L', pg_catalog.current_database(), 'Asia/Tokyo');
+         execute pg_catalog.format('alter database %I set DateStyle = %L', pg_catalog.current_database(), 'German, DMY');
+       end $$`,
+    );
+    try {
+      await migrate();
+      const server = await start(production());
+
+      expect(
+        server.steps.filter((entry) => ['session', 'timeZone', 'catalog'].includes(entry.step)),
+      ).toEqual([
+        { step: 'session', result: 'passed' },
+        { step: 'catalog', result: 'passed' },
+        { step: 'timeZone', result: 'passed' },
+      ]);
+      expect(server.config.timeZone).toBe('Europe/Zagreb');
+    } finally {
+      await installation.asSuperuser(
+        `do $$ begin
+           execute pg_catalog.format('alter database %I reset TimeZone', pg_catalog.current_database());
+           execute pg_catalog.format('alter database %I reset DateStyle', pg_catalog.current_database());
+         end $$`,
+      );
+    }
   });
 });
 

@@ -58,7 +58,12 @@ describe('the checks of a description follow the types of the core', () => {
   });
 
   test('at run time the lists are what the types say', () => {
-    expect(Object.keys(PROJECT_CHECKS).sort()).toEqual(['collections', 'defaultLocale', 'locales']);
+    expect(Object.keys(PROJECT_CHECKS).sort()).toEqual([
+      'collections',
+      'defaultLocale',
+      'locales',
+      'timeZone',
+    ]);
     expect(Object.keys(COLLECTION_CHECKS).sort()).toEqual([
       'defaultSort',
       'drafts',
