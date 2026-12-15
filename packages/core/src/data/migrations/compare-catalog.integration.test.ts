@@ -291,9 +291,12 @@ describe('generated models, made in a real database and read back', () => {
       }),
       { numRuns: 400 },
     );
-    // 400 models are made in the database. Alone that takes about two
-    // seconds; in a full run, beside the other files, it has passed the
-    // default of five, and the test after it then fails on its tables.
+    // An exception, with its reason and its condition. 400 models are made
+    // in the database. Alone that takes about two seconds; in a full run,
+    // beside the other files, it has passed the default of five, and the
+    // test after it then fails on its tables. It holds until the property
+    // tests on the database are isolated from one another (each over its
+    // own names, cleaning up after itself), and is looked at again then.
   }, 60_000);
 
   test('against another model there is a difference exactly when the two differ in what is compared', async () => {
