@@ -1,0 +1,181 @@
+import { escapeIdentifier } from 'pg';
+
+import { CmsError } from '../../errors/cms-error.ts';
+import { ERROR_CODES } from '../../errors/error-codes.ts';
+import { quoteList } from '../../schema/validation/quote-list.ts';
+import { checkExpressionSql } from './migration-sql.ts';
+import { type CheckRule, checkColumns } from './storage-column.ts';
+import { isLocaleTable, type StorageModel, type StorageTable } from './storage-model.ts';
+
+// A migration that the rows of a table refuse (plan repository, ADR 0158):
+// a shorter length where a longer text exists, a unique index over rows
+// that hold duplicates. The driver says which row: its DETAIL quotes the
+// values of the key. Nothing the driver said is passed on, not its message
+// either. Everything here is said from the model of the migration.
+
+/** SQLSTATE of a row that a CHECK refuses. */
+const CHECK_VIOLATION = '23514';
+/** SQLSTATE of rows that a unique index or constraint refuses. */
+const UNIQUE_VIOLATION = '23505';
+
+/** A rule a migration adds or changes, with the table it is on. */
+interface Rule {
+  readonly table: StorageTable;
+  readonly name: string;
+  readonly columns: readonly string[];
+  /** The rule of a CHECK, or nothing for a unique index or constraint. */
+  readonly check?: CheckRule;
+}
+
+/**
+ * The rules of one kind that the migration adds or changes: those of the
+ * model after it that the model before it does not hold word for word.
+ *
+ * The runner sends a migration as one text, so "the statement that was
+ * running" is narrowed to this: what this migration itself brings. A rule
+ * that was in the database before is not among them, whatever a
+ * hand-written statement of the file did to break it.
+ */
+function rulesOf(before: StorageModel, after: StorageModel, state: string): Rule[] {
+  const rules: Rule[] = [];
+  for (const table of after.tables) {
+    const earlier = before.tables.find(
+      (other) => other.schema === table.schema && other.key === table.key,
+    );
+    const had = (kind: string, entry: unknown): boolean =>
+      (kind === 'index' ? (earlier?.indexes ?? []) : (earlier?.constraints ?? [])).some(
+        (other) => JSON.stringify(other) === JSON.stringify(entry),
+      );
+    if (state === CHECK_VIOLATION) {
+      for (const constraint of table.constraints) {
+        if (constraint.kind !== 'check' || had('constraint', constraint)) continue;
+        rules.push({
+          table,
+          name: constraint.name,
+          columns: checkColumns(constraint.check),
+          check: constraint.check,
+        });
+      }
+    } else {
+      for (const constraint of table.constraints) {
+        if (constraint.kind !== 'unique' && constraint.kind !== 'primaryKey') continue;
+        if (had('constraint', constraint)) continue;
+        rules.push({ table, name: constraint.name, columns: constraint.columns });
+      }
+      for (const index of table.indexes) {
+        if (!index.isUnique || had('index', index)) continue;
+        rules.push({ table, name: index.name, columns: index.columns });
+      }
+    }
+  }
+  return rules;
+}
+
+/** The rule of a CHECK in words. The options and limits are those of the definition. */
+function inWords(check: CheckRule): string {
+  switch (check.rule) {
+    case 'maxLength':
+      return `at most ${check.max} characters`;
+    case 'slugFormat':
+      return 'the form of a slug: lowercase letters and digits, in groups joined by single hyphens';
+    case 'notEmpty':
+      return 'never the empty text';
+    case 'oneOf':
+      return `one of ${quoteList(check.values)}`;
+    case 'range':
+      return [
+        check.min === undefined ? undefined : `at least ${check.min}`,
+        check.max === undefined ? undefined : `at most ${check.max}`,
+      ]
+        .filter((limit) => limit !== undefined)
+        .join(' and ');
+    case 'together':
+      return 'all empty or all set';
+  }
+}
+
+const names = (columns: readonly string[]): string => columns.map(escapeIdentifier).join(', ');
+
+/**
+ * The query that finds the rows, for the operator to run. The runner never
+ * runs it. It is made as the migration is: every name through
+ * `escapeIdentifier`, every value of a rule through `escapeLiteral`, and
+ * all of them from the model.
+ */
+function queryFor(rule: Rule): string {
+  const table = `${escapeIdentifier(rule.table.schema)}.${escapeIdentifier(rule.table.name)}`;
+  if (rule.check !== undefined) {
+    const row = isLocaleTable(rule.table) ? ['_document_id', '_locale'] : ['id'];
+    // A CHECK lets a row pass when it cannot tell, and so does this.
+    return `SELECT ${names(row)} FROM ${table} WHERE NOT (${checkExpressionSql(rule.check)});`;
+  }
+  // A row with an empty value is outside a unique index.
+  const set = rule.columns.map((column) => `${escapeIdentifier(column)} IS NOT NULL`);
+  return `SELECT ${names(rule.columns)}, pg_catalog.count(*) FROM ${table} WHERE ${set.join(' AND ')} GROUP BY ${names(rule.columns)} HAVING pg_catalog.count(*) > 1;`;
+}
+
+/**
+ * The error of a migration that rows of the database refuse, or nothing
+ * when the failure was another one.
+ *
+ * The constraint, the table and the columns are those of the model of the
+ * migration. What the driver names is only compared with them: when it
+ * names a rule this migration does not bring, or none, the code is
+ * answered bare, with no name, no query, and nothing guessed.
+ *
+ * @param migration the file and the number of the migration that failed
+ * @param before the model before the migration: the snapshot of the one before it
+ * @param after the snapshot of the migration
+ * @param error what the driver threw
+ */
+export function rowsBreakRule(
+  migration: { readonly file: string; readonly number: number },
+  before: StorageModel,
+  after: StorageModel,
+  error: unknown,
+): CmsError | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const said = error as { code?: unknown; schema?: unknown; table?: unknown; constraint?: unknown };
+  if (said.code !== CHECK_VIOLATION && said.code !== UNIQUE_VIOLATION) return undefined;
+
+  const END = `The migration was rolled back and nothing was changed; the migrations before it stay applied.`;
+  const matching = rulesOf(before, after, said.code).filter(
+    (rule) =>
+      rule.table.schema === said.schema &&
+      rule.table.name === said.table &&
+      rule.name === said.constraint,
+  );
+  const [rule] = matching;
+  if (rule === undefined || matching.length !== 1) {
+    return new CmsError(
+      ERROR_CODES.DB_MIGRATION_ROWS_BREAK_RULE,
+      `${migration.file} was not applied: rows of the database break a rule, and it is not one this migration adds or changes, so it is not named here. ${END} Look at the statements that were written into the file by hand.`,
+      { details: { file: migration.file, number: migration.number } },
+    );
+  }
+
+  const where = `"${rule.table.schema}"."${rule.table.name}"`;
+  const isCheck = rule.check !== undefined;
+  const what = isCheck
+    ? `${quoteList(rule.columns)} must be ${inWords(rule.check)}`
+    : `no two rows may have the same ${quoteList(rule.columns)}`;
+  const gives = isCheck
+    ? 'It returns ids and no values.'
+    : 'It returns the values that occur more than once, which are data of the documents: mind where its output is kept.';
+  return new CmsError(
+    ERROR_CODES.DB_MIGRATION_ROWS_BREAK_RULE,
+    `${migration.file} was not applied: rows of ${where} break the rule "${rule.name}" that it adds or changes: ${what}. ${END} To find the rows, run this query yourself. ${gives}\n\n  ${queryFor(rule)}\n\nRepair the rows or the definition, and run the command again.`,
+    {
+      details: {
+        file: migration.file,
+        number: migration.number,
+        schema: rule.table.schema,
+        table: rule.table.name,
+        constraint: rule.name,
+        columns: [...rule.columns],
+        rule: rule.check?.rule ?? 'unique',
+        query: queryFor(rule),
+      },
+    },
+  );
+}

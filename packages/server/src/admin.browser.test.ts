@@ -222,7 +222,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         "- status
         - text: Name (required)
         - textbox "Name (required)"
-        - text: 0 / 200 Code
+        - text: 0 / 120 Code
         - textbox "Code"
         - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the field "Name". Kind
         - combobox "Kind":
@@ -265,7 +265,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         "- status
         - text: Name (required)
         - textbox "Name (required)": Uzorak iz preglednika
-        - text: 21 / 200 Code
+        - text: 21 / 120 Code
         - textbox "Code": uzorak-iz-preglednika
         - text: Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the field "Name". Kind
         - combobox "Kind":

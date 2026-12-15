@@ -2,7 +2,7 @@ import { escapeIdentifier, escapeLiteral } from 'pg';
 
 import type { StorageOperation } from './diff-storage.ts';
 import type { ColumnDefault, GrantedRole, StorageColumn, StorageConstraint, StorageIndex, StorageSchema, StorageTable, TablePrivilege } from './storage-model.ts';
-import type { ColumnCollation, ColumnType } from './storage-column.ts';
+import type { CheckRule, ColumnCollation, ColumnType } from './storage-column.ts';
 
 // SQL from the operations of a migration (plan repository, ADR 0050, 0053).
 //
@@ -84,7 +84,15 @@ function constraintSql(schema: StorageSchema, constraint: StorageConstraint): st
       break;
   }
 
-  const check = constraint.check;
+  return `${name} CHECK (${checkExpressionSql(constraint.check)})`;
+}
+
+/**
+ * What a CHECK holds a row to, as SQL: the text between the brackets of
+ * the constraint. The runner writes the query that finds the rows a rule
+ * refuses from this same text (plan repository, ADR 0158).
+ */
+export function checkExpressionSql(check: CheckRule): string {
   if (check.rule === 'together') {
     // "a IS NULL" is the same for every column: all empty or none (ADR 0156).
     const [first, ...others] = check.columns;
@@ -94,7 +102,7 @@ function constraintSql(schema: StorageSchema, constraint: StorageConstraint): st
     const pairs = others.map(
       (other) => `(${identifier(first)} IS NULL) = (${identifier(other)} IS NULL)`,
     );
-    return `${name} CHECK (${pairs.join(' AND ')})`;
+    return pairs.join(' AND ');
   }
   const column = identifier(check.column);
   switch (check.rule) {
@@ -103,21 +111,21 @@ function constraintSql(schema: StorageSchema, constraint: StorageConstraint): st
         throw new TypeError(`A length in SQL is a whole number, 0 or more. Got ${check.max}.`);
       }
       // char_length counts code points, as the validator does (ADR 0042).
-      return `${name} CHECK (pg_catalog.char_length(${column}) <= ${check.max})`;
+      return `pg_catalog.char_length(${column}) <= ${check.max}`;
     case 'slugFormat':
       // The "C" collation: a to z means the 26 ASCII letters in every database.
-      return `${name} CHECK ((${column} COLLATE pg_catalog."C") ~ ${escapeLiteral(SLUG_PATTERN)})`;
+      return `(${column} COLLATE pg_catalog."C") ~ ${escapeLiteral(SLUG_PATTERN)}`;
     case 'notEmpty':
-      return `${name} CHECK (${column} <> '')`;
+      return `${column} <> ''`;
     case 'oneOf':
-      return `${name} CHECK (${column} IN (${check.values.map((value) => escapeLiteral(value)).join(', ')}))`;
+      return `${column} IN (${check.values.map((value) => escapeLiteral(value)).join(', ')})`;
     case 'range': {
       const limits = [
         check.min === undefined ? undefined : `${column} >= ${wholeNumber(check.min)}`,
         check.max === undefined ? undefined : `${column} <= ${wholeNumber(check.max)}`,
       ].filter((limit) => limit !== undefined);
       if (limits.length === 0) throw new TypeError('A range in SQL has at least one limit.');
-      return `${name} CHECK (${limits.join(' AND ')})`;
+      return limits.join(' AND ');
     }
   }
 }

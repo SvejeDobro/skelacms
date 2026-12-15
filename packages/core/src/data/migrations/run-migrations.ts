@@ -13,6 +13,7 @@ import { type Migration, readMigrations } from './migration-file.ts';
 import { type AppliedMigration, historyProblems } from './migration-history.ts';
 import { readCatalog } from './read-catalog.ts';
 import { fillRolePlaceholders } from './role-placeholders.ts';
+import { rowsBreakRule } from './rows-break-rule.ts';
 import { MIGRATION_SESSION } from './sql-statements.ts';
 import { hashStorageModel } from './storage-hash.ts';
 import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
@@ -283,6 +284,15 @@ async function step(
     // The simple protocol: several statements, no parameters.
     await client.query(sql);
   } catch (error) {
+    // Rows that refuse a rule of the migration: said from the model, with
+    // nothing of what the driver said, which quotes the rows (ADR 0158).
+    const refused = rowsBreakRule(
+      { file: next.sqlFile, number: next.number },
+      last?.snapshot ?? EMPTY_STORAGE_MODEL,
+      next.snapshot,
+      error,
+    );
+    if (refused !== undefined) throw refused;
     const cause = address.withoutSecrets(error);
     if (isLockTimeout(error)) {
       throw fail(

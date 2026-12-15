@@ -19,13 +19,18 @@ export const samples = defineCollection({
   drafts: true,
   graphql: { typeName: 'Sample' },
   titleField: 'name',
+  // No two samples of one kind on one day. A sample without a kind or
+  // without a day is outside the rule (plan repository, ADR 0157).
+  unique: [{ fields: ['kind', 'day'] }],
+  // What a list of one kind sorted by its count reads.
+  indexes: [{ fields: ['kind', 'count'] }],
   fields: {
     name: {
       id: 'fld_znrdikhe',
       type: 'text',
       label: { en: 'Name', hr: 'Ime' },
       required: 'always',
-      maxLength: 200,
+      maxLength: 120,
     },
     code: {
       id: 'fld_u5gevden',

@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { App } from '../app.tsx';
 import { createQueryClient } from '../data/query-client.ts';
 import { PREFERENCES_KEY } from '../storage/preferences.ts';
+import { hr } from '../texts/hr.ts';
+import { FIELDS, formatList } from '../texts/texts.ts';
 
 // The form of a document, as an editor meets it (plan repository, ADR
 // 0058, 0097, 0135, 0136, 0137, 0139): the whole application over a client
@@ -529,14 +531,25 @@ describe('the problems of a refused save (ADR 0136, 0139)', () => {
     await userEvent.type(await field(/^Slug/), '-2');
     await save();
 
+    // At each field the sentence names both, by their labels.
     for (const name of [/^Slug/, /^Title/]) {
       expect(
         await screen.findByRole('textbox', {
           name,
-          description: /Another document already has these values together\./,
+          description:
+            /Another document already has the same values in the fields Slug and Title\./,
         }),
       ).toBeDefined();
     }
+  });
+
+  test('the list of the fields is written as the language of the interface writes one', () => {
+    expect(formatList('en', ['Supplier', 'SKU'])).toBe('Supplier and SKU');
+    expect(formatList('hr', ['Dobavljač', 'SKU'])).toBe('Dobavljač i SKU');
+    expect(formatList('hr', ['Dobavljač', 'SKU', 'Dan'])).toBe('Dobavljač, SKU i Dan');
+    expect(
+      hr.valuesTakenTogether.replace(FIELDS, () => formatList('hr', ['Dobavljač', 'SKU'])),
+    ).toBe('Drugi dokument već ima iste vrijednosti u poljima Dobavljač i SKU.');
   });
 
   test('a problem at a choice and at a date is tied to its control', async () => {
