@@ -136,6 +136,34 @@ export function modelOfSpecs(specs: readonly CollectionSpec[], noise: Noise): St
   return model;
 }
 
+/**
+ * A model under names of its own: a prefix for everything whose name a
+ * schema holds. That is every table, every index, and every primary key
+ * and unique constraint, since PostgreSQL makes an index of the same name
+ * for each of those. A CHECK and a foreign key are named within their
+ * table and stay as they are. A test that makes generated
+ * models in a real database gives each of its tests another prefix, so no
+ * test meets a name of another one, not even one left in an open transaction.
+ */
+export function withOwnNames(model: StorageModel, prefix: string): StorageModel {
+  const own = (name: string): string => `${prefix}_${name}`;
+  return {
+    ...model,
+    tables: model.tables.map((table) => ({
+      ...table,
+      name: own(table.name),
+      constraints: table.constraints.map((constraint) =>
+        constraint.kind === 'foreignKey'
+          ? { ...constraint, referencedTable: own(constraint.referencedTable) }
+          : constraint.kind === 'check'
+            ? constraint
+            : { ...constraint, name: own(constraint.name) },
+      ),
+      indexes: table.indexes.map((index) => ({ ...index, name: own(index.name) })),
+    })),
+  };
+}
+
 export const createSql = (model: StorageModel): string =>
   renderMigrationSql(
     diffStorageModels(EMPTY_STORAGE_MODEL, model, { retired: new Set() }).operations,
