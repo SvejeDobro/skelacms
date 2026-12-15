@@ -93,7 +93,7 @@ export const hr: Texts<'hr'> = {
   no: 'Ne',
   privateField: 'Samo za urednike. Nikad se ne objavljuje.',
   slugHint:
-    'Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz naslova.',
+    'Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz polja „{source}”.',
   problems: {
     required: 'Ovo polje mora imati vrijednost.',
     type: 'Ovo nije vrsta vrijednosti koju polje prima.',

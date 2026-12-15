@@ -101,6 +101,7 @@ export interface Texts<Language extends UiLanguage> {
   readonly no: string;
   /** Under a private field: what "private" means for the editor. */
   readonly privateField: string;
+  /** Under a slug. `{source}` is the label of the field the slug is made from. */
   readonly slugHint: string;
   /**
    * One sentence for each rule a write can break (ADR 0136), by the name
