@@ -54,6 +54,13 @@ readonly POSTGRES_PORT='5434'
 readonly DELIVERY_PORT='3210'
 readonly ADMIN_PORT='3211'
 readonly WAIT_SECONDS='30'
+# Each run of ZAP listens on a port of its own (-P of its scan scripts), so
+# no run waits for, or meets, the port of the one before it.
+readonly ZAP_PORT_DELIVERY='3221'
+readonly ZAP_PORT_DELIVERY_GRAPHQL='3222'
+readonly ZAP_PORT_ADMIN='3223'
+readonly ZAP_PORT_ADMIN_GRAPHQL='3224'
+readonly ZAP_PORT_PAGES='3225'
 # In the private field of every document: it must be in no response of the
 # delivery API, so in no report of its scan.
 readonly SECRET='SCAN-SECRET-5b1e'
@@ -200,17 +207,78 @@ printf 'Wrote three documents and published two.\n'
 
 # --- The two scans ------------------------------------------------------------
 
-# scan <delivery|admin>
+# ZAP downloads nothing: its add-ons are those of the image, which is
+# pinned to a digest, and a newer rule comes with a newer digest, through
+# Dependabot (CONTRIBUTING.md, "The scan of the running server").
+#
+# The option is -silent of ZAP itself (2.17.1 in the image): "ZAP will not
+# make any unsolicited requests, including check for updates". The scan
+# scripts of the image look for it among the options of -z: with it,
+# zap-api-scan.py and zap-baseline.py leave out the -addonupdate and
+# -addoninstall pscanrulesBeta that they otherwise start ZAP with.
+readonly ZAP_SILENT=''
+
+# run_zap <name of the run> <port> <script of the image> <its options ...>
+#
+# One run of ZAP in a container: on a port of its own, with a home
+# directory of its own that stays after the container, so that its log can
+# be read.
+run_zap() {
+  local name="$1" port="$2"
+  shift 2
+  port_is_free "$port"
+  local home="$DIR/zap-home-$name"
+  rm -rf "$home"
+  mkdir -p "$home"
+  # The container of ZAP writes as a user of its own.
+  chmod 0777 "$home"
+  docker run --rm --network host \
+    --volume "$DIR:/zap/wrk:rw" \
+    --volume "$home:/home/zap/.ZAP:rw" \
+    "$ZAP_IMAGE" \
+    "$@" -P "$port"
+  downloaded_nothing "$name" "$home/zap.log"
+}
+
+# port_is_free <port>: nothing listens on the port of the next run. A port
+# that is taken is waited for once, for a bounded time; the scan is never
+# run again.
+port_is_free() {
+  local waited=0
+  while (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; do
+    if [[ "$waited" -ge "$WAIT_SECONDS" ]]; then
+      printf 'Something listens on port %s, which a run of ZAP needs.\n' "$1" >&2
+      exit 1
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+}
+
+# downloaded_nothing <name of the run> <log of ZAP>: ZAP installed or
+# fetched no add-on. A log that is not there proves nothing, so it fails too.
+downloaded_nothing() {
+  if [[ ! -s "$2" ]]; then
+    printf 'The run "%s" of ZAP left no log at %s, so nothing says what it downloaded.\n' "$1" "$2" >&2
+    exit 1
+  fi
+  if grep --extended-regexp --ignore-case 'Downloading add-on|Add-on downloaded|Installing new addon|Add-on update check' "$2" >&2; then
+    printf 'The run "%s" of ZAP downloaded or installed an add-on. Its add-ons are those of the image.\n' "$1" >&2
+    exit 1
+  fi
+  printf 'The run "%s" of ZAP downloaded no add-on.\n' "$1"
+}
+
+# scan <delivery|admin> <port of ZAP>
 scan() {
   local api="$1"
   if [[ -z "$WITH_ZAP" ]]; then
     printf 'Skipped the scan of the %s API (--without-zap).\n' "$api"
     return 0
   fi
-  docker run --rm --network host \
-    --volume "$DIR:/zap/wrk:rw" \
-    "$ZAP_IMAGE" \
-    zap-api-scan.py -t "openapi-$api.json" -f openapi -J "report-$api.json" -r "report-$api.html" -I
+  run_zap "$api" "$2" \
+    zap-api-scan.py -t "openapi-$api.json" -f openapi -z "$ZAP_SILENT" \
+    -J "report-$api.json" -r "report-$api.html" -I
 }
 
 # scan_pages <URL>: the pages of the admin. The spider of ZAP starts at the
@@ -223,10 +291,8 @@ scan_pages() {
     printf 'Skipped the scan of the pages of the admin (--without-zap).\n'
     return 0
   fi
-  docker run --rm --network host \
-    --volume "$DIR:/zap/wrk:rw" \
-    "$ZAP_IMAGE" \
-    zap-baseline.py -t "$1" -J report-admin-pages.json -r report-admin-pages.html -I
+  run_zap pages "$ZAP_PORT_PAGES" \
+    zap-baseline.py -t "$1" -z "$ZAP_SILENT" -J report-admin-pages.json -r report-admin-pages.html -I
 }
 
 # How ZAP makes operations from the schema, said here and not left to its
@@ -244,7 +310,7 @@ scan_pages() {
 # and over GraphQL by packages/server/src/graphql-random-queries.integration.test.ts.
 readonly GRAPHQL_OPTIONS='-config graphql.requestMethod=POST_JSON -config graphql.argsType=VARIABLES -config graphql.optionalArgs=false -config graphql.maxQueryDepth=5 -config graphql.lenientMaxQueryDepth=false'
 
-# scan_graphql <delivery|admin> <URL of the GraphQL path>
+# scan_graphql <delivery|admin> <URL of the GraphQL path> <port of ZAP>
 #
 # The scanner reads the schema from a file and makes operations from it,
 # mutations too. It does not ask the server for the schema. The hook prints
@@ -257,11 +323,9 @@ scan_graphql() {
     printf 'Skipped the scan of the GraphQL path of the %s API (--without-zap).\n' "$api"
     return 0
   fi
-  docker run --rm --network host \
-    --volume "$DIR:/zap/wrk:rw" \
-    "$ZAP_IMAGE" \
+  run_zap "$api-graphql" "$3" \
     zap-api-scan.py -t "$url" -f graphql --schema "schema-$api.graphql" \
-    -z "$GRAPHQL_OPTIONS" --hook=/zap/wrk/sample-requests.py \
+    -z "$ZAP_SILENT $GRAPHQL_OPTIONS" --hook=/zap/wrk/sample-requests.py \
     -J "report-$api-graphql.json" -r "report-$api-graphql.html" -I
 }
 
@@ -330,8 +394,8 @@ if [[ "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127
   printf 'The server in production mode answers on the admin API.\n' >&2
   exit 1
 fi
-scan delivery
-scan_graphql delivery "$DELIVERY/graphql"
+scan delivery "$ZAP_PORT_DELIVERY"
+scan_graphql delivery "$DELIVERY/graphql" "$ZAP_PORT_DELIVERY_GRAPHQL"
 stop_server
 answers "$DIR/server-delivery.log"
 seen "$DIR/server-delivery.log" '/api/articles'
@@ -353,8 +417,8 @@ fi
 # The admin API, on the server in development: there is no login yet.
 start_server development "$ADMIN_PORT" "$DIR/server-admin.log"
 node "$REPO_ROOT/scripts/write-openapi.ts" admin "$ADMIN" "$DIR/openapi-admin.json" "$FIRST" "$(cursor_of "$ADMIN")"
-scan admin
-scan_graphql admin "$ADMIN/graphql"
+scan admin "$ZAP_PORT_ADMIN"
+scan_graphql admin "$ADMIN/graphql" "$ZAP_PORT_ADMIN_GRAPHQL"
 scan_pages "http://127.0.0.1:$ADMIN_PORT/admin"
 stop_server
 answers "$DIR/server-admin.log"
