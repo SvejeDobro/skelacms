@@ -19,6 +19,12 @@ import { ARTICLE_FIELDS, articlesWith, modelOf } from './testing/storage-fixture
 // login trigger of the test database: it changes the setting after the
 // connection is opened, which is what the session of a pooler that drops
 // the options looks like to the runner.
+//
+// A login trigger that raises locks every login out of its database, and
+// the way back is a server started with event_triggers = off. So the
+// trigger lives only in the database this file makes and drops, never in
+// one that tests share, and its function sets the value and swallows
+// whatever that raises.
 
 const NAME = 'skelatest_migratesession';
 
@@ -55,7 +61,10 @@ async function refusal(action: Promise<unknown>): Promise<CmsError> {
 async function everySessionGets(setting: 'TimeZone' | 'DateStyle', value: string): Promise<void> {
   await installation.asSuperuser(
     `create or replace function public.skelatest_changed_session() returns event_trigger
-     language plpgsql as $$ begin perform pg_catalog.set_config('${setting}', '${value}', false); end $$`,
+     language plpgsql as $$ begin
+       perform pg_catalog.set_config('${setting}', '${value}', false);
+     exception when others then null;
+     end $$`,
   );
   await installation.asSuperuser('drop event trigger if exists skelatest_changed_session');
   await installation.asSuperuser(
@@ -83,8 +92,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await sessionsAreOurs();
-  await installation.dispose();
+  try {
+    await sessionsAreOurs();
+  } finally {
+    // The database goes with its trigger, also when the line above failed.
+    await installation.dispose();
+  }
 });
 
 describe('a migration on a session that is not ours (ADR 0160)', () => {
@@ -95,6 +108,13 @@ describe('a migration on a session that is not ours (ADR 0160)', () => {
     expect(await sessionDifferences(ours)).toEqual([
       { name: 'TimeZone', found: 'Asia/Tokyo', expected: 'UTC' },
     ]);
+  });
+
+  test('a value PostgreSQL refuses does not lock anybody out: the function swallows it and the session stays ours', async () => {
+    await everySessionGets('TimeZone', 'Nowhere/Nothing');
+    const ours = await installation.connect(installation.deployUrl);
+
+    expect(await sessionDifferences(ours)).toEqual([]);
   });
 
   test.each([
