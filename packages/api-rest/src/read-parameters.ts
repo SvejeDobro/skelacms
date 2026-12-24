@@ -1,4 +1,5 @@
 import { quoteList } from '@skelacms/core/internal';
+import { MAX_JSON_DEPTH, scanJsonText } from '@skelacms/json-text';
 import { parse } from 'secure-json-parse';
 
 // The parameters of a read (plan repository, ADR 0099): from the URL of a
@@ -89,10 +90,18 @@ function sortOf(text: string, refuse: Refuse): unknown {
     );
 }
 
+const SCAN_REFUSALS = {
+  depth: `A filter nests at most ${String(MAX_JSON_DEPTH)} levels deep.`,
+  number:
+    'A number in the filter has more digits than a number can carry, or is too large for one. Write it with fewer digits.',
+} as const;
+
 /**
- * The filter of a URL. Its length is checked before anything reads it, and
- * it is parsed by the parser the framework uses for a body, which refuses
- * `__proto__` and `constructor`. Nothing of it is repeated in a refusal.
+ * The filter of a URL. Its length is checked before anything reads it. Its
+ * text is scanned as that of a body is (ADR 0178), so that a GET and a
+ * search refuse the same, and it is parsed by the parser of a body, which
+ * refuses `__proto__` and `constructor`. Nothing of it is repeated in a
+ * refusal.
  */
 function filterOf(text: string, refuse: Refuse): unknown {
   if (text.length > MAX_FILTER_LENGTH) {
@@ -103,6 +112,8 @@ function filterOf(text: string, refuse: Refuse): unknown {
       `A filter in a URL is at most ${String(MAX_FILTER_LENGTH)} characters. A longer one goes in the body of a search.`,
     );
   }
+  const refused = scanJsonText(text);
+  if (refused !== undefined) throw refuse(400, 'query.filter', refused, SCAN_REFUSALS[refused]);
   try {
     return parse(text, undefined, { protoAction: 'error', constructorAction: 'error' }) as unknown;
   } catch {

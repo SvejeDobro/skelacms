@@ -158,6 +158,43 @@ describe('the parameters of a GET (ADR 0099)', () => {
       expect(({} as { isAdmin?: boolean }).isAdmin).toBeUndefined();
     });
 
+    test.each([
+      ['{"views":{"eq":1e400}}', 'number'],
+      ['{"views":{"eq":9007199254740993}}', 'number'],
+      ['{"views":{"in":[1,1.0000000000000001]}}', 'number'],
+      ['{"views":{"eq":0.30000000000000001}}', 'number'],
+      ['['.repeat(33) + ']'.repeat(33), 'depth'],
+      ['{"and":['.repeat(17) + '1' + ']}'.repeat(17), 'depth'],
+      [']'.repeat(1000) + '['.repeat(1000), 'depth'],
+    ])(
+      'the text is scanned as that of a body is (ADR 0178): %s is refused by the rule %s',
+      (filter, rule) => {
+        expect(refusal(() => readFromUrl({ filter }, refuse))).toEqual([400, 'query.filter', rule]);
+      },
+    );
+
+    test('a refusal of a number names the rule and nothing of the number', () => {
+      try {
+        readFromUrl({ filter: '{"views":{"eq":9007199254740993}}' }, refuse);
+        throw new Error('Expected a refusal.');
+      } catch (error) {
+        expect((error as Error).message).not.toMatch(/9007|views/);
+      }
+    });
+
+    test.each([
+      '{"views":{"eq":-0}}',
+      '{"views":{"in":[1e2,0.10,0.1]}}',
+      '{"title":{"eq":"1e400 [[[["}}',
+    ])(
+      'a number that is read back as written, and whatever is inside a string, passes: %s',
+      (filter) => {
+        expect(readFromUrl({ filter }, refuse).query).toEqual({
+          filter: JSON.parse(filter) as unknown,
+        });
+      },
+    );
+
     test.each(['null', '42', '"text"', '[]', 'true'])(
       'JSON that is no filter (%s) is passed on: the data layer says what a filter is',
       (filter) => {

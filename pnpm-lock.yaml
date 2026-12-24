@@ -313,6 +313,9 @@ importers:
       '@skelacms/core':
         specifier: workspace:*
         version: link:../core
+      '@skelacms/json-text':
+        specifier: workspace:*
+        version: link:../json-text
       secure-json-parse:
         specifier: 4.1.1
         version: 4.1.1
@@ -352,6 +355,12 @@ importers:
         specifier: 4.11.0
         version: 4.11.0
 
+  packages/json-text:
+    devDependencies:
+      fast-check:
+        specifier: 4.11.0
+        version: 4.11.0
+
   packages/schema-source:
     dependencies:
       '@skelacms/core':
@@ -384,9 +393,15 @@ importers:
       '@skelacms/core':
         specifier: workspace:*
         version: link:../core
+      '@skelacms/json-text':
+        specifier: workspace:*
+        version: link:../json-text
       fastify:
         specifier: 5.12.8
         version: 5.12.8
+      secure-json-parse:
+        specifier: 4.1.1
+        version: 4.1.1
     devDependencies:
       '@axe-core/playwright':
         specifier: 4.14.1

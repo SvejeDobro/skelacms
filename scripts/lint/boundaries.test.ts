@@ -31,6 +31,7 @@ const PACKAGES = [
   'server',
   'sdk',
   'admin',
+  'json-text',
 ];
 /** Libraries every package of the copy declares. "undeclared" is installed and declared by none. */
 const LIBRARIES = [
@@ -183,7 +184,37 @@ const BROKEN: Readonly<Record<string, { text: string; breaks: readonly string[] 
   },
   'packages/api-rest/src/parses-json.ts': {
     text: use('secure-json-parse'),
-    breaks: ['json-parser-only-where-a-filter-is-read'],
+    breaks: ['json-parser-only-where-json-of-a-request-is-read'],
+  },
+  'packages/json-text/src/uses-core.ts': {
+    text: use('../../core/src/index.ts'),
+    breaks: ['json-text-imports-nothing'],
+  },
+  'packages/json-text/src/uses-node.ts': {
+    text: use('node:path'),
+    breaks: ['json-text-imports-nothing'],
+  },
+  'packages/json-text/src/uses-a-library.ts': {
+    text: use('secure-json-parse'),
+    breaks: ['json-parser-only-where-json-of-a-request-is-read', 'json-text-imports-nothing'],
+  },
+  'packages/core/src/uses-json-text.ts': {
+    text: use('../../json-text/src/index.ts'),
+    breaks: [
+      'core-depends-on-no-workspace-package',
+      'json-text-only-where-text-of-a-request-is-read',
+    ],
+  },
+  'packages/sdk/src/uses-json-text.ts': {
+    text: use('../../json-text/src/index.ts'),
+    breaks: ['json-text-only-where-text-of-a-request-is-read', 'sdk-has-no-server-code'],
+  },
+  'packages/cli/src/uses-json-text.ts': {
+    text: use('../../json-text/src/index.ts'),
+    breaks: [
+      'cli-depends-only-on-core-and-schema-source',
+      'json-text-only-where-text-of-a-request-is-read',
+    ],
   },
   'packages/server/src/counts-requests.ts': {
     text: use('@fastify/rate-limit'),
@@ -240,6 +271,13 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'packages/api-graphql/src/build-schema.ts': use('graphql'),
   'packages/api-graphql/src/engine.ts': use('@envelop/core'),
   'packages/api-rest/src/read-parameters.ts': use('secure-json-parse'),
+  'packages/server/src/read-body.ts': use('secure-json-parse'),
+  'packages/api-rest/src/scans-a-filter.ts': use('../../json-text/src/index.ts'),
+  'packages/api-graphql/src/scans-a-literal.ts': use('../../json-text/src/index.ts'),
+  'packages/server/src/scans-a-body.ts': use('../../json-text/src/index.ts'),
+  'packages/admin/src/app/scans-what-was-typed.ts': use('../../../json-text/src/index.ts'),
+  'packages/json-text/src/uses-its-own.ts': use('./index.ts'),
+  'packages/json-text/src/scan.test.ts': use('node:path'),
   'packages/server/src/rate-limit.ts': use('@fastify/rate-limit'),
   'packages/server/src/build-server.ts': use('fastify'),
   'packages/api-rest/src/openapi.ts': use('../../core/src/schema/write-description-schema.ts'),

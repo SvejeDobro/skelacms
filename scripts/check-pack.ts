@@ -8,12 +8,14 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'node:path';
 
 import {
+  dependencyProblems,
   entryPointsOf,
   filesProblems,
   NOT_USED_YET,
   relativeImportsOf,
   testCodeIn,
   usedOnlyByTests,
+  WITHOUT_DEPENDENCIES,
 } from './pack/policy.ts';
 
 const ROOTS = ['packages', 'plugins'];
@@ -84,13 +86,22 @@ function importersIn(packageDirectory: string): Map<string, string[]> {
 
 const problems: string[] = [];
 let count = 0;
-for (const directory of ROOTS.flatMap(packagesIn)) {
+const directories = ROOTS.flatMap(packagesIn);
+for (const name of WITHOUT_DEPENDENCIES) {
+  if (!directories.includes(name)) {
+    problems.push(
+      `${name} is listed as a package without dependencies (scripts/pack/policy.ts), and there is no such package.`,
+    );
+  }
+}
+for (const directory of directories) {
   const manifest: unknown = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
   const files: unknown =
     typeof manifest === 'object' && manifest !== null && 'files' in manifest
       ? manifest.files
       : undefined;
   problems.push(...filesProblems(directory, files));
+  problems.push(...dependencyProblems(directory, manifest));
   const packed = packedFiles(directory);
   for (const path of testCodeIn(packed)) {
     problems.push(`${directory} would publish ${path}, which is test code.`);

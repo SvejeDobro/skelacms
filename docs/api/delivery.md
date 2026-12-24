@@ -39,6 +39,10 @@ A list has no total. It ends on the page that has no `nextCursor`.
 
 In the body of a search, `filter` is the object itself and `sort` is a list of `{ "field": "title", "direction": "asc" }`. Use a search when a URL would be too long for something between the client and the server: a cursor can be nearly 5000 characters.
 
+### A number is written so that it can be read back
+
+A body, and a `filter` in a URL, is JSON, and a number of JSON is a double. A number that a double does not carry exactly as it was written is answered with `400` and the rule `number`, and is not rounded: `9007199254740993`, `1.0000000000000001` and `1e400` are refused, `1e2`, `0.10` and `-0` are accepted. A value that needs more digits travels as a string, as an amount of money and a decimal do. A body or a filter that nests more than 32 levels deep is answered with `400` and the rule `depth`.
+
 ### An unknown parameter is an error, on purpose
 
 A parameter that is not in the table is answered with `400`, and so is a parameter given twice. That includes the ones tools add by themselves: a cache-buster (`?_=1734130000`) and tracking parameters (`?utm_source=…`). It is not a bug. A parameter that is silently ignored hides a mistake: a misspelt `filter` would return the whole list, and it would look like an answer. Configure the HTTP client not to add parameters, and strip tracking parameters before a URL of a page becomes a request to the API.
