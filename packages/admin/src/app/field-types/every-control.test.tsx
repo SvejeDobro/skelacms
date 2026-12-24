@@ -5,10 +5,13 @@ import { afterEach, describe, expect, test } from 'vitest';
 
 import { en } from '../texts/en.ts';
 
+import type { PlacedProblem } from './form-part.ts';
 import { FORM_PARTS, withFormPart } from './form-parts.ts';
 
 afterEach(cleanup);
 
+// What the control of every type must do, whatever the type. First:
+//
 // A private field is never published (plan repository, ADR 0033), and the
 // form says so under its control, whatever its type: an editor must not
 // have to know the definition to know what a visitor will never see.
@@ -68,7 +71,13 @@ function descriptions(): string[] {
   );
 }
 
-function show(type: FieldType, isPrivate: boolean, saved: string, required: boolean): void {
+function show(
+  type: FieldType,
+  isPrivate: boolean,
+  saved: string,
+  required: boolean,
+  placed: readonly PlacedProblem[] = [],
+): void {
   const field = { ...SAMPLES[type], private: isPrivate, required };
   render(
     <>
@@ -80,8 +89,7 @@ function show(type: FieldType, isPrivate: boolean, saved: string, required: bool
             value: saved,
             saved,
             onChange: () => undefined,
-            problems: [],
-            placed: [],
+            placed,
           },
           locale: 'en',
           timeZone: 'Europe/Zagreb',
@@ -116,6 +124,41 @@ describe.each(SHAPES)(
       show(type, false, saved, required);
 
       expect(document.body.textContent).not.toContain(en.privateField);
+    });
+  },
+);
+
+// A control is handed the problems of its field with their places and
+// decides where each is said (ADR 0172). Whatever it decides, **a problem of
+// the value as a whole reaches an input that focus can go to**: the form
+// moves focus to the first invalid input after a refused save (ADR 0139),
+// and a problem at nothing focusable would be read by nobody.
+describe.each(SHAPES)(
+  'the control of a %s field (value "%s", required: %s) with a problem',
+  (type, saved, required) => {
+    /** What the form looks for after a refused save (`document.tsx`). */
+    const firstInvalid = (): Element | null =>
+      document.querySelector('[aria-invalid="true"], [data-invalid] [role="spinbutton"]');
+
+    test('of the whole value: an input is invalid, the sentence describes a control, and it is written once', () => {
+      show(type, false, saved, required, [{ at: [], sentence: 'WRONG AS A WHOLE.' }]);
+
+      expect(firstInvalid()).not.toBeNull();
+      expect(descriptions().filter((text) => text.includes('WRONG AS A WHOLE.'))).not.toEqual([]);
+      expect(document.body.textContent.split('WRONG AS A WHOLE.')).toHaveLength(2);
+    });
+
+    test('at a place the control has no input for: it is said all the same, never dropped', () => {
+      show(type, false, saved, required, [{ at: ['nowhere', 3], sentence: 'WRONG SOMEWHERE.' }]);
+
+      expect(firstInvalid()).not.toBeNull();
+      expect(descriptions().filter((text) => text.includes('WRONG SOMEWHERE.'))).not.toEqual([]);
+    });
+
+    test('without one, nothing is invalid', () => {
+      show(type, false, saved, required);
+
+      expect(firstInvalid()).toBeNull();
     });
   },
 );

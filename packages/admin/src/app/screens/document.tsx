@@ -632,7 +632,6 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
               : field.required === true
                 ? { requiredMark: texts.requiredToPublish }
                 : {}),
-            problems: placed.map((problem) => problem.sentence),
             placed,
           };
           // The control of a type is in the part of the type (ADR 0146).
