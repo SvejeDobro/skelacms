@@ -25,6 +25,49 @@ interface Rule {
   readonly columns: readonly string[];
   /** The rule of a CHECK, or nothing for a unique index or constraint. */
   readonly check?: CheckRule;
+  /** For the limits of a decimal, the digits after the point the rule is written with. */
+  readonly decimals?: number | undefined;
+}
+
+/**
+ * A rule as the database names its table and its columns **once the
+ * migration is rolled back**, which is when anyone reads the error and
+ * runs its query: by the model before the migration. A migration may
+ * rename a field or a collection and bring a rule on it at once; the
+ * names of the model after it are then names the database does not have.
+ *
+ * Nothing when the table or one of the columns is not in the model
+ * before: no query can find rows by a column that is not there.
+ */
+function asItIsNow(rule: Rule, before: StorageModel): Rule | undefined {
+  const table = before.tables.find(
+    (other) => other.schema === rule.table.schema && other.key === rule.table.key,
+  );
+  if (table === undefined) return undefined;
+  const renamed = new Map<string, string>();
+  for (const name of rule.columns) {
+    const key = rule.table.columns.find((column) => column.name === name)?.key;
+    const earlier = table.columns.find((column) => column.key === key)?.name;
+    if (key === undefined || earlier === undefined) return undefined;
+    renamed.set(name, earlier);
+  }
+  const now = (name: string): string => renamed.get(name) ?? name;
+  const check =
+    rule.check === undefined
+      ? undefined
+      : rule.check.rule === 'together'
+        ? { ...rule.check, columns: rule.check.columns.map(now) }
+        : { ...rule.check, column: now(rule.check.column) };
+  return {
+    table,
+    name: rule.name,
+    columns: rule.columns.map(now),
+    ...(check === undefined ? {} : { check }),
+    // The digits of a decimal limit are those of the rule, which is of the model after.
+    ...(rule.check === undefined
+      ? {}
+      : { decimals: decimalsOfCheck(rule.table.columns, rule.check) }),
+  };
 }
 
 /**
@@ -110,20 +153,27 @@ function inWords(check: CheckRule): string {
   }
 }
 
+/** A rule in words, with the columns it is about. */
+const wordsOf = (rule: Rule): string =>
+  rule.check === undefined
+    ? `no two rows may have the same ${quoteList(rule.columns)}`
+    : `${quoteList(rule.columns)} must be ${inWords(rule.check)}`;
+
 const names = (columns: readonly string[]): string => columns.map(escapeIdentifier).join(', ');
 
 /**
  * The query that finds the rows, for the operator to run. The runner never
  * runs it. It is made as the migration is: every name through
  * `escapeIdentifier`, every value of a rule through `escapeLiteral`, and
- * all of them from the model.
+ * all of them from the model. The rule is handed over as the database
+ * names it now (`asItIsNow`).
  */
 function queryFor(rule: Rule): string {
   const table = `${escapeIdentifier(rule.table.schema)}.${escapeIdentifier(rule.table.name)}`;
   if (rule.check !== undefined) {
     const row = isLocaleTable(rule.table) ? ['_document_id', '_locale'] : ['id'];
     // A CHECK lets a row pass when it cannot tell, and so does this.
-    return `SELECT ${names(row)} FROM ${table} WHERE NOT (${checkExpressionSql(rule.check, decimalsOfCheck(rule.table.columns, rule.check))});`;
+    return `SELECT ${names(row)} FROM ${table} WHERE NOT (${checkExpressionSql(rule.check, rule.decimals)});`;
   }
   // A row with an empty value is outside a unique index.
   const set = rule.columns.map((column) => `${escapeIdentifier(column)} IS NOT NULL`);
@@ -161,8 +211,8 @@ export function rowsBreakRule(
       rule.table.name === said.table &&
       rule.name === said.constraint,
   );
-  const [rule] = matching;
-  if (rule === undefined || matching.length !== 1) {
+  const [brought] = matching;
+  if (brought === undefined || matching.length !== 1) {
     return new CmsError(
       ERROR_CODES.DB_MIGRATION_ROWS_BREAK_RULE,
       `${migration.file} was not applied: rows of the database break a rule, and it is not one this migration adds or changes, so it is not named here. ${END} Look at the statements that were written into the file by hand.`,
@@ -170,11 +220,28 @@ export function rowsBreakRule(
     );
   }
 
+  // The driver named the rule as the migration had made things. From here
+  // on everything is named as the database is after the rollback.
+  const rule = asItIsNow(brought, before);
+  if (rule === undefined) {
+    return new CmsError(
+      ERROR_CODES.DB_MIGRATION_ROWS_BREAK_RULE,
+      `${migration.file} was not applied: rows break the rule "${brought.name}" that it adds: ${wordsOf(brought)}. The rule is on a table or a column that the same migration adds. ${END} No query can find those rows now: what the rule is on is not in the database. Look at the statements that were written into the file by hand.`,
+      {
+        details: {
+          file: migration.file,
+          number: migration.number,
+          schema: brought.table.schema,
+          constraint: brought.name,
+          rule: brought.check?.rule ?? 'unique',
+        },
+      },
+    );
+  }
+
   const where = `"${rule.table.schema}"."${rule.table.name}"`;
   const isCheck = rule.check !== undefined;
-  const what = isCheck
-    ? `${quoteList(rule.columns)} must be ${inWords(rule.check)}`
-    : `no two rows may have the same ${quoteList(rule.columns)}`;
+  const what = wordsOf(rule);
   const gives = isCheck
     ? 'It returns ids and no values.'
     : 'It returns the values that occur more than once, which are data of the documents: mind where its output is kept.';

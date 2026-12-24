@@ -86,15 +86,24 @@ describe('the hash of a model with a decimal (ADR 0165)', () => {
 
 describe('rows that break the limits of a decimal (ADR 0158)', () => {
   test('the rule in words, and the query with the scale of the column', () => {
+    // The column was there before the migration; its limits are what the migration brings.
+    const name = `${ARTICLES.id}_fld_aaaaaaaa_range_check`;
+    const before = {
+      ...MODEL,
+      tables: MODEL.tables.map((table) => ({
+        ...table,
+        constraints: table.constraints.filter((constraint) => constraint.name !== name),
+      })),
+    };
     const error = rowsBreakRule(
       { file: '0002_change.sql', number: 2 },
-      BASE,
+      before,
       MODEL,
       Object.assign(new Error('refused'), {
         code: '23514',
         schema: 'content',
         table: 'articles',
-        constraint: `${ARTICLES.id}_fld_aaaaaaaa_range_check`,
+        constraint: name,
       }),
     );
 
