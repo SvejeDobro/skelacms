@@ -186,6 +186,8 @@ export type KnownRule =
   | 'readOnly'
   | 'unknownField'
   | 'forbiddenKey'
+  | 'bodyForbiddenKey'
+  | 'bodyDepth'
   | 'notAnObject'
   | 'locale'
   | 'version'

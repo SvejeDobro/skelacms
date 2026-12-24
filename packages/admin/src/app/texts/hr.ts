@@ -143,6 +143,10 @@ export const hr: Texts<'hr'> = {
     readOnly: 'Ovo polje se ovdje ne može mijenjati.',
     unknownField: 'Poslužitelj ne poznaje ovo polje.',
     forbiddenKey: 'Poslužitelj ne prima polje ovog imena.',
+    bodyForbiddenKey:
+      'Nešto od upisanog ima ključ "__proto__" ili "constructor", koji se ne može spremiti. Ukloni ga i spremi ponovno.',
+    bodyDepth:
+      'Nešto od upisanog ugniježđeno je preduboko da bi se poslalo. Pojednostavi i spremi ponovno.',
     notAnObject: 'Poslužitelj nije mogao pročitati što je poslano.',
     locale: 'Ovaj projekt nema ovaj jezik.',
     version: 'Spremanje nije reklo na kojoj se verziji temelji. Otvori dokument ponovno.',

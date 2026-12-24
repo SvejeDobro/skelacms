@@ -138,6 +138,10 @@ export const en: Texts<'en'> = {
     readOnly: 'This field cannot be changed here.',
     unknownField: 'The server does not know this field.',
     forbiddenKey: 'The server does not take a field of this name.',
+    bodyForbiddenKey:
+      'Something typed here has the key "__proto__" or "constructor", which cannot be saved. Remove it and save again.',
+    bodyDepth:
+      'Something typed here is nested too deep to be sent. Make it flatter and save again.',
     notAnObject: 'The server could not read what was sent.',
     locale: 'This project does not have this language.',
     version: 'The save did not say which version it was based on. Open the document again.',

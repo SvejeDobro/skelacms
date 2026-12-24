@@ -117,12 +117,34 @@ function filterOf(text: string, refuse: Refuse): unknown {
   try {
     return parse(text, undefined, { protoAction: 'error', constructorAction: 'error' }) as unknown;
   } catch {
+    // JSON the library refused was refused for a key, and the answer says so (ADR 0179).
+    if (isJson(text)) {
+      throw refuse(
+        400,
+        'query.filter',
+        'forbiddenKey',
+        'The filter holds a key that is never accepted.',
+      );
+    }
     throw refuse(
       400,
       'query.filter',
       'json',
       'The filter is JSON, for example {"title":{"eq":"…"}}.',
     );
+  }
+}
+
+/**
+ * Whether a text the safe parser refused is JSON all the same. The text
+ * passed the scan, so it nests at most 32 deep; the value is not kept.
+ */
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
   }
 }
 

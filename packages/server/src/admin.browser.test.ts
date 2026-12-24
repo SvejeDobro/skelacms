@@ -600,6 +600,25 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       expect(new URL(page.url()).pathname).toBe('/admin/collections/samples/new');
       expect(await admin.accessibilityProblems()).toEqual([]);
 
+      // "__proto__" is JSON, so it is sent; the server refuses the whole body for the key,
+      // at no field, and the form says so in a sentence of its own (ADR 0179).
+      await internal.fill('[]');
+      await payload.fill('{"a": {"__proto__": {"admin": true}}}');
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByText('has the key "__proto__" or "constructor"').waitFor();
+      expect(await form.getByRole('alert').first().textContent()).toMatchInlineSnapshot(
+        `"Not saved. See what is wrong at the fields below.Outside the fields of this form:Something typed here has the key "__proto__" or "constructor", which cannot be saved. Remove it and save again."`,
+      );
+      expect(await form.getByText('The body').count()).toBe(0);
+
+      // Deeper than any body may nest: stopped at the field, and nothing is sent.
+      const sentBefore = admin.requests.length;
+      await payload.fill('['.repeat(40) + ']'.repeat(40));
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByText('This is nested deeper than 10 levels.').waitFor();
+      expect(await isFocused(payload)).toBe(true);
+      expect(admin.requests.length).toBe(sentBefore);
+
       // A text, a number and null at the top are sent as they are, and refused as no object and no list.
       await internal.fill('[]');
       const answers: string[] = [];
@@ -614,7 +633,13 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       }
       expect(new Set(answers).size).toBe(1);
       expect(answers[0]).toContain('The value must be an object in { } or a list in [ ].');
-      await done(admin, [/status of 400/, /status of 400/, /status of 400/, /status of 400/]);
+      await done(admin, [
+        /status of 400/,
+        /status of 400/,
+        /status of 400/,
+        /status of 400/,
+        /status of 400/,
+      ]);
     });
 
     test('a save that passes is said in a live region, and focus stays on the button', async () => {

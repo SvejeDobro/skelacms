@@ -151,9 +151,26 @@ describe('a text that must parse (ADR 0177)', () => {
     },
   );
 
-  test('a depth the server refuses is not judged here either', () => {
-    const deep = '['.repeat(12) + ']'.repeat(12);
-    expect(jsonNotSendable(deep)).toBeUndefined();
+  test('a depth the field refuses is not judged here: 11 to 32 levels are sent, and the server answers at the field', () => {
+    for (const depth of [11, 12, 32]) {
+      expect(jsonNotSendable('['.repeat(depth) + ']'.repeat(depth)), String(depth)).toBeUndefined();
+    }
+  });
+
+  test('a text nested deeper than any body may be is stopped at the field, by the scan the server runs (ADR 0179)', () => {
+    // Sent, it would be refused at the body, at no field.
+    for (const depth of [33, 34, 5000]) {
+      expect(jsonNotSendable('['.repeat(depth) + ']'.repeat(depth)), String(depth)).toEqual({
+        rule: 'jsonDepth',
+        at: [],
+      });
+      expect(jsonNotSendable('{"a":'.repeat(depth) + '1' + '}'.repeat(depth))).toEqual({
+        rule: 'jsonDepth',
+        at: [],
+      });
+    }
+    // Brackets inside a text are text.
+    expect(jsonNotSendable(JSON.stringify({ a: '['.repeat(100) }))).toBeUndefined();
   });
 });
 

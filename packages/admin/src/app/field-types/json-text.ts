@@ -4,8 +4,9 @@ import type { SentValue, Unsendable } from './form-part.ts';
 
 // The text of a json field in the form (plan repository, ADR 0177, 0178).
 // The form keeps what the editor typed; a save sends the value the text
-// parses to. The browser stops a save for two things and no more: a text
-// that is no JSON, and a number that would be saved as another number.
+// parses to. The browser stops a save for what the text itself says, and
+// no more: a text that is no JSON, a number that would be saved as another
+// number, and a text nested deeper than any body may be (ADR 0179).
 // Everything else the server judges (ADR 0136).
 
 /** A stored value as the control shows it: written out, with two spaces of indent. */
@@ -28,7 +29,11 @@ export function isBlank(text: string): boolean {
  * holds such a number is answered about the number, as the server answers.
  */
 export function jsonNotSendable(typed: string): Unsendable | undefined {
-  if (scanJsonText(typed) === 'number') return { rule: 'jsonNumber', at: [] };
+  const scanned = scanJsonText(typed);
+  if (scanned === 'number') return { rule: 'jsonNumber', at: [] };
+  // Deeper than any body may nest (ADR 0178, 0179): the server would answer
+  // at the body, at no field. The same function says so here, at the field.
+  if (scanned === 'depth') return { rule: 'jsonDepth', at: [] };
   try {
     JSON.parse(typed);
   } catch {

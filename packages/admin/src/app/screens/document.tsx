@@ -41,6 +41,16 @@ import {
 const editRoute = getRouteApi('/collections/$collection/$id');
 const newRoute = getRouteApi('/collections/$collection/new');
 
+/**
+ * The rules of a refusal of the whole body that the admin words itself
+ * (plan repository, ADR 0179). A translation of the server's answer, not
+ * a check: the browser judged nothing.
+ */
+const BODY_RULES: Readonly<Record<string, KnownRule>> = {
+  forbiddenKey: 'bodyForbiddenKey',
+  depth: 'bodyDepth',
+};
+
 /** What the form says after an action, above its fields. */
 type Notice =
   | 'saved'
@@ -491,7 +501,12 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
   /** The sentence for a problem: ours by the name of the rule, else the server's own (ADR 0136). */
   const sentenceOf = (problem: RequestProblem, field?: FieldDescription): string => {
     // A rule that reads differently for a type, the part of the type names (ADR 0146).
-    const rule = field === undefined ? problem.rule : FORM_PARTS[field.type].ruleOf(problem.rule);
+    const rule =
+      field === undefined
+        ? problem.path === 'body' && Object.hasOwn(BODY_RULES, problem.rule)
+          ? (BODY_RULES[problem.rule] ?? problem.rule)
+          : problem.rule
+        : FORM_PARTS[field.type].ruleOf(problem.rule);
     if (!Object.hasOwn(texts.problems, rule)) return problem.message;
     const sentence = texts.problems[rule as KnownRule];
     if (!sentence.includes(SOURCE)) return sentence;

@@ -221,20 +221,58 @@ describe('what the parser of the framework did, ours does (ADR 0175)', () => {
     `[[[[[[[[[[{"a":[{"constructor":{"prototype":{"x":"${MARKER}"}}}]}]]]]]]]]]]`,
     `{"a":1,"\\u005f_proto__":{"x":"${MARKER}"}}`,
   ])(
-    'a key that reaches a prototype is refused at every depth, as JSON we do not take: %s',
+    'a key that reaches a prototype is refused at every depth, and the answer says it was a key (ADR 0179): %s',
     async (payload) => {
       const response = await post(payload);
 
       expect(response.status).toBe(400);
       expect(response.type).toContain('application/problem+json');
       expect(response.body['code']).toBe('VALIDATION_FAILED');
-      expect(refusal(response)).toEqual([['body', 'json']]);
+      expect(refusal(response)).toEqual([['body', 'forbiddenKey']]);
+      // It names no key: not the one that was refused, and none beside it.
+      expect(response.text).not.toMatch(/__proto__|constructor|prototype|admin/);
       expect(response.text).not.toContain(MARKER);
       expect(out.text()).not.toContain(MARKER);
       expect(({} as Record<string, unknown>)['admin']).toBeUndefined();
       expect(handled).toBe(0);
     },
   );
+
+  test.each([
+    `{"__proto__": {"admin": true}, "title": "${MARKER}"`,
+    `{"__proto__": {"admin": true},}`,
+    `{"constructor": {"prototype": {}}} x`,
+    `{'__proto__': 1}`,
+  ])(
+    'a text of bad grammar that holds such a key is no JSON, and is answered as none: %s',
+    async (payload) => {
+      const response = await post(payload);
+
+      expect(response.status).toBe(400);
+      expect(refusal(response)).toEqual([['body', 'json']]);
+      expect(response.text).not.toContain(MARKER);
+      expect(handled).toBe(0);
+    },
+  );
+
+  test('the keys as values, and keys that only look like them, are a body like any other', async () => {
+    const response = await post(
+      '{"a": "__proto__", "b": ["constructor", "prototype"], "proto": 1, "constructor": 1, "prototype": {}}',
+    );
+
+    // "constructor" that holds no "prototype" is not what the library refuses; the data layer judges it at a field.
+    expect(response.status).toBe(200);
+  });
+
+  test('after such a body nothing is set on any object, and the next request is answered', async () => {
+    await post(
+      '{"__proto__": {"polluted": true}, "constructor": {"prototype": {"polluted": true}}}',
+    );
+
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+    expect(Object.keys(Object.prototype)).toEqual([]);
+    expect((await post('{"a": 1}')).status).toBe(200);
+  });
 
   test('an empty body is 400', async () => {
     const response = await post('');
