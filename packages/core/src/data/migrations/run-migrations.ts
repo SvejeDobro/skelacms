@@ -7,6 +7,7 @@ import { type DatabaseAddress, parseConnectionString } from '../parse-connection
 import type { DatabaseSettings } from '../database-settings.ts';
 import { areInstallationRoles, type InstallationRoles } from '../role-names.ts';
 import { checkServerVersion } from '../server-version.ts';
+import { sessionDifferences } from '../session-settings.ts';
 import { cmsStateDifferences, readCmsState } from './cms-state.ts';
 import { compareCatalog } from './compare-catalog.ts';
 import { type Migration, readMigrations } from './migration-file.ts';
@@ -397,6 +398,19 @@ export async function runMigrations(input: MigrateInput): Promise<MigrateResult>
   );
   const client = await address.connect();
   try {
+    // Before anything is read: the comparison of the catalog below holds
+    // only in a session of ours (ADR 0160). The start of a server asks its
+    // pools the same; this connection is nobody else's to ask.
+    const settings = await sessionDifferences(client);
+    if (settings.length > 0) {
+      throw fail(
+        ERROR_CODES.DB_SESSION_SETTINGS_NOT_IN_FORCE,
+        `On the connection of the migration to ${address.redacted} ${settings
+          .map(({ name, found, expected }) => `${name} is "${found}" and every connection of ours is opened with "${expected}"`)
+          .join(', and ')}. Something between this command and PostgreSQL drops the options of a connection (a connection pooler does), or changes the session after it is opened. With another setting the database would print times differently, and the comparison of the catalog would not hold. Nothing was changed. Run the migration on a direct connection to PostgreSQL.`,
+        { settings },
+      );
+    }
     await checkServerVersion(client);
     const done: MigrateResult['migrations'][number][] = [];
     let alreadyApplied: number | undefined;

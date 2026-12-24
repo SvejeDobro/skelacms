@@ -534,8 +534,30 @@ export default defineConfig(
     ),
   },
   {
-    // The test helpers: the development superuser and its connections live here.
+    // The test helpers: the development superuser lives here. They open
+    // connections as everything else does, through parseConnectionString.
     files: ['packages/core/src/data/testing/**'],
+    rules: restricted(
+      BARREL,
+      HASH,
+      SEARCH_PATH,
+      DATABASE_CLIENT,
+      UNPARAMETERIZED_SQL,
+      CONNECTION_CAST,
+      PUBLISHED_SCHEMA,
+      TLS_OPTIONS,
+    ),
+  },
+  {
+    // The one exemption from the rule on opening a connection, beside
+    // parseConnectionString. This helper makes and drops the databases and
+    // the roles of a test on the cluster, and opens the one connection that
+    // is named as lacking our parameters, for the tests that show such a
+    // session is refused. It reads neither the catalog of a test database
+    // nor content with the driver alone: that goes through a connection of
+    // ours (ADR 0160). Every other rule of the helpers applies. Do not add
+    // a second file.
+    files: ['packages/core/src/data/testing/test-installation.ts'],
     rules: restricted(
       BARREL,
       HASH,

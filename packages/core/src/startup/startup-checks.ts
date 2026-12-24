@@ -1,11 +1,8 @@
 import { icuCollationOf } from '../data/collation.ts';
 import { hashStorageModel } from '../data/migrations/storage-hash.ts';
 import { EMPTY_STORAGE_MODEL } from '../data/migrations/storage-model.ts';
-import {
-  type DatabaseAddress,
-  type PoolLimits,
-  SESSION_SETTINGS,
-} from '../data/parse-connection-string.ts';
+import type { DatabaseAddress, PoolLimits } from '../data/parse-connection-string.ts';
+import { sessionDifferences } from '../data/session-settings.ts';
 import type { Queryable } from '../data/queryable.ts';
 import { WITHOUT_TLS_VARIABLE } from '../data/database-settings.ts';
 import { ERROR_CODES, type ErrorCode } from '../errors/error-codes.ts';
@@ -75,23 +72,11 @@ export async function sessionProblems(
   connection: Queryable,
   pool: 'admin' | 'delivery',
 ): Promise<StartupProblem[]> {
-  const result = await connection.query<{ zone: string; style: string }>(
-    `select pg_catalog.current_setting('TimeZone') as zone, pg_catalog.current_setting('DateStyle') as style`,
-    [],
-  );
-  const row = result.rows[0];
-  const found = { TimeZone: row?.zone, DateStyle: row?.style };
-  return (['TimeZone', 'DateStyle'] as const).flatMap((name) =>
-    found[name] === SESSION_SETTINGS[name]
-      ? []
-      : [
-          {
-            code: ERROR_CODES.DB_SESSION_SETTINGS_NOT_IN_FORCE,
-            // A setting of the server, not data: it is safe to say.
-            message: `On a connection of the ${pool} pool ${name} is "${found[name] ?? ''}", and the server opens every connection with "${SESSION_SETTINGS[name]}". Something between the server and PostgreSQL drops the options of a connection (a connection pooler does). With another setting the database would print times differently, and the comparison of the catalog would not hold.`,
-          },
-        ],
-  );
+  return (await sessionDifferences(connection)).map(({ name, found, expected }) => ({
+    code: ERROR_CODES.DB_SESSION_SETTINGS_NOT_IN_FORCE,
+    // A setting of the server, not data: it is safe to say.
+    message: `On a connection of the ${pool} pool ${name} is "${found}", and the server opens every connection with "${expected}". Something between the server and PostgreSQL drops the options of a connection (a connection pooler does). With another setting the database would print times differently, and the comparison of the catalog would not hold.`,
+  }));
 }
 
 /**

@@ -272,9 +272,19 @@ describe('opening a database connection', () => {
     expect(await problems(text, SCRIPT)).toHaveLength(3);
   });
 
-  test('is allowed in parseConnectionString and in the test helpers, and nowhere else', async () => {
+  test('is allowed in parseConnectionString and in the helper that makes the databases of a test, and nowhere else', async () => {
     expect(await problems(text, CONNECTION)).toEqual([]);
     expect(await problems(text, HELPER)).toEqual([]);
+  });
+
+  // The helper is one file, not its directory: another helper, and a test
+  // beside them, open a connection as everything else does.
+  test.each([
+    'packages/core/src/data/testing/test-project.ts',
+    'packages/core/src/data/testing/tls-database.ts',
+    'packages/core/src/data/testing/tls-database.test.ts',
+  ])('is refused in %s', async (path) => {
+    expect(await problems(text, path)).toHaveLength(3);
   });
 });
 
