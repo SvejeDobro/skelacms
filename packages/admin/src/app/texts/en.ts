@@ -126,7 +126,7 @@ export const en: Texts<'en'> = {
     unknownMember: 'The server could not read what was sent.',
     jsonSyntax: 'This is not JSON. Check the quotes, the commas and the brackets.',
     jsonNumber:
-      'A number here has more digits than can be saved exactly. Put it in quotes to keep every digit.',
+      'A number here cannot be saved exactly: it has too many digits or is too large. Put it in quotes to keep it as it is written.',
     jsonType: 'The value must be an object in { } or a list in [ ].',
     jsonForbiddenKey: 'The keys "__proto__", "constructor" and "prototype" cannot be saved.',
     jsonInvalidText: 'A text or a key here has a character that cannot be saved. Type it again.',

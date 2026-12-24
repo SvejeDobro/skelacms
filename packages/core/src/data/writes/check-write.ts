@@ -308,21 +308,28 @@ function checkValue(
  *
  * Without recursion: what a caller sent may be nested as deep as its size
  * allows, and the depth of a value must not be the depth of the stack.
+ *
+ * **Every object is read once.** A value from a hook may hold itself, or
+ * hold one object in many places: without the set of what was seen the
+ * walk would not end for the first, and would take the product of the
+ * repeats for the second. Only objects are put on the stack, by the
+ * places a list has and not by its length, so a list of a billion empty
+ * places costs nothing.
  */
 function holdsForbiddenKey(value: ObjectValue | JsonValue): boolean {
-  const pending: unknown[] = [value];
-  // By the length, not by what is taken: a list may hold undefined, which
-  // would otherwise end the walk with keys still unread.
+  const seen = new WeakSet<object>();
+  const pending: object[] = [value];
+  // By the length, not by what is taken.
   while (pending.length > 0) {
     const next = pending.pop();
-    if (typeof next !== 'object' || next === null) continue;
-    if (Array.isArray(next)) {
-      for (const item of next as unknown[]) pending.push(item);
-      continue;
-    }
+    if (next === undefined || seen.has(next)) continue;
+    seen.add(next);
+    const isList = Array.isArray(next);
     for (const key of Object.keys(next)) {
-      if (FORBIDDEN_KEYS.includes(key)) return true;
-      pending.push((next as Record<string, unknown>)[key]);
+      // The places of a list are no keys a client named.
+      if (!isList && FORBIDDEN_KEYS.includes(key)) return true;
+      const inside: unknown = (next as Record<string, unknown>)[key];
+      if (typeof inside === 'object' && inside !== null) pending.push(inside);
     }
   }
   return false;

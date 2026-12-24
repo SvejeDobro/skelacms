@@ -10,7 +10,7 @@ const IN_WORDS: Readonly<Record<JsonFault, string>> = {
   type: 'holds something that is no JSON',
   depth: 'nests deeper than 10 levels',
   invalidText: 'holds a string or a key with a character that is not text',
-  number: 'holds a number that would not be read back as it was written',
+  number: 'holds a number that is not finite, or a whole number outside the safe range',
 };
 
 // One opaque value, a JSON object or a JSON list, in a `jsonb` column
@@ -34,16 +34,16 @@ export const jsonData: DataPart<'json'> = {
   notStorable: () => undefined,
   emptyStringIsNoValue: false,
   checkWrite: (name, field, value) => {
-    const fault = jsonFault(value);
-    if (fault !== undefined) return { rule: fault, message: `"${name}" ${IN_WORDS[fault]}.` };
     const { maxBytes } = jsonSchema.rules(field);
-    if (jsonBytes(jsonText(value)) > maxBytes) {
-      return {
-        rule: 'tooLarge',
-        message: `"${name}" is larger than ${String(maxBytes)} bytes as JSON text.`,
-      };
-    }
-    return undefined;
+    const tooLarge = {
+      rule: 'tooLarge',
+      message: `"${name}" is larger than ${String(maxBytes)} bytes as JSON text.`,
+    } as const;
+    // A value of more nodes than bytes it may have is too large unread (see `jsonFault`).
+    const fault = jsonFault(value, maxBytes);
+    if (fault === 'tooLarge') return tooLarge;
+    if (fault !== undefined) return { rule: fault, message: `"${name}" ${IN_WORDS[fault]}.` };
+    return jsonBytes(jsonText(value)) > maxBytes ? tooLarge : undefined;
   },
   now: undefined,
   describe: (_field, every) => describedAs('json', every, {}),

@@ -129,7 +129,7 @@ export const hr: Texts<'hr'> = {
     range: 'Ovaj iznos je veći nego što iznos može biti.',
     jsonSyntax: 'Ovo nije JSON. Provjeri navodnike, zareze i zagrade.',
     jsonNumber:
-      'Neki broj ovdje ima više znamenki nego što se može točno spremiti. Stavi ga u navodnike da sačuvaš svaku znamenku.',
+      'Neki broj ovdje ne može se točno spremiti: ima previše znamenki ili je prevelik. Stavi ga u navodnike da ostane kako je napisan.',
     jsonType: 'Vrijednost mora biti objekt u { } ili lista u [ ].',
     jsonForbiddenKey: 'Ključevi "__proto__", "constructor" i "prototype" ne mogu se spremiti.',
     jsonInvalidText:

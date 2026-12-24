@@ -5,7 +5,8 @@ import type { JsonValue } from './value-kind.ts';
 /**
  * What a walk of a value of a json field found wrong with what is inside
  * it (plan repository, ADR 0174). In the order they are reported in when a
- * value breaks several.
+ * value breaks several. `tooLarge` is said by the walk only when it stops
+ * early; the size itself is measured after it.
  */
 export type JsonFault = 'type' | 'depth' | 'invalidText' | 'number';
 
@@ -16,19 +17,31 @@ const isText = (text: string): boolean => !text.includes('\0') && text.isWellFor
 /**
  * Walks a value once, with a stack of its own, and says the first rule it
  * breaks, in the fixed order: something that is no JSON (`type`), a depth
- * past 10, a string or a key that is no text, a number that would not be
- * read back.
+ * past 10, a string or a key that is no text, a number that is not finite
+ * or is a whole number outside the safe range.
  *
- * **Without recursion, and it never goes below the depth it refuses:** a
- * hook or a script hands the data layer a value no parser limited, and the
- * depth of a value must not be the depth of the stack. It reads own
- * enumerable keys only and assigns nothing.
+ * **Without recursion, never below the depth it refuses, and never past
+ * `maxNodes` nodes.** A hook or a script hands the data layer a value no
+ * parser limited: the depth of a value must not be the depth of the stack,
+ * and one object held in a thousand places at each of ten levels is a
+ * thousand to the tenth nodes behind a few bytes of memory. Every node of
+ * a value is at least one byte of its JSON text, so a value of more nodes
+ * than the limit of bytes of its field is too large without being written
+ * out: the walk stops there and says `tooLarge`, whatever else it found.
+ * The count is taken before the nodes of a list or an object are put on
+ * the stack, so a list of a billion places is refused by its length.
  *
- * The object or list at the top has the depth 1.
+ * A value that holds itself is always deeper than the limit or larger
+ * than it, so the walk ends for it too, and `JSON.stringify` is never
+ * given one.
+ *
+ * It reads own enumerable keys only and assigns nothing. The object or
+ * list at the top has the depth 1.
  */
-export function jsonFault(value: JsonValue): JsonFault | undefined {
+export function jsonFault(value: JsonValue, maxNodes: number): JsonFault | 'tooLarge' | undefined {
   const found = new Set<JsonFault>();
   const pending: { readonly node: unknown; readonly depth: number }[] = [{ node: value, depth: 1 }];
+  let nodes = 1;
   while (pending.length > 0) {
     const next = pending.pop();
     if (next === undefined) break;
@@ -56,8 +69,10 @@ export function jsonFault(value: JsonValue): JsonFault | undefined {
       continue;
     }
     if (Array.isArray(node)) {
-      // A hole of a list is read as undefined, which is no JSON.
+      nodes += node.length;
+      if (nodes > maxNodes) return 'tooLarge';
       for (let index = 0; index < node.length; index += 1) {
+        // A place nothing was put in is read as undefined, which is no JSON.
         pending.push({ node: (node as unknown[])[index], depth: depth + 1 });
       }
       continue;
@@ -75,7 +90,10 @@ export function jsonFault(value: JsonValue): JsonFault | undefined {
       found.add('type');
       continue;
     }
-    for (const key of Object.keys(node)) {
+    const keys = Object.keys(node);
+    nodes += keys.length;
+    if (nodes > maxNodes) return 'tooLarge';
+    for (const key of keys) {
       if (!isText(key)) found.add('invalidText');
       pending.push({ node: (node as Record<string, unknown>)[key], depth: depth + 1 });
     }

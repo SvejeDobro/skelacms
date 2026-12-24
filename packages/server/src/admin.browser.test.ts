@@ -509,8 +509,8 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       expect(said).toMatchInlineSnapshot(`
         [
           "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. This is not JSON. Check the quotes, the commas and the brackets.",
-          "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. A number here has more digits than can be saved exactly. Put it in quotes to keep every digit.",
-          "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. A number here has more digits than can be saved exactly. Put it in quotes to keep every digit.",
+          "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. A number here cannot be saved exactly: it has too many digits or is too large. Put it in quotes to keep it as it is written.",
+          "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. A number here cannot be saved exactly: it has too many digits or is too large. Put it in quotes to keep it as it is written.",
         ]
       `);
       expect(new URL(page.url()).pathname).toBe('/admin/collections/samples/new');

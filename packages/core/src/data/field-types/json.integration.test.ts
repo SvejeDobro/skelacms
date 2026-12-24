@@ -375,6 +375,49 @@ describe('what is refused is refused before the database (ADR 0174)', () => {
   });
 });
 
+describe('a value from a hook or a script that holds itself (ADR 0174)', () => {
+  test('is VALIDATION_FAILED at once, and nothing is written: the walks end and the process lives', async () => {
+    const itself: Record<string, unknown> = {};
+    itself['self'] = itself;
+    const twice: Record<string, unknown> = {};
+    twice['x'] = twice;
+    twice['y'] = twice;
+    const list: unknown[] = [];
+    list.push(list);
+    let shared: unknown = { v: 1 };
+    for (let depth = 0; depth < 9; depth += 1) {
+      const one = shared;
+      shared = Array.from({ length: 1000 }, () => one);
+    }
+    const before = await count();
+    for (const [payload, rule] of [
+      [itself, 'depth'],
+      [twice, 'depth'],
+      [list, 'depth'],
+      [shared, 'tooLarge'],
+    ] as const) {
+      const start = performance.now();
+      const error = await refusal(createDocument(working(), events, { payload }));
+      expect(performance.now() - start).toBeLessThan(2000);
+      expect(error.code).toBe('VALIDATION_FAILED');
+      expect(problemsOf(error)).toEqual([[['payload'], rule]]);
+    }
+    expect(await count()).toBe(before);
+  });
+
+  test('one object in several places, with no cycle, is stored once for each place', async () => {
+    const shared = { tag: 'x' };
+    const created = await createDocument(working(), events, {
+      payload: [shared, shared, { in: shared }],
+    });
+    expect((await readDocument(working(), events, created.id)).payload).toEqual([
+      { tag: 'x' },
+      { tag: 'x' },
+      { in: { tag: 'x' } },
+    ]);
+  });
+});
+
 describe('the table itself (ADR 0174)', () => {
   test.each(["'5'", '\'"text"\'', "'null'", "'true'"])(
     'refuses %s in the column: the top is an object or a list, whoever writes',

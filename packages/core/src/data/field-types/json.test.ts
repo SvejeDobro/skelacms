@@ -277,7 +277,7 @@ describe('the depth: the top is 1, and 10 is the deepest (ADR 0174)', () => {
         return 1;
       },
     };
-    expect(jsonFault(nested(10, 'list', trap) as unknown[])).toBe('depth');
+    expect(jsonFault(nested(10, 'list', trap) as unknown[], MAX_JSON_BYTES)).toBe('depth');
     expect(read).toBe(0);
   });
 });
@@ -303,7 +303,7 @@ describe('a string or a key that is no text, at every depth (ADR 0174)', () => {
   });
 });
 
-describe('a number that would not be read back (ADR 0151, 0174)', () => {
+describe('a number that is not finite, or a whole number outside the safe range (ADR 0151, 0174)', () => {
   test.each([
     Infinity,
     -Infinity,
@@ -347,6 +347,122 @@ describe('what is no JSON inside the value (a hook or a script hands the data la
     ['a key that is a symbol', { a: { [Symbol('k')]: 1 } }],
   ])('%s is refused by the rule type, and nothing is written out', (_what, value) => {
     expect(problems({ payload: value })).toEqual([[['payload'], 'type']]);
+  });
+});
+
+describe('a value that holds itself, or one object in many places (a hook or a script hands the data layer anything)', () => {
+  /** The answer, and that it came at once: the walks neither spin nor multiply. */
+  const answered = (value: unknown, field = 'payload'): unknown[] => {
+    const start = performance.now();
+    const found = problems({ [field]: value });
+    expect(performance.now() - start).toBeLessThan(1000);
+    return found;
+  };
+
+  test('an object that is its own member is refused, and the walk ends', () => {
+    const a: Record<string, unknown> = {};
+    a['self'] = a;
+    expect(answered(a)).toEqual([[['payload'], 'depth']]);
+  });
+
+  test('an object that is two of its own members is refused: the walk does not double at every level', () => {
+    const a: Record<string, unknown> = {};
+    a['x'] = a;
+    a['y'] = a;
+    expect(answered(a)).toEqual([[['payload'], 'depth']]);
+    // With ten such members the walk would have ten to the tenth nodes: it stops at the count.
+    const wide: Record<string, unknown> = {};
+    for (const key of 'abcdefghij') wide[key] = wide;
+    expect(answered(wide)).toEqual([[['payload'], 'tooLarge']]);
+  });
+
+  test('a list that holds itself is refused', () => {
+    const list: unknown[] = [1];
+    list.push(list);
+    expect(answered(list)).toEqual([[['payload'], 'depth']]);
+    const twice: unknown[] = [];
+    twice.push(twice, twice);
+    expect(answered(twice)).toEqual([[['payload'], 'depth']]);
+  });
+
+  test('a cycle through several objects, and one behind a list, is refused', () => {
+    const a: Record<string, unknown> = {};
+    const b: Record<string, unknown> = { back: [a] };
+    a['on'] = b;
+    expect(answered(a)).toEqual([[['payload'], 'depth']]);
+    expect(answered([{ in: a }])).toEqual([[['payload'], 'depth']]);
+  });
+
+  test('a key that is never accepted is found in a value that holds itself, and behind an object seen before', () => {
+    const a: Record<string, unknown> = {};
+    a['self'] = a;
+    a['x'] = a;
+    a['deep'] = [JSON.parse('{"constructor": 1}')];
+    expect(answered(a)).toEqual([[['payload'], 'forbiddenKey']]);
+  });
+
+  test('one object in a thousand places at each of ten levels is too large, unread: a thousand to the tenth nodes are never walked or written out', () => {
+    let level: unknown = { v: 1 };
+    for (let depth = 0; depth < 9; depth += 1) {
+      const shared = level;
+      level = Array.from({ length: 1000 }, () => shared);
+    }
+    expect(answered(level)).toEqual([[['payload'], 'tooLarge']]);
+    expect(answered(level, 'small')).toEqual([[['small'], 'tooLarge']]);
+    // The same with a key that is never accepted at the bottom: found, each object read once.
+    let keyed: unknown = JSON.parse('{"prototype": 1}');
+    for (let depth = 0; depth < 9; depth += 1) {
+      const shared = keyed;
+      keyed = Array.from({ length: 1000 }, () => shared);
+    }
+    expect(answered(keyed)).toEqual([[['payload'], 'forbiddenKey']]);
+  });
+
+  test('a list of a billion places with nothing in them is refused by its length', () => {
+    const sparse: unknown[] = [];
+    sparse[999_999_999] = 1;
+    expect(answered(sparse)).toEqual([[['payload'], 'tooLarge']]);
+    expect(answered({ a: [sparse] })).toEqual([[['payload'], 'tooLarge']]);
+  });
+
+  test('one object in several places, with no cycle and within the limits, is a value: it is written out once for each place', () => {
+    const shared = { tag: 'x', list: [1, 2] };
+    const value = { first: shared, second: shared, all: [shared, shared, [shared]] };
+    const result = check({ payload: value });
+    expect(result.ok && result.values.get('payload')).toBe(value);
+    expect(jsonText(value)).toBe(
+      '{"first":{"tag":"x","list":[1,2]},"second":{"tag":"x","list":[1,2]},"all":[{"tag":"x","list":[1,2]},{"tag":"x","list":[1,2]},[{"tag":"x","list":[1,2]}]]}',
+    );
+    // And a hundred places of one small object, well within 65 536 bytes.
+    expect(answered(Array.from({ length: 100 }, () => shared))).toEqual([]);
+  });
+
+  test('a value of exactly as many nodes as its field has bytes is still measured, not refused by the count', () => {
+    // [1,1,…] of 31 ones is 32 nodes and 63 bytes; the field takes 64.
+    expect(
+      jsonFault(
+        Array.from({ length: 31 }, () => 1),
+        64,
+      ),
+    ).toBeUndefined();
+    expect(
+      jsonFault(
+        Array.from({ length: 63 }, () => 1),
+        64,
+      ),
+    ).toBeUndefined();
+    expect(
+      jsonFault(
+        Array.from({ length: 64 }, () => 1),
+        64,
+      ),
+    ).toBe('tooLarge');
+  });
+
+  test('when the walk stops at the count it says the size, whatever else the value breaks', () => {
+    // The order of the rules holds for a value that is walked whole (ADR 0174).
+    const many = Array.from({ length: 70_000 }, () => Infinity);
+    expect(answered(many)).toEqual([[['payload'], 'tooLarge']]);
   });
 });
 
