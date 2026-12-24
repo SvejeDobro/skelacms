@@ -1,5 +1,7 @@
 import { Client, escapeIdentifier, escapeLiteral } from 'pg';
 
+import { parseConnectionString } from '../parse-connection-string.ts';
+
 /**
  * A database of its own for one integration test file, with a user that
  * deploys it and users that log in as each role.
@@ -46,8 +48,20 @@ export interface TestInstallation {
   ) => Promise<Row[]>;
   /** Creates one more database, owned by the given user. */
   readonly createDatabase: (database: string, owner: string) => Promise<void>;
-  /** Opens a connection that is closed when the installation is disposed of. */
+  /**
+   * Opens a connection as ours are opened (`parseConnectionString`: UTC,
+   * ISO dates, nothing from the environment), closed when the installation
+   * is disposed of. What a test reads of the catalog or of content, it
+   * reads on one of these.
+   */
   readonly connect: (url: string) => Promise<Client>;
+  /**
+   * Opens a connection with the driver alone, without the parameters every
+   * connection of ours has, closed when the installation is disposed of.
+   * Only for a test that shows what such a session is and that our code
+   * refuses it.
+   */
+  readonly connectWithoutOurSettings: (url: string) => Promise<Client>;
   /** Drops the databases and every role made for this test. */
   readonly dispose: () => Promise<void>;
 }
@@ -99,9 +113,9 @@ export async function createTestInstallation(
     return url.toString();
   };
 
+  /** One statement on a connection of ours: what the tests set up and what they read. */
   const run = async <Row extends object>(url: string, sql: string): Promise<Row[]> => {
-    const client = new Client({ connectionString: url });
-    await client.connect();
+    const client = await parseConnectionString(url, 'the test').connect();
     try {
       const result = await client.query<Row>(sql);
       return result.rows;
@@ -111,8 +125,21 @@ export async function createTestInstallation(
   };
   // Databases and roles belong to the cluster. They are made and dropped from
   // the development database, because a database cannot drop itself.
-  const onCluster = <Row extends object>(sql: string): Promise<Row[]> =>
-    run<Row>(superuserUrl, sql);
+  //
+  // With the driver alone, which lint allows in this file only: it makes
+  // and drops databases and roles, and reads neither the catalog of a test
+  // database nor content. The names of this test's roles are the one thing
+  // it reads, to drop them.
+  const onCluster = async <Row extends object>(sql: string): Promise<Row[]> => {
+    const client = new Client({ connectionString: superuserUrl });
+    await client.connect();
+    try {
+      const result = await client.query<Row>(sql);
+      return result.rows;
+    } finally {
+      await client.end();
+    }
+  };
 
   const clean = async (): Promise<void> => {
     for (const database of databases) {
@@ -177,6 +204,11 @@ export async function createTestInstallation(
       );
     },
     connect: async (url) => {
+      const client = await parseConnectionString(url, 'the test').connect();
+      opened.push(client);
+      return client;
+    },
+    connectWithoutOurSettings: async (url) => {
       const client = new Client({ connectionString: url });
       await client.connect();
       opened.push(client);

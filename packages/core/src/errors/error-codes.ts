@@ -216,7 +216,7 @@ export const ERROR_CODES = {
   DB_CONNECTION_NOT_ENCRYPTED: 'DB_CONNECTION_NOT_ENCRYPTED',
   /** A timeout that every connection of a pool is opened with is not in force on a connection of it: something between the server and the database drops the parameters of a connection. Found at startup. */
   DB_LIMITS_NOT_IN_FORCE: 'DB_LIMITS_NOT_IN_FORCE',
-  /** The time zone or the date style of a session is not the one every connection of ours is opened with (ADR 0160): something between the server and the database drops the options of a connection. Found at startup. */
+  /** The time zone or the date style of a session is not the one every connection of ours is opened with (ADR 0160): something between the server and the database drops the options of a connection. Found at startup, and by the migration runner on its own connection. */
   DB_SESSION_SETTINGS_NOT_IN_FORCE: 'DB_SESSION_SETTINGS_NOT_IN_FORCE',
   /** The database does not know the time zone of the project by that exact name (ADR 0161). Found at startup. */
   DB_TIME_ZONE_UNKNOWN: 'DB_TIME_ZONE_UNKNOWN',

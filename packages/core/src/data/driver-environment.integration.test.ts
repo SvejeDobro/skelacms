@@ -203,7 +203,7 @@ describe('the environment cannot change a connection (ADR 0107)', () => {
       "select pg_catalog.current_setting('TimeZone') as zone, pg_catalog.current_setting('DateStyle') as style, ('2026-12-14T21:30:00.500Z'::timestamptz)::text as printed";
 
     // The settings are real: a connection that is not ours gets them.
-    const plain = await installation.connect(url);
+    const plain = await installation.connectWithoutOurSettings(url);
     expect((await plain.query(SHOWN)).rows).toEqual([
       { zone: 'Asia/Tokyo', style: 'German, DMY', printed: '15.12.2026 06:30:00.5 JST' },
     ]);

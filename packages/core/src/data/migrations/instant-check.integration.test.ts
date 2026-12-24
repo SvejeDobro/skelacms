@@ -88,7 +88,7 @@ beforeAll(async () => {
   ours = await withEnvironment(HOSTILE, () =>
     parseConnectionString(installation.deployUrl, 'the test').connect(),
   );
-  plain = await installation.connect(installation.deployUrl);
+  plain = await installation.connectWithoutOurSettings(installation.deployUrl);
 });
 
 afterAll(async () => {
