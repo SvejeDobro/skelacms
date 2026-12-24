@@ -42,6 +42,14 @@ export interface DataPart<Type extends FieldType> {
   readonly collation: ColumnCollation | null;
   /** The CHECK constraints of its column, in the order they are named. */
   readonly checks: (field: FieldDefinitionByType[Type], column: string) => readonly CheckRule[];
+  /**
+   * Whether a column of the first type can become one of the second with
+   * no row refusing and no stored value changing (ADR 0164). Asked with
+   * every pair of column types that a migration would change, also with
+   * types that are not this part's: it says yes only for two of its own
+   * form. A type whose column type has no parameter says no to all.
+   */
+  readonly isSafeTypeChange: (from: ColumnType, to: ColumnType) => boolean;
   /** Whether `index: true` is built for it in this slice, when it is not localized (ADR 0100). */
   readonly canBeIndexed: boolean;
   /** What of a definition PostgreSQL cannot store, if anything: the option at fault and why. */

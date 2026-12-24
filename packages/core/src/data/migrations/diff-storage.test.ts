@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { ERROR_CODES } from '../../errors/error-codes.ts';
+import { numericHoldsEveryValueOf } from './storage-column.ts';
 import { diffStorageModels, type StorageOperation } from './diff-storage.ts';
 import { renderMigrationSql } from './migration-sql.ts';
 import {
@@ -9,6 +10,7 @@ import {
   articlesWith,
   modelOf,
   tableOf,
+  withDecimals,
   withMoney,
 } from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL } from './storage-model.ts';
@@ -37,6 +39,8 @@ function summary(operations: readonly StorageOperation[]): string[] {
         return `drop ${operation.schema}.${operation.table}.${operation.column}`;
       case 'addConstraint':
         return `constrain ${operation.schema}.${operation.table} ${operation.constraint.name}`;
+      case 'changeColumnType':
+        return `retype ${operation.schema}.${operation.table}.${operation.column} to ${operation.to}`;
       case 'dropConstraint':
         return `unconstrain ${operation.schema}.${operation.table} ${operation.name}`;
       case 'createIndex':
@@ -636,5 +640,130 @@ describe('a field with two columns', () => {
         `ALTER TABLE "content"."articles" ADD CONSTRAINT "${ARTICLES.id}_fld_pricepri_together_check" CHECK (("price" IS NULL) = ("price_currency" IS NULL));`,
       ].join('\n\n') + '\n',
     );
+  });
+});
+
+// Plan repository, ADR 0164, 0165. No field type builds a numeric column
+// yet: the model is put together by hand, and what is safe is said by the
+// function the part of `decimal` will use.
+describe('a change of the type of a column', () => {
+  const WEIGHT = { id: 'fld_aaaaaaaa', name: 'weight', precision: 10, scale: 2, min: '0.50', max: '100' };
+  const withWeight = (weight: Partial<typeof WEIGHT>) =>
+    withDecimals(before, ARTICLES.id, { ...WEIGHT, ...weight });
+  const from = withWeight({});
+  const SAFE = { ...NOTHING_RETIRED, isSafeTypeChange: numericHoldsEveryValueOf };
+  const CHECK = `${ARTICLES.id}_fld_aaaaaaaa_range_check`;
+
+  test('that the type calls safe is one statement for each schema, and nothing else', () => {
+    const { problems, operations } = diffStorageModels(from, withWeight({ precision: 12, scale: 4 }), SAFE);
+
+    expect(problems).toEqual([]);
+    expect(operations).toEqual([
+      { kind: 'changeColumnType', schema: 'content', table: 'articles', column: 'weight', from: 'numeric(10,2)', to: 'numeric(12,4)' },
+      { kind: 'changeColumnType', schema: 'published', table: 'articles', column: 'weight', from: 'numeric(10,2)', to: 'numeric(12,4)' },
+    ]);
+  });
+
+  test('a change of the scale alone does not touch the CHECK: its limits are held without a scale (ADR 0165)', () => {
+    const after = withWeight({ precision: 12, scale: 4 });
+    const checkOf = (model: typeof from) =>
+      model.tables.flatMap((table) => table.constraints).filter((one) => one.name === CHECK);
+
+    expect(checkOf(after)).toEqual(checkOf(from));
+    expect(summary(diffStorageModels(from, after, SAFE).operations).join('\n')).not.toContain('constrain');
+    // The same limits written with other zeros are the same model.
+    expect(withWeight({ min: '0.5', max: '100.000' })).toEqual(from);
+  });
+
+  test('without anything that says what is safe, every change of a type is refused', () => {
+    const { problems, operations } = diffStorageModels(from, withWeight({ precision: 12 }), NOTHING_RETIRED);
+
+    expect(operations).toEqual([]);
+    expect(problems.map((problem) => [problem.code, problem.subject])).toEqual([
+      ['DB_MIGRATION_NOT_SUPPORTED', 'content.articles.weight'],
+      ['DB_MIGRATION_NOT_SUPPORTED', 'published.articles.weight'],
+    ]);
+    expect(problems[0]?.message).toBe(
+      'The column "weight" would change its type from numeric(10,2) to numeric(12,2). No field type says that this change keeps every stored value as it is, so no migration is written for it.',
+    );
+  });
+
+  test.each([
+    ['a smaller scale', { scale: 1 }],
+    ['fewer digits before the point', { precision: 9 }],
+    ['a larger scale and the same precision', { scale: 3 }],
+  ])('that is not safe is refused though something says what is: %s', (_what, change) => {
+    const { problems, operations } = diffStorageModels(from, withWeight(change), SAFE);
+    expect(operations).toEqual([]);
+    expect(problems).toHaveLength(2);
+  });
+
+  test('a safe change of the type with another change of the column is refused whole', () => {
+    const after = withWeight({ precision: 12 });
+    const notNull = {
+      ...after,
+      tables: after.tables.map((table) => ({
+        ...table,
+        columns: table.columns.map((column) =>
+          column.name === 'weight' ? { ...column, isNullable: false } : column,
+        ),
+      })),
+    };
+    const { problems, operations } = diffStorageModels(from, notNull, SAFE);
+    expect(operations).toEqual([]);
+    expect(problems).toHaveLength(2);
+  });
+
+  test('what says "safe" is asked with the two types, and only for a column whose type differs', () => {
+    const asked: string[] = [];
+    diffStorageModels(from, withWeight({ precision: 12 }), {
+      ...NOTHING_RETIRED,
+      isSafeTypeChange: (first, second) => {
+        asked.push(`${first} to ${second}`);
+        return true;
+      },
+    });
+    expect(asked).toEqual(['numeric(10,2) to numeric(12,2)', 'numeric(10,2) to numeric(12,2)']);
+  });
+
+  test('with a limit that changed: the constraint goes first, the type changes, the constraint comes back with the new scale', () => {
+    const { operations } = diffStorageModels(from, withWeight({ precision: 12, scale: 4, min: '0.0005' }), SAFE);
+
+    expect(summary(operations)).toEqual([
+      `unconstrain content.articles ${CHECK}`,
+      `unconstrain published.articles ${CHECK}`,
+      'retype content.articles.weight to numeric(12,4)',
+      'retype published.articles.weight to numeric(12,4)',
+      `constrain content.articles ${CHECK}`,
+      `constrain published.articles ${CHECK}`,
+    ]);
+    expect(operations.filter((operation) => operation.kind === 'addConstraint')).toEqual([
+      expect.objectContaining({ decimals: 4 }),
+      expect.objectContaining({ decimals: 4 }),
+    ]);
+  });
+
+  test('with a rename of the field: the rename is first, and the type is changed under the new name', () => {
+    const { operations } = diffStorageModels(from, withWeight({ name: 'mass', precision: 12 }), SAFE);
+
+    expect(summary(operations)).toEqual([
+      'rename content.articles.weight to mass',
+      'rename published.articles.weight to mass',
+      // The constraint follows its column through the rename: it is not written again.
+      'retype content.articles.mass to numeric(12,2)',
+      'retype published.articles.mass to numeric(12,2)',
+    ]);
+  });
+
+  test('an added constraint that is no limit of a decimal carries no scale', () => {
+    const { operations } = diffStorageModels(before, from, SAFE);
+    const added = operations.filter((operation) => operation.kind === 'addConstraint');
+    expect(added).toHaveLength(2);
+    expect(added.every((operation) => operation.decimals === 2)).toBe(true);
+
+    const withPrice = withMoney(before, ARTICLES.id, { id: 'fld_pricepri', name: 'price' });
+    for (const operation of diffStorageModels(before, withPrice, SAFE).operations) {
+      expect(operation).not.toHaveProperty('decimals');
+    }
   });
 });

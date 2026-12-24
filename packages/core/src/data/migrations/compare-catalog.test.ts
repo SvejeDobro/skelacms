@@ -163,6 +163,62 @@ describe('reading the definition of a CHECK', () => {
     expect(readCheckDefinition(definition)?.rule).not.toBe('instantRange');
   });
 
+  // Plan repository, ADR 0165: the forms PostgreSQL 18 prints a numeric
+  // constant in. The value is kept in its shortest form.
+  test('the limits of a decimal: both, one, and the three forms of a constant', () => {
+    expect(readCheckDefinition('CHECK (((weight >= 0.50) AND (weight <= 100.00)))')).toEqual({
+      rule: 'decimalRange',
+      column: 'weight',
+      min: '0.5',
+      max: '100',
+    });
+    expect(readCheckDefinition("CHECK ((weight >= '-1.50'::numeric))")).toEqual({
+      rule: 'decimalRange',
+      column: 'weight',
+      min: '-1.5',
+    });
+    expect(readCheckDefinition('CHECK ((weight <= (100)::numeric))')).toEqual({
+      rule: 'decimalRange',
+      column: 'weight',
+      max: '100',
+    });
+    expect(readCheckDefinition(`CHECK ((weight <= '${'9'.repeat(38)}'::numeric))`)).toEqual({
+      rule: 'decimalRange',
+      column: 'weight',
+      max: '9'.repeat(38),
+    });
+    expect(readCheckDefinition('CHECK ((weight >= 0.00))')).toEqual({
+      rule: 'decimalRange',
+      column: 'weight',
+      min: '0',
+    });
+  });
+
+  test.each([
+    'CHECK ((weight > 0.50))',
+    'CHECK ((weight >= 0.50.1))',
+    "CHECK ((weight >= 'NaN'::numeric))",
+    "CHECK ((weight >= 'Infinity'::numeric))",
+    "CHECK ((weight >= '-Infinity'::numeric))",
+    "CHECK ((weight >= '0.50'::text))",
+    "CHECK ((weight >= '0.50'::numeric(10,2)))",
+    'CHECK (((weight)::double precision >= (0.5)::double precision))',
+    'CHECK ((weight >= round(0.504, 2)))',
+    'CHECK ((weight >= (- 0.50)))',
+    "CHECK ((weight >= '1e3'::numeric))",
+    `CHECK ((weight <= '${'9'.repeat(42)}'::numeric))`,
+    'CHECK (((weight >= 0.50) AND (other <= 100.00)))',
+    'CHECK (((weight <= 100.00) AND (weight >= 0.50)))',
+    'CHECK (((weight >= 0.50) OR true))',
+    'CHECK (((weight >= 0.50) AND (weight <= 100.00) AND (weight <= 5.00)))',
+  ])('%s is not read as the limits of a decimal', (definition) => {
+    expect(readCheckDefinition(definition)?.rule).not.toBe('decimalRange');
+  });
+
+  test('a whole number without quotes or brackets is the limit of an integer, never of a decimal', () => {
+    expect(readCheckDefinition('CHECK ((weight >= 5))')).toEqual({ rule: 'range', column: 'weight', min: 5 });
+  });
+
   test('the limits of a 64-bit number, which PostgreSQL writes as a bigint past 32 bits', () => {
     expect(
       readCheckDefinition(
@@ -191,7 +247,8 @@ describe('reading the definition of a CHECK', () => {
     "CHECK ((price <= '9007199254740991'::numeric))",
     "CHECK ((price <= ('9007199254740991'::bigint + 1)))",
   ])('%s is not read as the limits of a 64-bit number', (definition) => {
-    expect(readCheckDefinition(definition)).toBeUndefined();
+    // One of them is read: as the limit of a decimal, which is no limit of a bigint column.
+    expect(readCheckDefinition(definition)?.rule).not.toBe('range');
   });
 
   test('columns that are empty together or set together: two, and more', () => {

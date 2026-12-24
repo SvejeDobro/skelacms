@@ -4,6 +4,7 @@ import { checkSchemaLock } from '../../schema/lockfile/check-schema-lock.ts';
 import { readRetiredIds } from '../../schema/lockfile/schema-lockfile.ts';
 import { checkShape } from '../../schema/validation/check-shape.ts';
 import type { ConfigProblem } from '../../schema/validation/config-problem.ts';
+import { isSafeColumnTypeChange } from '../field-types/data-parts.ts';
 import { diffStorageModels, type MigrationProblem } from './diff-storage.ts';
 import {
   formatMigration,
@@ -122,6 +123,7 @@ export function planMigration(input: PlanInput): MigrationPlan {
 
   const diff = diffStorageModels(before, built.model, {
     retired: readRetiredIds(input.lockfileText),
+    isSafeTypeChange: isSafeColumnTypeChange,
   });
   if (diff.problems.length > 0) return problems([], diff.problems);
   if (diff.operations.length === 0) {

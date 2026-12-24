@@ -2,7 +2,10 @@
 // storage model (storage-model.ts) that the parts of the field types name.
 // In a module of its own so that they can, without a cycle.
 
-export type ColumnType =
+export type ColumnType = PlainColumnType | NumericColumnType;
+
+/** The column types that have no parameter of a definition. */
+export type PlainColumnType =
   | 'uuid'
   | 'text'
   | 'date'
@@ -10,6 +13,67 @@ export type ColumnType =
   | 'bigint'
   | 'boolean'
   | 'timestamptz(3)';
+
+/**
+ * `numeric(precision,scale)`, written without a space: the one column type
+ * with parameters (plan repository, ADR 0150). The type of TypeScript is
+ * wider than the rule; {@link numericOf} holds the rule.
+ */
+export type NumericColumnType = `numeric(${number},${number})`;
+
+export interface Numeric {
+  /** Every digit of a value: 1 to 38. */
+  readonly precision: number;
+  /** The digits after the point: 0 to `precision`. */
+  readonly scale: number;
+}
+
+const NUMERIC = /^numeric\(([1-9][0-9]?),(0|[1-9][0-9]?)\)$/;
+
+export const isNumericColumnType = (type: string): type is NumericColumnType =>
+  type.startsWith('numeric(');
+
+/**
+ * The precision and the scale of a column type, or nothing when the type
+ * is not a `numeric` written exactly as a model writes one, with a
+ * precision from 1 to 38 and a scale from 0 to the precision.
+ */
+export function numericOf(type: string): Numeric | undefined {
+  const found = NUMERIC.exec(type);
+  if (found === null) return undefined;
+  const [precision, scale] = [Number(found[1]), Number(found[2])];
+  return precision <= 38 && scale <= precision ? { precision, scale } : undefined;
+}
+
+/**
+ * The column type of a precision and a scale.
+ *
+ * @throws RangeError when they are not a precision from 1 to 38 and a scale from 0 to it
+ */
+export function numericColumnType(precision: number, scale: number): NumericColumnType {
+  const type: NumericColumnType = `numeric(${precision},${scale})`;
+  if (numericOf(type) === undefined) {
+    throw new RangeError('A numeric column has a precision from 1 to 38 and a scale from 0 to it.');
+  }
+  return type;
+}
+
+/**
+ * Whether a `numeric` column can become another with no row refusing and
+ * no stored value changing (plan repository, ADR 0164): as many digits
+ * after the point or more, and as many before it or more. A smaller scale
+ * is never safe: PostgreSQL rounds the rows and says nothing.
+ *
+ * False for two types that are not both `numeric`, and for the same type.
+ */
+export function numericHoldsEveryValueOf(from: string, to: string): boolean {
+  const [before, after] = [numericOf(from), numericOf(to)];
+  if (before === undefined || after === undefined || from === to) return false;
+  return (
+    after.scale >= before.scale &&
+    after.precision - after.scale >= before.precision - before.scale
+  );
+}
 
 /**
  * What a further column of a field may be called after the name of the
@@ -44,6 +108,19 @@ export type CheckRule =
       readonly max?: string;
     }
   /**
+   * The limits of a decimal, either or both, each in its shortest form
+   * (`0.5`, never `0.50`; ADR 0165), so that a change of the scale of the
+   * column is no change of the rule. The name of the constraint is that of
+   * `range`. In SQL a limit is written with the scale of the column, and
+   * the comparison of the catalog reads it by value.
+   */
+  | {
+      readonly rule: 'decimalRange';
+      readonly column: string;
+      readonly min?: string;
+      readonly max?: string;
+    }
+  /**
    * Every column of the list is empty or none is: the columns of one field
    * that mean something only together (ADR 0156). Two or more.
    */
@@ -52,4 +129,19 @@ export type CheckRule =
 /** The columns a CHECK names: one, or for `together` all of them. */
 export function checkColumns(check: CheckRule): readonly string[] {
   return check.rule === 'together' ? check.columns : [check.column];
+}
+
+/**
+ * For the limits of a decimal, the digits after the point of the column
+ * they are on, among the columns of its table: what the SQL of the rule is
+ * written with (ADR 0165). Nothing for every other rule, and nothing when
+ * the column is not a `numeric`.
+ */
+export function decimalsOfCheck(
+  columns: readonly { readonly name: string; readonly type: ColumnType }[],
+  check: CheckRule,
+): number | undefined {
+  if (check.rule !== 'decimalRange') return undefined;
+  const column = columns.find((candidate) => candidate.name === check.column);
+  return column === undefined ? undefined : numericOf(column.type)?.scale;
 }

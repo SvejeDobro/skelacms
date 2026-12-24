@@ -26,6 +26,7 @@ export const integerData: DataPart<'integer'> = {
             ...(field.max === undefined ? {} : { max: field.max }),
           },
         ],
+  isSafeTypeChange: () => false,
   canBeIndexed: true,
   notStorable: () => undefined,
   emptyStringIsNoValue: false,

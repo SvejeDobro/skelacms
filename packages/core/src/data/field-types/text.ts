@@ -18,6 +18,7 @@ export const textData: DataPart<'text'> = {
     { rule: 'notEmpty', column },
   ],
   // It would need one collation per locale.
+  isSafeTypeChange: () => false,
   canBeIndexed: false,
   notStorable: () => undefined,
   emptyStringIsNoValue: true,

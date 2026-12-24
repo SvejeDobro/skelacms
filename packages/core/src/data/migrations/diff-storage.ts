@@ -2,7 +2,7 @@ import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
 import { collectionIdOf, isFieldKey, isLocaleTable, type StorageColumn, type StorageConstraint, type StorageIndex, type StorageModel, type StorageSchema, type StorageTable } from './storage-model.ts';
 import { compareText } from '../compare-text.ts';
 import { fieldIdOf } from './database-names.ts';
-import { checkColumns } from './storage-column.ts';
+import { checkColumns, decimalsOfCheck, type ColumnType } from './storage-column.ts';
 
 // The difference between two storage models, as a list of operations
 // (plan repository, ADR 0050). SQL is rendered from the operations and from
@@ -56,10 +56,30 @@ export type StorageOperation =
       readonly column: StorageColumn;
     }
   | {
+      /**
+       * The type of a column becomes another, where the part of a field
+       * type says that no row can refuse it and no value changes
+       * (ADR 0164). After the constraints of before are dropped and before
+       * those of after are added.
+       */
+      readonly kind: 'changeColumnType';
+      readonly schema: StorageSchema;
+      readonly table: string;
+      readonly column: string;
+      readonly from: ColumnType;
+      readonly to: ColumnType;
+    }
+  | {
       readonly kind: 'addConstraint';
       readonly schema: StorageSchema;
       readonly table: string;
       readonly constraint: StorageConstraint;
+      /**
+       * For the limits of a decimal alone: the digits after the point of
+       * their column as it is after this migration, with which the SQL
+       * writes each limit (ADR 0165). Absent for every other constraint.
+       */
+      readonly decimals?: number;
     }
   | {
       readonly kind: 'createIndex';
@@ -89,6 +109,14 @@ export interface DiffOptions {
    * confirmation of a destructive change.
    */
   readonly retired: ReadonlySet<string>;
+  /**
+   * Whether a column of the first type can become one of the second with
+   * no row refusing and no stored value changing (ADR 0164). The parts of
+   * the field types say it (`isSafeColumnTypeChange` of the registry of
+   * the data layer); the answer depends on the two types alone. Without
+   * it no change of a type is safe, and every one is refused.
+   */
+  readonly isSafeTypeChange?: (from: ColumnType, to: ColumnType) => boolean;
 }
 
 const tableId = (table: StorageTable): string => `${table.schema}:${table.key}`;
@@ -186,8 +214,9 @@ const hasForeignKey = (table: StorageTable): boolean =>
  * or a table is dropped only when its id is retired. A field may own several
  * columns (ADR 0156): they are renamed and dropped together, and every
  * rename is written before any column is added, so that a new field may
- * take a name a rename freed. Refused for now, each with a problem: a
- * change of a column's type or of the columns of a field, a field that moves between
+ * take a name a rename freed. The type of a column changes only where
+ * `isSafeTypeChange` says it may (ADR 0164). Refused, each with a problem:
+ * every other change of a column's type, a change of the columns of a field, a field that moves between
  * the main and the locale table ("localized"), a field that becomes private
  * or stops being private, and a rename to a name that is in use.
  */
@@ -310,6 +339,7 @@ export function diffStorageModels(
   const dropConstraints: StorageOperation[] = [];
   const dropIndexes: StorageOperation[] = [];
   const dropColumns: StorageOperation[] = [];
+  const changeTypes: StorageOperation[] = [];
   const dropTables: { readonly table: StorageTable; readonly operation: StorageOperation }[] = [];
   const createTables: StorageTable[] = [];
   const addColumns: StorageOperation[] = [];
@@ -389,14 +419,28 @@ export function diffStorageModels(
     for (const column of previous.columns) {
       const next = columnsAfter.get(column.key);
       if (next !== undefined) {
-        if (!isSame({ ...column, key: '' }, { ...next, key: '' })) {
-          notSupported(
-            `${subject}.${column.name}`,
-            column.type === next.type
-              ? `The column "${column.name}" changed in a way the migration engine does not write yet.`
-              : `The column "${column.name}" would change its type from ${column.type} to ${next.type}. Changing the type of a field is not supported yet.`,
-          );
+        if (isSame({ ...column, key: '' }, { ...next, key: '' })) continue;
+        // Nothing but the type differs, and the type of the field says
+        // that every stored value stays what it is.
+        const isTypeAlone = isSame({ ...column, key: '', type: '' }, { ...next, key: '', type: '' });
+        if (isTypeAlone && options.isSafeTypeChange?.(column.type, next.type) === true) {
+          if (!isRefused(column)) {
+            changeTypes.push({
+              kind: 'changeColumnType',
+              ...at,
+              column: next.name,
+              from: column.type,
+              to: next.type,
+            });
+          }
+          continue;
         }
+        notSupported(
+          `${subject}.${column.name}`,
+          column.type === next.type
+            ? `The column "${column.name}" changed in a way the migration engine does not write yet.`
+            : `The column "${column.name}" would change its type from ${column.type} to ${next.type}. No field type says that this change keeps every stored value as it is, so no migration is written for it.`,
+        );
         continue;
       }
       if (isRefused(column)) continue;
@@ -430,7 +474,14 @@ export function diffStorageModels(
       dropConstraints.push({ kind: 'dropConstraint', ...at, name: constraint.name });
     }
     for (const constraint of constraintsAfter.values()) {
-      addConstraints.push({ kind: 'addConstraint', ...at, constraint });
+      const decimals =
+        constraint.kind === 'check' ? decimalsOfCheck(table.columns, constraint.check) : undefined;
+      addConstraints.push({
+        kind: 'addConstraint',
+        ...at,
+        constraint,
+        ...(decimals === undefined ? {} : { decimals }),
+      });
     }
 
     // Indexes. PostgreSQL drops an index with a column it covers.
@@ -474,6 +525,7 @@ export function diffStorageModels(
       ...dropTables
         .sort((left, right) => byDependency(right.table, left.table))
         .map((entry) => entry.operation),
+      ...changeTypes,
       ...createTables
         .sort(byDependency)
         .map((table): StorageOperation => ({ kind: 'createTable', table })),
