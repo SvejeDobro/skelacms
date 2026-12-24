@@ -492,7 +492,7 @@ describe('the collation of a statement', () => {
   });
 });
 
-describe('a decimal in a statement (ADR 0165)', () => {
+describe('a decimal and an amount of money in a statement (ADR 0165, 0168)', () => {
   // The collection with a field of every type: "weight" is numeric(6,2).
   function statement(perspective: Perspective, input: Record<string, unknown>, at?: string) {
     const check = (asked: unknown) => {
@@ -571,5 +571,52 @@ describe('a decimal in a statement (ADR 0165)', () => {
     expect(sql).toContain('"m"."count" = $1');
     expect(sql).toContain('"m"."day" = $2');
     expect(sql).not.toContain('CAST($');
+  });
+
+  // An amount of money travels as a decimal does (ADR 0168): "price" is
+  // bigint with one currency, "fee" bigint with several.
+  test('an amount of money is read as text by a cast, beside its currency, and the driver is not asked', () => {
+    for (const perspective of ['working', 'published'] as const) {
+      const { sql } = statement(perspective, {});
+      expect(sql).toContain(
+        'CAST("m"."price" AS text) as "price", "m"."price_currency" as "price_currency"',
+      );
+      expect(sql).toContain(
+        'CAST("m"."fee" AS text) as "fee", "m"."fee_currency" as "fee_currency"',
+      );
+      expect(sql).not.toMatch(/, "m"\."(price|fee)" as /);
+    }
+  });
+
+  test('an amount of a filter is a parameter of text that the statement casts to the type of its column; a currency is bound', () => {
+    const { sql, parameters } = statement('published', {
+      filter: {
+        and: [
+          { price: { amount: { lt: '1000', in: ['5', '7'] } } },
+          { fee: { currency: { eq: 'JPY' }, amount: { gte: '-3' } } },
+          { fee: { null: true } },
+        ],
+      },
+    });
+
+    expect(sql).toContain(
+      '("m"."price" < CAST($1 AS bigint) and "m"."price" IN (CAST($2 AS bigint), CAST($3 AS bigint)))',
+    );
+    expect(sql).toContain('("m"."fee_currency" = $4 and "m"."fee" >= CAST($5 AS bigint))');
+    expect(sql).toContain('"m"."fee" IS NULL');
+    // Text, as it was sent: no amount became a number on the way, and none is in the statement.
+    expect(parameters.slice(0, 5)).toEqual(['1000', '5', '7', 'JPY', '-3']);
+    expect(sql).not.toMatch(/1000|JPY/);
+  });
+
+  test('an amount of a cursor is cast the same way, and the order is by the column of the amount', () => {
+    const sort = [{ field: 'price', direction: 'asc' }];
+    const { sql, parameters } = statement('published', { sort }, '2150');
+
+    expect(sql).toContain(
+      '("m"."price" > CAST($1 AS bigint) OR "m"."price" IS NULL) or ("m"."price" = CAST($2 AS bigint) and "m"."id" > $3)',
+    );
+    expect(parameters.slice(0, 3)).toEqual(['2150', '2150', AN_ID]);
+    expect(sql).toContain('order by "m"."price" asc nulls last, "m"."id" asc nulls last');
   });
 });
