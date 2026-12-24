@@ -501,3 +501,46 @@ describe('what a write leaves in the log', () => {
     expect(server.out.text()).not.toContain('if-match');
   });
 });
+
+describe('where a problem of a write is (ADR 0170)', () => {
+  const places = (answer: Answer): unknown[] =>
+    (answer.body.details?.problems ?? []).map(({ field, fieldPath, path }) => [
+      field,
+      fieldPath,
+      path,
+    ]);
+
+  test('a problem at a field carries the path to it, one that is at no field does not', async () => {
+    const answer = await send('POST', ARTICLES, {
+      title: 7,
+      status: 'nope',
+      [MARKER]: 'x',
+      fieldPath: ['title'],
+    });
+
+    expect(answer.status).toBe(400);
+    expect(places(answer)).toEqual([
+      [MARKER, undefined, undefined],
+      ['fieldPath', undefined, undefined],
+      ['title', ['title'], undefined],
+      ['status', ['status'], undefined],
+    ]);
+  });
+
+  test('a refused publish says where, as a refused save does', async () => {
+    const created = await draft({ publishedOn: null });
+    const answer = await send('POST', `${ARTICLES}/${created.id}/publish`, undefined, {
+      'if-match': '"1"',
+    });
+
+    expect(answer.status).toBe(400);
+    expect(places(answer)).toEqual([['publishedOn', ['publishedOn'], undefined]]);
+  });
+
+  test('a problem of the request itself has the path of a request, and none to a field', async () => {
+    const created = await draft();
+    const answer = await send('PATCH', `${ARTICLES}/${created.id}`, { title: 'x' });
+
+    expect(places(answer)).toEqual([[undefined, undefined, 'headers.if-match']]);
+  });
+});

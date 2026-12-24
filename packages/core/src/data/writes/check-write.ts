@@ -31,14 +31,30 @@ import type { Found, WriteRule } from './write-rule.ts';
  * - every text has an upper limit in bytes, checked before anything else
  *   looks at the text;
  * - a pattern runs last, and only on a value that passed the length check;
- * - a problem names the field, the locale and the rule, never the value.
+ * - a problem names the field, the locale and the rule, never the value;
+ *   its path holds names of the definition only.
  */
 
 export { MAX_TEXT_BYTES };
 
+/**
+ * The way from a field to the place of a problem (plan repository, ADR
+ * 0170): the name of the field, then names of members and positions in a
+ * list, counted from zero. Every step is a name the definition has or a
+ * position: **never a key a client wrote.**
+ */
+export type FieldPath = readonly [string, ...(string | number)[]];
+
 export interface WriteProblem {
   /** The name of the field, or the key that was sent, shortened and without control characters. */
   readonly field: string;
+  /**
+   * Where the problem is, when it is at a field of the collection or in
+   * the value of one. Its first step is `field`. A problem that is at no
+   * field (the document itself, a key that is no field, the version) has
+   * none: its `field` may be a key a client wrote, and a path never is.
+   */
+  readonly fieldPath?: FieldPath;
   /** The locale the problem is in, when the field is localized. */
   readonly locale?: string;
   readonly rule: WriteRule;
@@ -122,6 +138,7 @@ export function checkWrite(write: WriteToCheck): CheckedWrite {
     const problem = (rule: WriteRule, message: string, locale = write.locale): void => {
       problems.push({
         field: name,
+        fieldPath: [name],
         ...(field.localized === true ? { locale } : {}),
         rule,
         message,

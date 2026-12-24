@@ -630,3 +630,42 @@ describe('the kind of a value (ADR 0154)', () => {
     expect(() => checkStored('title', title, 5)).toThrow(TypeError);
   });
 });
+
+describe('where a problem is (ADR 0170)', () => {
+  const paths = (input: unknown, overrides: Partial<WriteToCheck> = {}): unknown[] => {
+    const result = check(input, overrides);
+    return result.ok ? [] : result.problems.map(({ field, fieldPath }) => [field, fieldPath]);
+  };
+
+  test('a problem at a field has a path that starts at the field, whatever the rule', () => {
+    expect(paths({ title: 7, status: 'nope', publishedOn: '2026-02-30' })).toEqual([
+      ['title', ['title']],
+      ['status', ['status']],
+      ['publishedOn', ['publishedOn']],
+    ]);
+    // A field that was not sent and is required, and one that is read-only.
+    expect(paths({})).toEqual([['title', ['title']]]);
+    const notes = collection({ code: { id: 'fld_aaaaaaab', type: 'text', readOnly: true } });
+    expect(paths({ code: 'x' }, { collection: notes })).toEqual([['code', ['code']]]);
+  });
+
+  test('a problem at no field has none: the document itself, and a key that is no field', () => {
+    expect(paths([])).toEqual([['', undefined]]);
+    expect(paths({ ...valid, [Symbol('title')]: 'x' })).toEqual([['', undefined]]);
+    expect(paths({ ...valid, titel: 'x' })).toEqual([['titel', undefined]]);
+    expect(paths(JSON.parse('{"title":"Naslov","__proto__":{}}'))).toEqual([
+      ['__proto__', undefined],
+    ]);
+  });
+
+  test('no step of a path is a key a client wrote: every one is a field of the definition', () => {
+    const keys = ['MARK-7f3a', 'title.x', '0', 'a'.repeat(500), 'toString', 'fieldPath'];
+    const sent = Object.fromEntries(keys.map((key) => [key, 'x']));
+    const result = check({ ...sent, title: 7, status: 'nope' });
+    if (result.ok) throw new Error('Accepted.');
+
+    const steps = result.problems.flatMap((problem) => problem.fieldPath ?? []);
+    expect(steps).toEqual(['title', 'status']);
+    for (const step of steps) expect(Object.hasOwn(articles.fields, step)).toBe(true);
+  });
+});

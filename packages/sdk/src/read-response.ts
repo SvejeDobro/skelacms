@@ -26,6 +26,33 @@ function isFieldNames(value: unknown): value is readonly string[] {
   return Array.isArray(value) && value.length >= 2 && value.length <= 8 && value.every(isString);
 }
 
+/** The most steps of a path to a problem, the longest name of a step and the largest position (plan repository, ADR 0170). */
+const MAX_PATH_STEPS = 16;
+const MAX_STEP_NAME_LENGTH = 63;
+const MAX_STEP_POSITION = 9999;
+
+function isStepName(value: unknown): value is string {
+  return isString(value) && value.length >= 1 && value.length <= MAX_STEP_NAME_LENGTH;
+}
+
+/**
+ * The way from a field to a problem: a name, then names and positions.
+ * Read strictly, so that a server that is not ours cannot hand a form a
+ * path of any length or a step of any shape.
+ */
+function isFieldPath(value: unknown): value is readonly [string, ...(string | number)[]] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_PATH_STEPS) return false;
+  if (!isStepName(value[0])) return false;
+  return value.every(
+    (step: unknown) =>
+      isStepName(step) ||
+      (typeof step === 'number' &&
+        Number.isInteger(step) &&
+        step >= 0 &&
+        step <= MAX_STEP_POSITION),
+  );
+}
+
 function isVersion(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
@@ -114,19 +141,24 @@ export function readDescription(value: unknown): ProjectDescription | undefined 
 
 function readProblem(value: unknown): RequestProblem | undefined {
   if (!isObject(value)) return undefined;
-  const { field, path, locale, rule, message } = value;
+  const { field, fieldPath, path, locale, rule, message } = value;
   if (
     !isString(rule) ||
     !isString(message) ||
     !isOptional(field, isString) ||
+    !isOptional(fieldPath, isFieldPath) ||
     !isOptional(path, isString) ||
     !isOptional(locale, isString)
   ) {
     return undefined;
   }
+  // A path starts at the field the problem names, and is of a write: a
+  // problem with a path that says otherwise is none the SDK knows.
+  if (isFieldPath(fieldPath) && (fieldPath[0] !== field || path !== undefined)) return undefined;
   // Member by member: a problem carries what is named here and nothing else.
   return {
     ...(isString(field) ? { field } : {}),
+    ...(isFieldPath(fieldPath) ? { fieldPath: [fieldPath[0], ...fieldPath.slice(1)] } : {}),
     ...(isString(path) ? { path } : {}),
     ...(isString(locale) ? { locale } : {}),
     rule,

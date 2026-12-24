@@ -190,7 +190,16 @@ describe('an outcome is a value', () => {
       400,
       problem('VALIDATION_FAILED', {
         problems: [
-          { field: 'title', locale: 'hr', rule: 'required', message: 'It is required.', more: 1 },
+          {
+            field: 'title',
+            fieldPath: ['title'],
+            locale: 'hr',
+            rule: 'required',
+            message: 'It is required.',
+            more: 1,
+          },
+          { field: 'items', fieldPath: ['items', 3, 'title'], rule: 'required', message: 'Too.' },
+          { field: 'titel', rule: 'unknownField', message: 'No field.' },
           { path: 'filter.status', rule: 'unknownOperator', message: 'No.' },
         ],
       }),
@@ -200,7 +209,15 @@ describe('an outcome is a value', () => {
       ok: false,
       code: 'VALIDATION_FAILED',
       problems: [
-        { field: 'title', locale: 'hr', rule: 'required', message: 'It is required.' },
+        {
+          field: 'title',
+          fieldPath: ['title'],
+          locale: 'hr',
+          rule: 'required',
+          message: 'It is required.',
+        },
+        { field: 'items', fieldPath: ['items', 3, 'title'], rule: 'required', message: 'Too.' },
+        { field: 'titel', rule: 'unknownField', message: 'No field.' },
         { path: 'filter.status', rule: 'unknownOperator', message: 'No.' },
       ],
     });
@@ -363,6 +380,60 @@ describe('what is no outcome is thrown, as an SdkError that holds no body', () =
     expect(
       (await thrownBy(() => client.update('articles', { id: DOCUMENT.id, version: 1 }, {}))).reason,
     ).toBe('unexpectedShape');
+  });
+
+  // The way to a problem is read strictly (ADR 0170): a list of 1 to 16
+  // steps that starts at the field, each a name of 1 to 63 characters or a
+  // whole number from 0 to 9999.
+  test.each<[string, unknown]>([
+    ['no list', 'price.amount'],
+    ['an empty list', []],
+    ['more than 16 steps', ['price', ...Array.from({ length: 16 }, () => 0)]],
+    ['a first step that is a position', [0, 'price']],
+    ['a first step that is not the field', ['amount', 'price']],
+    ['an empty name', ['price', '']],
+    ['a name of 64 characters', ['price', 'a'.repeat(64)]],
+    ['a negative position', ['price', -1]],
+    ['a position past 9999', ['price', 10000]],
+    ['a position that is no whole number', ['price', 1.5]],
+    ['a position that is no number at all', ['price', Number.NaN]],
+    ['a step that is a list', ['price', ['amount']]],
+    ['a step that is an object', ['price', { toString: MARKER }]],
+    ['a step that is null', ['price', null]],
+    ['a step that is true', ['price', true]],
+  ])('a path to a problem that is %s: unexpectedShape', async (_name, fieldPath) => {
+    const { client } = answering(
+      400,
+      problem('VALIDATION_FAILED', {
+        problems: [{ field: 'price', fieldPath, rule: 'format', message: 'No.' }],
+      }),
+    );
+
+    expect((await thrownBy(() => client.create('articles', {}))).reason).toBe('unexpectedShape');
+  });
+
+  test.each<[string, Record<string, unknown>]>([
+    ['without a field', { fieldPath: ['price'] }],
+    ['beside the path of a query', { field: 'price', fieldPath: ['price'], path: 'filter.price' }],
+  ])('a path to a problem %s: unexpectedShape', async (_name, members) => {
+    const { client } = answering(
+      400,
+      problem('VALIDATION_FAILED', { problems: [{ ...members, rule: 'format', message: 'No.' }] }),
+    );
+
+    expect((await thrownBy(() => client.create('articles', {}))).reason).toBe('unexpectedShape');
+  });
+
+  test('the longest path the SDK reads: 16 steps, a name of 63 characters, the position 9999', async () => {
+    const fieldPath = ['price', 'a'.repeat(63), 9999, 0, ...Array.from({ length: 12 }, () => 'x')];
+    const { client } = answering(
+      400,
+      problem('VALIDATION_FAILED', {
+        problems: [{ field: 'price', fieldPath, rule: 'format', message: 'No.' }],
+      }),
+    );
+
+    expect(await client.create('articles', {})).toMatchObject({ problems: [{ fieldPath }] });
   });
 
   test('a list with one item that is no document is no list', async () => {

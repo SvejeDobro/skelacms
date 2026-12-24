@@ -16,6 +16,13 @@ export interface Done<Value> {
 export interface RequestProblem {
   /** The field, for a problem of a write. */
   readonly field?: string;
+  /**
+   * Where the problem is, when it is at a field of the collection or in
+   * the value of one (plan repository, ADR 0170): the name of the field,
+   * which is `field`, then names of members and positions in a list,
+   * counted from zero. A problem of a key that is no field has none.
+   */
+  readonly fieldPath?: readonly [string, ...(string | number)[]];
   /** The part of the request, for a problem of a query or of the request itself. */
   readonly path?: string;
   /** The locale, when the field is localized. */
