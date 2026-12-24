@@ -44,7 +44,7 @@ const rules = (answer: Answer): (string | undefined)[] =>
   (answer.body.errors ?? []).map((error) => error.extensions.rule);
 const problems = (answer: Answer): string[] =>
   (answer.body.errors?.[0]?.extensions.details?.problems ?? []).map(
-    (problem) => `${(problem as { field?: string }).field ?? problem.path ?? ''}: ${problem.rule}`,
+    (problem) => `${problem.field ?? problem.path ?? ''}: ${problem.rule}`,
   );
 
 const CREATE = `mutation($data: ArticleCreateInput!, $locale: String) { createArticle(data: $data, locale: $locale) { ${FIELDS} } }`;
@@ -346,6 +346,20 @@ describe('publish and unpublish', () => {
     expect(codes(answer)).toEqual(['VALIDATION_FAILED']);
     expect(problems(answer).length).toBeGreaterThan(0);
     expect((await read(created.id))?._status).toBe('draft');
+  });
+});
+
+describe('where a problem of a write is (ADR 0170)', () => {
+  test('the problems of a mutation are those of REST: a problem at a field carries the path to it', async () => {
+    const answer = await ask(CREATE, { data: { title: 'x'.repeat(201), status: 'idea' } });
+
+    expect(codes(answer)).toEqual(['VALIDATION_FAILED']);
+    expect(
+      (answer.body.errors?.[0]?.extensions.details?.problems ?? []).map(({ field, fieldPath }) => [
+        field,
+        fieldPath,
+      ]),
+    ).toEqual([['title', ['title']]]);
   });
 });
 

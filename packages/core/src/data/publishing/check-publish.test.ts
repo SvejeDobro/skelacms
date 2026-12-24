@@ -170,3 +170,22 @@ describe('what blocks a publish', () => {
     expect(JSON.stringify(result.problems)).not.toContain(marker);
   });
 });
+
+describe('where a problem is (ADR 0170)', () => {
+  test('every problem of a publish is at a field, and its path starts there', () => {
+    const { problems } = checkPublish({
+      collection: pages,
+      locales: ['hr', 'en', 'de'],
+      defaultLocale: 'hr',
+      main: { category: 'no such option' },
+      localized: new Map([['hr', { title: 'Naslov', slug: null }]]),
+    });
+
+    expect(
+      problems.map(({ field, fieldPath, locale, rule }) => [field, fieldPath, locale, rule]),
+    ).toEqual([
+      ['category', ['category'], undefined, 'option'],
+      ['slug', ['slug'], 'hr', 'required'],
+    ]);
+  });
+});

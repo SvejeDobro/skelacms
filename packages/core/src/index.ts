@@ -130,7 +130,7 @@ export type {
   SystemFields,
   WrittenDocument,
 } from './data/writes/written-document.ts';
-export type { WriteProblem } from './data/writes/check-write.ts';
+export type { FieldPath, WriteProblem } from './data/writes/check-write.ts';
 export type { WriteRule } from './data/writes/write-rule.ts';
 export { updateDocument } from './data/writes/update-document.ts';
 export { publishDocument } from './data/publishing/publish-document.ts';

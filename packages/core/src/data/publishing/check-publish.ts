@@ -76,6 +76,7 @@ export function checkPublish(publish: PublishToCheck): CheckedPublish {
       if (field.required === true || field.required === 'always') {
         problems.push({
           field: name,
+          fieldPath: [name],
           ...where,
           rule: 'required',
           message:
@@ -87,7 +88,7 @@ export function checkPublish(publish: PublishToCheck): CheckedPublish {
       return;
     }
     const found = checkStored(name, field, value);
-    if (found !== undefined) problems.push({ field: name, ...where, ...found });
+    if (found !== undefined) problems.push({ field: name, fieldPath: [name], ...where, ...found });
   };
 
   for (const [name, field] of fields) {

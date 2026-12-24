@@ -34,7 +34,15 @@ export interface Answer {
         rule?: string;
         retryAfter?: number;
         requestId?: string;
-        details?: { problems?: { path?: string; rule: string }[]; fields?: string[] };
+        details?: {
+          problems?: {
+            path?: string;
+            field?: string;
+            fieldPath?: (string | number)[];
+            rule: string;
+          }[];
+          fields?: string[];
+        };
       };
     }[];
     nextCursor?: string;
@@ -46,7 +54,13 @@ export interface Answer {
       collection?: string;
       field?: string;
       fields?: string[];
-      problems?: { path?: string; field?: string; locale?: string; rule: string }[];
+      problems?: {
+        path?: string;
+        field?: string;
+        fieldPath?: (string | number)[];
+        locale?: string;
+        rule: string;
+      }[];
     };
     requestId?: string;
   };
