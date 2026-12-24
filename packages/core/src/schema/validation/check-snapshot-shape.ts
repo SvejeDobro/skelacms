@@ -13,6 +13,9 @@ import Type from 'typebox';
 const strict = { additionalProperties: false } as const;
 const names = Type.Array(Type.String());
 
+/** A decimal as it is written; the same pattern as in the data layer, which this layer does not import. */
+const DECIMAL = '^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$';
+
 const Column = Type.Object(
   {
     key: Type.String(),
@@ -25,6 +28,10 @@ const Column = Type.Object(
       Type.Literal('bigint'),
       Type.Literal('boolean'),
       Type.Literal('timestamptz(3)'),
+      // `numeric(precision,scale)` (ADR 0150). The limits of the two numbers, the data layer checks.
+      Type.Unsafe<`numeric(${number},${number})`>(
+        Type.String({ pattern: '^numeric\\([1-9][0-9]?,(0|[1-9][0-9]?)\\)$' }),
+      ),
     ]),
     isNullable: Type.Boolean(),
     default: Type.Union([Type.Literal('uuidv7'), Type.Null()]),
@@ -61,6 +68,16 @@ const Check = Type.Union([
       column: Type.String(),
       min: Type.Optional(Type.String({ minLength: 24, maxLength: 24 })),
       max: Type.Optional(Type.String({ minLength: 24, maxLength: 24 })),
+    },
+    strict,
+  ),
+  // The limits of a decimal (ADR 0165), as text: a number of 38 digits is no JSON number.
+  Type.Object(
+    {
+      rule: Type.Literal('decimalRange'),
+      column: Type.String(),
+      min: Type.Optional(Type.String({ maxLength: 41, pattern: DECIMAL })),
+      max: Type.Optional(Type.String({ maxLength: 41, pattern: DECIMAL })),
     },
     strict,
   ),

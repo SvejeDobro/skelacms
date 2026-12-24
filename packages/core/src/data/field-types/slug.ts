@@ -19,6 +19,7 @@ export const slugData: DataPart<'slug'> = {
     { rule: 'maxLength', column, max: slugLimit(field) },
     { rule: 'slugFormat', column },
   ],
+  isSafeTypeChange: () => false,
   canBeIndexed: true,
   notStorable: () => undefined,
   // An empty slug is one to generate, or one nothing will fill in: never "no value" by itself.

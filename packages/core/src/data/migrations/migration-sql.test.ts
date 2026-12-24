@@ -1,13 +1,14 @@
 import { describe, expect, test } from 'vitest';
 
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import { diffStorageModels } from './diff-storage.ts';
+import { diffStorageModels, type StorageOperation } from './diff-storage.ts';
 import { renderMigrationSql } from './migration-sql.ts';
 import {
   ARTICLE_FIELDS,
   ARTICLES,
   articlesWith,
   modelOf,
+  withDecimals,
   withInstants,
   withMoney,
 } from './testing/storage-fixtures.ts';
@@ -634,5 +635,86 @@ describe('the limits of an instant', () => {
   ])('a limit that is no instant never reaches SQL: %j', (limit) => {
     expect(() => at({ min: limit })).toThrow(TypeError);
     expect(() => at({ max: limit })).toThrow(TypeError);
+  });
+});
+
+// Plan repository, ADR 0150, 0164, 0165. No field type builds this yet: the
+// model is put together by hand.
+describe('a numeric column and the limits of a decimal', () => {
+  const base = modelOf(ARTICLES);
+  const NAME = `"${ARTICLES.id}_fld_aaaaaaaa_range_check"`;
+  const weight = (field: { precision?: number; scale?: number; min?: string; max?: string }): string =>
+    sqlBetween(
+      base,
+      withDecimals(base, ARTICLES.id, { id: 'fld_aaaaaaaa', name: 'weight', precision: 10, scale: 2, ...field }),
+    );
+
+  test('the column with its precision and scale, and one constraint for both limits, in both schemas', () => {
+    const sql = weight({ min: '0.5', max: '100' });
+
+    expect(sql.split('ADD COLUMN "weight" numeric(10,2);')).toHaveLength(3);
+    expect(
+      sql.split(`CONSTRAINT ${NAME} CHECK ("weight" >= '0.50'::numeric AND "weight" <= '100.00'::numeric)`),
+    ).toHaveLength(3);
+  });
+
+  test.each([
+    [{ scale: 0, min: '-5', max: '7.0' }, `CHECK ("weight" >= '-5'::numeric AND "weight" <= '7'::numeric)`],
+    [{ scale: 5, min: '0.5' }, `CHECK ("weight" >= '0.50000'::numeric)`],
+    [{ max: '-1.5' }, `CHECK ("weight" <= '-1.50'::numeric)`],
+    [{ min: '-0.00' }, `CHECK ("weight" >= '0.00'::numeric)`],
+    [{ precision: 38, scale: 0, max: '9'.repeat(38) }, `CHECK ("weight" <= '${'9'.repeat(38)}'::numeric)`],
+  ])('a limit is written with exactly the digits after the point of its column: %j', (field, expected) => {
+    expect(weight(field)).toContain(expected);
+  });
+
+  test('no limit is no constraint', () => {
+    expect(weight({})).not.toContain('range_check');
+  });
+
+  const add = (check: { min?: string; max?: string }, decimals?: number): StorageOperation => ({
+    kind: 'addConstraint',
+    schema: 'content',
+    table: 'articles',
+    constraint: { kind: 'check', name: 'c', check: { rule: 'decimalRange', column: 'weight', ...check } },
+    ...(decimals === undefined ? {} : { decimals }),
+  });
+
+  test.each([
+    ['no decimal', { min: '1e3' }, 2],
+    ['a comma', { min: '2,5' }, 2],
+    ['SQL', { min: "0'); drop table content.articles; --" }, 2],
+    ['more digits after the point than the column has', { max: '2.555' }, 2],
+    ['more digits than any column has', { max: '9'.repeat(39) }, 0],
+    ['no limit at all', {}, 2],
+    ['a scale that is not known', { min: '1' }, undefined],
+  ])('a limit that is %s is not written', (_what, check, decimals) => {
+    expect(() => renderMigrationSql([add(check, decimals)])).toThrow(TypeError);
+  });
+
+  const retype = (to: string): StorageOperation => ({
+    kind: 'changeColumnType',
+    schema: 'content',
+    table: 'articles',
+    column: 'we"ight',
+    from: 'numeric(10,2)',
+    to: to as 'numeric(12,2)',
+  });
+
+  test('a change of the type: one statement, the name quoted, the type written from its two numbers', () => {
+    expect(renderMigrationSql([retype('numeric(12,4)')])).toBe(
+      'ALTER TABLE "content"."articles" ALTER COLUMN "we""ight" TYPE numeric(12,4);\n',
+    );
+  });
+
+  test.each([
+    'numeric(39,0)',
+    'numeric(5,6)',
+    'numeric(0,0)',
+    'numeric(12,4); drop table content.articles',
+    'numeric(12,4) using null',
+    'numeric(12, 4)',
+  ])('a type that is no numeric of a model is not written: %s', (type) => {
+    expect(() => renderMigrationSql([retype(type)])).toThrow(TypeError);
   });
 });

@@ -3,6 +3,7 @@ import type {
   FieldDefinitionByType,
   FieldType,
 } from '../../schema/field-definition.ts';
+import type { ColumnType } from '../migrations/storage-column.ts';
 import type { AnyReadPart } from '../reads/read-part.ts';
 
 import { booleanData } from './boolean.ts';
@@ -27,6 +28,16 @@ export const DATA_PARTS = {
   integer: integerData,
   boolean: booleanData,
 } satisfies { readonly [Type in FieldType]: DataPart<Type> };
+
+/**
+ * Whether a migration may change a column of the first type into one of
+ * the second: whether the part of some field type says that no row can
+ * refuse it and no stored value changes (plan repository, ADR 0164). The
+ * migration engine asks this and names no type.
+ */
+export function isSafeColumnTypeChange(from: ColumnType, to: ColumnType): boolean {
+  return Object.values(DATA_PARTS).some((part) => part.isSafeTypeChange(from, to));
+}
 
 /** How a query reads each field type: the `read` of every part, by type. */
 export const FIELD_READ_PARTS = {
