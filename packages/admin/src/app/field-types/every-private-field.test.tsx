@@ -75,7 +75,14 @@ function show(type: FieldType, isPrivate: boolean, saved: string, required: bool
       {withFormPart(field, (part, one) =>
         part.control({
           field: one,
-          shared: { label: 'Secret', value: saved, saved, onChange: () => undefined, problems: [] },
+          shared: {
+            label: 'Secret',
+            value: saved,
+            saved,
+            onChange: () => undefined,
+            problems: [],
+            placed: [],
+          },
           locale: 'en',
           timeZone: 'Europe/Zagreb',
           texts: en,

@@ -90,7 +90,9 @@ export const decimalForm: FormPart<'decimal'> = {
   // guess here would be saved as another number (`1.234` typed for a
   // thousand and more, in a language that groups thousands with a point).
   notSendable: (typed) =>
-    typed.length <= MAX_LENGTH && DECIMAL.test(typed) ? undefined : 'formatDecimal',
+    typed.length <= MAX_LENGTH && DECIMAL.test(typed)
+      ? undefined
+      : { rule: 'formatDecimal', at: [] },
   ruleOf: (rule) => (rule === 'format' ? 'formatDecimal' : rule),
   isLanguage: false,
   madeFrom: () => undefined,

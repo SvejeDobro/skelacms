@@ -47,6 +47,7 @@ function show(language: 'en' | 'hr', value: string, described = field): string[]
           saved: value,
           onChange: (next) => handed.push(next),
           problems: [],
+          placed: [],
         },
         locale: 'en',
         timeZone: 'Europe/Zagreb',
@@ -209,7 +210,7 @@ describe('what the browser stops a save for', () => {
     '--1',
     '1.2.3',
   ])('"%s" is no decimal: nothing is guessed', (typed) => {
-    expect(decimalForm.notSendable(typed, field)).toBe('formatDecimal');
+    expect(decimalForm.notSendable(typed, field)).toEqual({ rule: 'formatDecimal', at: [] });
   });
 
   test.each(['0', '-0', '2', '2.5', '-2.50', '0.001', '12345678901234567890123456789012345678'])(
@@ -220,7 +221,10 @@ describe('what the browser stops a save for', () => {
   );
 
   test('a text longer than any decimal is not tried against the pattern', () => {
-    expect(decimalForm.notSendable('1'.repeat(42), field)).toBe('formatDecimal');
+    expect(decimalForm.notSendable('1'.repeat(42), field)).toEqual({
+      rule: 'formatDecimal',
+      at: [],
+    });
   });
 
   test('only a decimal is stopped: every other type leaves its values to the server', () => {

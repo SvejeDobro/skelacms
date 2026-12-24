@@ -36,6 +36,12 @@ export interface TextFieldProps {
    * them. It is still text that is typed, and nothing is refused here.
    */
   readonly numeric?: 'whole' | 'decimal';
+  /**
+   * The id of the problems of the group the field is the first input of
+   * (`FieldGroup`), when the group has any: the field is invalid by them
+   * and described by them, beside its own.
+   */
+  readonly groupProblems?: string;
 }
 
 /**
@@ -52,13 +58,15 @@ export function TextField({
   problems = [],
   lang,
   numeric,
+  groupProblems,
 }: TextFieldProps) {
   return (
     <AriaTextField
       className={styles['field'] ?? ''}
       value={value}
       onChange={onChange}
-      isInvalid={problems.length > 0}
+      isInvalid={problems.length > 0 || groupProblems !== undefined}
+      {...(groupProblems === undefined ? {} : { 'aria-describedby': groupProblems })}
     >
       <Label className={styles['label'] ?? ''}>
         {label}

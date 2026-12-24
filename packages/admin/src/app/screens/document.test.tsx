@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { App } from '../app.tsx';
 import { createQueryClient } from '../data/query-client.ts';
 import { PREFERENCES_KEY } from '../storage/preferences.ts';
+import { en } from '../texts/en.ts';
 import { hr } from '../texts/hr.ts';
 import { FIELDS, formatList } from '../texts/texts.ts';
 
@@ -138,10 +139,11 @@ function open(
     publish?: Publish;
     unpublish?: Unpublish;
   } = {},
+  project: ProjectDescription = PROJECT,
 ): { history: RouterHistory } {
   const history = createMemoryHistory({ initialEntries: [address] });
   const client: AdminClient = {
-    collections: () => Promise.resolve(PROJECT),
+    collections: () => Promise.resolve(project),
     list: () => Promise.resolve({ ok: true, value: { documents: [] } }),
     read: calls.read ?? (() => ok(TEA)),
     create: calls.create ?? never,
@@ -591,6 +593,115 @@ describe('the problems of a refused save (ADR 0136, 0139)', () => {
     await screen.findByText('Saved.');
     expect(screen.queryByText('This is longer than the field allows.')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('the problems of a value of several inputs (ADR 0170, 0172)', () => {
+  // A collection with money in three currencies: an amount and a choice of currency.
+  const [articles] = PROJECT.collections;
+  if (articles === undefined) throw new Error('The project of this test has a collection.');
+  const withFee: ProjectDescription = {
+    ...PROJECT,
+    collections: [
+      {
+        ...articles,
+        fields: [
+          ...articles.fields.filter((one) => one.name === 'title'),
+          {
+            ...text,
+            name: 'fee',
+            type: 'money',
+            label: { en: 'Fee' },
+            required: false,
+            localized: false,
+            currencies: [
+              { code: 'EUR', decimals: 2 },
+              { code: 'JPY', decimals: 0 },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const PAID: AdminDocument = { ...TEA, fee: { amount: '500', currency: 'EUR' } };
+  const refused = (
+    problems: {
+      field: string;
+      fieldPath: [string, ...(string | number)[]];
+      rule: string;
+      message: string;
+    }[],
+  ) => vi.fn<Update>(() => Promise.resolve({ ok: false, code: 'VALIDATION_FAILED', problems }));
+  const openPaid = (update: Update) => open(PATH, { read: () => ok(PAID), update }, withFee);
+  const amount = () => screen.findByRole<HTMLInputElement>('textbox', { name: 'Amount' });
+  const describedBy = (element: HTMLElement): string =>
+    (element.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' | ');
+
+  test('a problem of the amount is said at the amount, and focus goes there', async () => {
+    openPaid(refused([{ field: 'fee', fieldPath: ['fee', 'amount'], rule: 'max', message: 's' }]));
+
+    await userEvent.clear(await amount());
+    await userEvent.type(await amount(), '6');
+    await save();
+
+    await screen.findByRole('alert');
+    expect((await amount()).getAttribute('aria-invalid')).toBe('true');
+    expect(describedBy(await amount())).toContain(en.problems.max);
+    expect(
+      screen.getByRole('combobox', { name: 'Currency' }).getAttribute('aria-invalid'),
+    ).toBeNull();
+    expect(document.activeElement).toBe(await amount());
+  });
+
+  test('a problem of the currency is said at the choice of currency, and focus goes there', async () => {
+    openPaid(
+      refused([{ field: 'fee', fieldPath: ['fee', 'currency'], rule: 'option', message: 's' }]),
+    );
+
+    await userEvent.clear(await amount());
+    await userEvent.type(await amount(), '6');
+    await save();
+
+    const currency = await screen.findByRole('combobox', {
+      name: 'Currency',
+      description: en.problems.option,
+    });
+    expect(currency.getAttribute('aria-invalid')).toBe('true');
+    expect((await amount()).getAttribute('aria-invalid')).toBeNull();
+    expect(document.activeElement).toBe(currency);
+  });
+
+  test('a problem of the whole value is said at the group, and focus goes to its first input, which reads it', async () => {
+    openPaid(refused([{ field: 'fee', fieldPath: ['fee'], rule: 'unknownMember', message: 's' }]));
+
+    await userEvent.clear(await amount());
+    await userEvent.type(await amount(), '6');
+    await save();
+
+    await screen.findByRole('alert');
+    const group = screen.getByRole('group', { name: 'Fee' });
+    expect(describedBy(group)).toContain(en.problems.unknownMember);
+    expect(describedBy(await amount())).toContain(en.problems.unknownMember);
+    expect((await amount()).getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(await amount());
+    expect(screen.getAllByText(en.problems.unknownMember)).toHaveLength(1);
+  });
+
+  test('what the browser itself stops is said at the amount, and nothing is sent', async () => {
+    const update = vi.fn<Update>(never);
+    openPaid(update);
+
+    // English: the comma is the other sign.
+    await userEvent.type(await amount(), ',5');
+    await save();
+
+    await screen.findByRole('alert');
+    expect(describedBy(await amount())).toContain(en.problems.formatDecimal);
+    expect(document.activeElement).toBe(await amount());
+    expect(update).not.toHaveBeenCalled();
   });
 });
 

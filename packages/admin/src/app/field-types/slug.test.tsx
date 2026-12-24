@@ -29,7 +29,14 @@ function show(texts: typeof en, labelOfField: (name: string) => string): HTMLEle
     <>
       {slugForm.control({
         field,
-        shared: { label: 'Code', value: '', saved: '', onChange: () => undefined, problems: [] },
+        shared: {
+          label: 'Code',
+          value: '',
+          saved: '',
+          onChange: () => undefined,
+          problems: [],
+          placed: [],
+        },
         locale: 'en',
         timeZone: 'Europe/Zagreb',
         texts,

@@ -7,6 +7,26 @@ import type { KnownRule } from '../texts/texts.ts';
 /** A value a save sends for a field: of one of the kinds the API takes (ADR 0154, 0170). */
 export type SentValue = string | number | boolean | Readonly<Record<string, string>>;
 
+/**
+ * A problem of a field, as its control is given it: the sentence, and where
+ * in the value it is, which is the `fieldPath` of the problem after the
+ * name of the field (plan repository, ADR 0170). Empty for a problem of the
+ * value as a whole.
+ */
+export interface PlacedProblem {
+  readonly at: readonly (string | number)[];
+  readonly sentence: string;
+}
+
+/**
+ * What a text of the form breaks that the browser stops a save for: the
+ * rule, and where in the value it is, as `at` of a placed problem.
+ */
+export interface Unsendable {
+  readonly rule: KnownRule;
+  readonly at: readonly string[];
+}
+
 /** What every control of the form is given, whatever its type. */
 export interface ControlValue {
   readonly label: string;
@@ -19,7 +39,15 @@ export interface ControlValue {
   readonly saved: string;
   readonly onChange: (value: string) => void;
   readonly requiredMark?: string;
+  /** What is wrong with the value, one sentence each: every problem of the field. */
   readonly problems: readonly string[];
+  /**
+   * The same problems, each with its place in the value. A control of
+   * several inputs says each at the input of its part, and what is at no
+   * part of its own at the whole control (ADR 0172). A control of one
+   * input has no use for it.
+   */
+  readonly placed: readonly PlacedProblem[];
 }
 
 export interface ControlProps<Type extends FieldType> {
@@ -78,8 +106,8 @@ export interface FormPart<Type extends FieldType> {
    */
   readonly asSent: (typed: string, field: FieldDescriptionByType[Type]) => SentValue;
   /**
-   * The rule a text of the form breaks that the browser itself stops a
-   * save for, before anything is sent, with a sentence at the field: what
+   * The rule a text of the form breaks, and where in the value, that the
+   * browser itself stops a save for, before anything is sent, with a sentence at the field: what
    * a wrong guess of the server's would save as another value (a decimal
    * typed with the wrong sign, ADR 0166). `() => undefined` for a type
    * whose values the server alone judges, which is the rule (ADR 0136).
@@ -88,7 +116,7 @@ export interface FormPart<Type extends FieldType> {
   readonly notSendable: (
     typed: string,
     field: FieldDescriptionByType[Type],
-  ) => KnownRule | undefined;
+  ) => Unsendable | undefined;
   /**
    * The rule the admin has a sentence for, from the rule a problem names.
    * A rule that reads differently for this type gets a name of its own.

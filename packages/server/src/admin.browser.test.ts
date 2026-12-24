@@ -262,7 +262,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - text: "Time zone: Europe/Zagreb."
         - group "Price":
           - text: Price
-          - paragraph: "A number with a point, for example 2.5. Decimals at most: 2."
+          - paragraph: "A number with a point, for example 2.5. Decimals at most: 2. 0.00 – 999999.99"
           - text: Amount in EUR
           - textbox "Amount in EUR"
         - group "Fee":
@@ -344,7 +344,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - text: "Time zone: Europe/Zagreb."
         - group "Price":
           - text: Price
-          - paragraph: "A number with a point, for example 2.5. Decimals at most: 2."
+          - paragraph: "A number with a point, for example 2.5. Decimals at most: 2. 0.00 – 999999.99"
           - text: Amount in EUR
           - textbox "Amount in EUR"
         - group "Fee":
@@ -628,6 +628,28 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       expect(admin.requests.length).toBe(sentBefore);
       expect(await admin.accessibilityProblems()).toEqual([]);
 
+      // What the server refuses is said at the input of its part (ADR 0170):
+      // a million euros is above the limit of the field, which the browser does not judge.
+      await amount.fill('1000000');
+      await form.getByRole('button', { name: 'Spremi' }).click();
+      // The sentence of the browser's own stop gives way to the server's.
+      await expect.poll(() => descriptionOf(amount)).not.toContain('više decimala');
+      expect(admin.requests.length).toBeGreaterThan(sentBefore);
+      expect(await amount.getAttribute('aria-invalid')).toBe('true');
+      expect(await isFocused(amount)).toBe(true);
+      expect(await descriptionOf(amount)).toMatchInlineSnapshot(
+        `"Ovo je iznad onoga što polje dopušta."`,
+      );
+      expect(await price.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- group "Cijena":
+          - text: Cijena
+          - paragraph: "Broj sa zarezom, na primjer 2,5. Decimala najviše: 2. 0,00 – 999999,99"
+          - text: Iznos u EUR
+          - textbox "Iznos u EUR" [invalid]: "1000000"
+          - paragraph: Ovo je iznad onoga što polje dopušta."
+      `);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
       await amount.fill('21,5');
       // Yen have no decimals: 1500 is 1500 of the smallest unit.
       await fee.getByRole('combobox', { name: 'Valuta' }).selectOption('JPY');
@@ -652,7 +674,8 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       expect(
         await form.getByRole('group', { name: 'Naknada' }).getByRole('combobox').inputValue(),
       ).toBe('JPY');
-      await done(admin);
+      // The one refused save is the one error the browser logged.
+      await done(admin, [/status of 400/]);
     });
 
     test('a browser that asks for Croatian gets the form, its refused save and the dialog in Croatian', async () => {

@@ -200,10 +200,10 @@ describe('what a save is stopped for before it is sent, by what was typed (ADR 0
     // The form holds the text the API would be sent: with the other sign
     // typed, that is a text with a comma, which is no decimal.
     expect(notSendable({ weight: '2,5' }, fields)).toEqual([
-      { field: 'weight', rule: 'formatDecimal' },
+      { field: 'weight', rule: 'formatDecimal', at: [] },
     ]);
     expect(notSendable({ weight: '1,234.5' }, fields)).toEqual([
-      { field: 'weight', rule: 'formatDecimal' },
+      { field: 'weight', rule: 'formatDecimal', at: [] },
     ]);
     expect(notSendable({ weight: '2.5' }, fields)).toEqual([]);
   });

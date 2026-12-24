@@ -99,18 +99,18 @@ export function emptyRequired(
 /**
  * What of the typed values the browser stops a save for besides an empty
  * required field (0166): by the name of the field, the rule its text
- * breaks. Only a value the editor changed is asked about: one that was not
+ * breaks and where in the value. Only a value the editor changed is asked about: one that was not
  * touched is not sent at all.
  */
 export function notSendable(
   changes: Readonly<Record<string, string | null>>,
   fields: readonly FieldDescription[],
-): { readonly field: string; readonly rule: KnownRule }[] {
+): { readonly field: string; readonly rule: KnownRule; readonly at: readonly string[] }[] {
   return fields.flatMap((field) => {
     const typed = changes[field.name];
     if (typed === undefined || typed === null) return [];
-    const rule = withFormPart(field, (part, one) => part.notSendable(typed, one));
-    return rule === undefined ? [] : [{ field: field.name, rule }];
+    const found = withFormPart(field, (part, one) => part.notSendable(typed, one));
+    return found === undefined ? [] : [{ field: field.name, ...found }];
   });
 }
 
