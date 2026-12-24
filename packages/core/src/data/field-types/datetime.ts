@@ -28,6 +28,7 @@ export const datetimeData: DataPart<'datetime'> = {
             ...(field.max === undefined ? {} : { max: field.max }),
           },
         ],
+  isSafeTypeChange: () => false,
   canBeIndexed: true,
   notStorable: () => undefined,
   emptyStringIsNoValue: false,

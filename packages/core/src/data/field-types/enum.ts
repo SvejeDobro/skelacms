@@ -16,6 +16,7 @@ export const enumData: DataPart<'enum'> = {
       values: field.options.map((option) => option.value).sort(compareText),
     },
   ],
+  isSafeTypeChange: () => false,
   canBeIndexed: true,
   notStorable: (field) =>
     field.options.some((option) => option.value.includes('\0'))

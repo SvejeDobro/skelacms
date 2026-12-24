@@ -2,7 +2,9 @@ import type { CollectionDefinition } from '../../../schema/collection-definition
 import type { FieldDefinition } from '../../../schema/field-definition.ts';
 import { articles } from '../../../testing/collections/articles/collection.ts';
 import { compareText } from '../../compare-text.ts';
+import { shortestDecimal } from '../../decimal.ts';
 import { furtherColumnKey, furtherColumnName, OBJECT_NAMES } from '../database-names.ts';
+import { numericColumnType } from '../storage-column.ts';
 import {
   buildStorageModel,
   type StorageColumn,
@@ -172,6 +174,64 @@ export function withInstants(
             column: field.name,
             ...(field.min === undefined ? {} : { min: field.min }),
             ...(field.max === undefined ? {} : { max: field.max }),
+          },
+        }));
+      return {
+        ...table,
+        columns: [...table.columns, ...columns].sort((left, right) =>
+          left.name === 'id' ? -1 : right.name === 'id' ? 1 : compareText(left.name, right.name),
+        ),
+        constraints: [...table.constraints, ...constraints].sort((left, right) =>
+          compareText(left.name, right.name),
+        ),
+      };
+    }),
+  };
+}
+
+export interface DecimalField {
+  readonly id: string;
+  readonly name: string;
+  readonly precision: number;
+  readonly scale: number;
+  /** As a definition may write it: `0.50` and `0.5` are one limit. */
+  readonly min?: string;
+  readonly max?: string;
+}
+
+/**
+ * A model with `numeric` columns added to the main tables of a collection,
+ * each with the limits of ADR 0150 in a `CHECK`, held in their shortest
+ * form (ADR 0165). Built by hand as `withMoney` is: no field type builds
+ * it yet. When `decimal` does, a test holds its model equal to this one.
+ */
+export function withDecimals(
+  model: StorageModel,
+  collectionId: string,
+  ...fields: DecimalField[]
+): StorageModel {
+  return {
+    ...model,
+    tables: model.tables.map((table) => {
+      if (table.key !== collectionId) return table;
+      const columns: StorageColumn[] = fields.map((field) => ({
+        key: field.id,
+        name: field.name,
+        type: numericColumnType(field.precision, field.scale),
+        isNullable: true,
+        default: null,
+        collation: null,
+      }));
+      const constraints: StorageConstraint[] = fields
+        .filter((field) => field.min !== undefined || field.max !== undefined)
+        .map((field) => ({
+          kind: 'check',
+          name: OBJECT_NAMES.range(collectionId, field.id),
+          check: {
+            rule: 'decimalRange',
+            column: field.name,
+            ...(field.min === undefined ? {} : { min: shortestDecimal(field.min) }),
+            ...(field.max === undefined ? {} : { max: shortestDecimal(field.max) }),
           },
         }));
       return {

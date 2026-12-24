@@ -4,7 +4,7 @@ import { CmsError } from '../../errors/cms-error.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import { quoteList } from '../../schema/validation/quote-list.ts';
 import { checkExpressionSql } from './migration-sql.ts';
-import { type CheckRule, checkColumns } from './storage-column.ts';
+import { type CheckRule, checkColumns, decimalsOfCheck } from './storage-column.ts';
 import { isLocaleTable, type StorageModel, type StorageTable } from './storage-model.ts';
 
 // A migration that the rows of a table refuse (plan repository, ADR 0158):
@@ -96,6 +96,13 @@ function inWords(check: CheckRule): string {
       ]
         .filter((limit) => limit !== undefined)
         .join(' and ');
+    case 'decimalRange':
+      return [
+        check.min === undefined ? undefined : `at least ${check.min}`,
+        check.max === undefined ? undefined : `at most ${check.max}`,
+      ]
+        .filter((limit) => limit !== undefined)
+        .join(' and ');
     case 'together':
       return 'all empty or all set';
   }
@@ -114,7 +121,7 @@ function queryFor(rule: Rule): string {
   if (rule.check !== undefined) {
     const row = isLocaleTable(rule.table) ? ['_document_id', '_locale'] : ['id'];
     // A CHECK lets a row pass when it cannot tell, and so does this.
-    return `SELECT ${names(row)} FROM ${table} WHERE NOT (${checkExpressionSql(rule.check)});`;
+    return `SELECT ${names(row)} FROM ${table} WHERE NOT (${checkExpressionSql(rule.check, decimalsOfCheck(rule.table.columns, rule.check))});`;
   }
   // A row with an empty value is outside a unique index.
   const set = rule.columns.map((column) => `${escapeIdentifier(column)} IS NOT NULL`);

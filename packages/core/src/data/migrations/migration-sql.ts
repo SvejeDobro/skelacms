@@ -1,9 +1,10 @@
 import { escapeIdentifier, escapeLiteral } from 'pg';
 
+import { decimalWithScale, fitsNumeric, isDecimal } from '../decimal.ts';
 import { isInstant } from '../instant.ts';
 import type { StorageOperation } from './diff-storage.ts';
 import type { ColumnDefault, GrantedRole, StorageColumn, StorageConstraint, StorageIndex, StorageSchema, StorageTable, TablePrivilege } from './storage-model.ts';
-import type { CheckRule, ColumnCollation, ColumnType } from './storage-column.ts';
+import { decimalsOfCheck, isNumericColumnType, numericOf, type CheckRule, type ColumnCollation, type ColumnType, type PlainColumnType } from './storage-column.ts';
 
 // SQL from the operations of a migration (plan repository, ADR 0050, 0053).
 //
@@ -24,7 +25,7 @@ const identifier = escapeIdentifier;
 /** The slug format of ADR 0053: lowercase ASCII letters, digits and single hyphens. */
 export const SLUG_PATTERN = '^[a-z0-9]+(-[a-z0-9]+)*$';
 
-const TYPES: Readonly<Record<ColumnType, string>> = {
+const TYPES: Readonly<Record<PlainColumnType, string>> = {
   uuid: 'uuid',
   text: 'text',
   date: 'date',
@@ -33,6 +34,20 @@ const TYPES: Readonly<Record<ColumnType, string>> = {
   boolean: 'boolean',
   'timestamptz(3)': 'timestamp(3) with time zone',
 };
+
+/**
+ * A column type as SQL. A `numeric` is written from its two whole numbers,
+ * read from the type by the one function that knows its form and its
+ * limits; nothing of the text of a model reaches the statement.
+ */
+function typeSql(type: ColumnType): string {
+  if (!isNumericColumnType(type)) return TYPES[type];
+  const numeric = numericOf(type);
+  if (numeric === undefined) {
+    throw new TypeError('A numeric column has a precision from 1 to 38 and a scale from 0 to it.');
+  }
+  return `numeric(${numeric.precision},${numeric.scale})`;
+}
 
 const DEFAULTS: Readonly<Record<ColumnDefault, string>> = {
   uuidv7: 'pg_catalog.uuidv7()',
@@ -65,14 +80,18 @@ const qualified = (schema: StorageSchema, name: string): string =>
 const list = (names: readonly string[]): string => names.map(identifier).join(', ');
 
 function columnSql(column: StorageColumn): string {
-  const parts = [identifier(column.name), TYPES[column.type]];
+  const parts = [identifier(column.name), typeSql(column.type)];
   if (column.collation !== null) parts.push(`COLLATE ${COLLATIONS[column.collation]}`);
   if (column.default !== null) parts.push(`DEFAULT ${DEFAULTS[column.default]}`);
   if (!column.isNullable) parts.push('NOT NULL');
   return parts.join(' ');
 }
 
-function constraintSql(schema: StorageSchema, constraint: StorageConstraint): string {
+function constraintSql(
+  schema: StorageSchema,
+  constraint: StorageConstraint,
+  decimals: number | undefined,
+): string {
   const name = `CONSTRAINT ${identifier(constraint.name)}`;
   switch (constraint.kind) {
     case 'primaryKey':
@@ -85,15 +104,18 @@ function constraintSql(schema: StorageSchema, constraint: StorageConstraint): st
       break;
   }
 
-  return `${name} CHECK (${checkExpressionSql(constraint.check)})`;
+  return `${name} CHECK (${checkExpressionSql(constraint.check, decimals)})`;
 }
 
 /**
  * What a CHECK holds a row to, as SQL: the text between the brackets of
  * the constraint. The runner writes the query that finds the rows a rule
  * refuses from this same text (plan repository, ADR 0158).
+ *
+ * `decimals` is for the limits of a decimal alone: the digits after the
+ * point of their column, with which each limit is written (ADR 0165).
  */
-export function checkExpressionSql(check: CheckRule): string {
+export function checkExpressionSql(check: CheckRule, decimals?: number): string {
   if (check.rule === 'together') {
     // "a IS NULL" is the same for every column: all empty or none (ADR 0156).
     const [first, ...others] = check.columns;
@@ -136,7 +158,31 @@ export function checkExpressionSql(check: CheckRule): string {
       if (limits.length === 0) throw new TypeError('A range in SQL has at least one limit.');
       return limits.join(' AND ');
     }
+    case 'decimalRange': {
+      if (decimals === undefined) {
+        throw new TypeError('The limits of a decimal are written with the scale of their column.');
+      }
+      const limits = [
+        check.min === undefined ? undefined : `${column} >= ${decimalLiteral(check.min, decimals)}`,
+        check.max === undefined ? undefined : `${column} <= ${decimalLiteral(check.max, decimals)}`,
+      ].filter((limit) => limit !== undefined);
+      if (limits.length === 0) throw new TypeError('A range in SQL has at least one limit.');
+      return limits.join(' AND ');
+    }
   }
+}
+
+/**
+ * A decimal as a literal of SQL, with exactly the digits after the point
+ * that its column has (plan repository, ADR 0165). Checked to be a decimal
+ * of at most 38 digits before it is written, and written through
+ * `escapeLiteral` all the same.
+ */
+function decimalLiteral(decimal: string, decimals: number): string {
+  if (!isDecimal(decimal) || !fitsNumeric(decimal, { precision: 38, scale: decimals })) {
+    throw new TypeError('A limit of a decimal in SQL is a decimal that fits its column.');
+  }
+  return `${escapeLiteral(decimalWithScale(decimal, decimals))}::numeric`;
 }
 
 /**
@@ -172,7 +218,13 @@ function indexSql(schema: StorageSchema, table: string, index: StorageIndex): st
 function createTableSql(table: StorageTable): string[] {
   const lines = [
     ...table.columns.map(columnSql),
-    ...table.constraints.map((constraint) => constraintSql(table.schema, constraint)),
+    ...table.constraints.map((constraint) =>
+      constraintSql(
+        table.schema,
+        constraint,
+        constraint.kind === 'check' ? decimalsOfCheck(table.columns, constraint.check) : undefined,
+      ),
+    ),
   ];
   const name = qualified(table.schema, table.name);
   return [
@@ -226,7 +278,13 @@ function operationSql(operation: StorageOperation): string[] {
       ];
     case 'addConstraint':
       return [
-        `ALTER TABLE ${qualified(operation.schema, operation.table)} ADD ${constraintSql(operation.schema, operation.constraint)};`,
+        `ALTER TABLE ${qualified(operation.schema, operation.table)} ADD ${constraintSql(operation.schema, operation.constraint, operation.decimals)};`,
+      ];
+    case 'changeColumnType':
+      // No USING: the change is one the type of the field calls safe, so
+      // every value is cast to the same number (ADR 0164).
+      return [
+        `ALTER TABLE ${qualified(operation.schema, operation.table)} ALTER COLUMN ${identifier(operation.column)} TYPE ${typeSql(operation.to)};`,
       ];
     case 'createIndex':
       return [indexSql(operation.schema, operation.table, operation.index)];

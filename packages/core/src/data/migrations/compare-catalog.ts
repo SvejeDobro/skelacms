@@ -2,8 +2,9 @@ import { SLUG_PATTERN } from './migration-sql.ts';
 import type { CatalogConstraint, CatalogIndex, CatalogRelation } from './read-catalog.ts';
 import type { ColumnDefault, StorageConstraint, StorageIndex, StorageModel, StorageTable } from './storage-model.ts';
 import { compareText } from '../compare-text.ts';
+import { compareDecimals, isDecimal, shortestDecimal } from '../decimal.ts';
 import { isInstant } from '../instant.ts';
-import { checkColumns, type CheckRule, type ColumnType } from './storage-column.ts';
+import { checkColumns, isNumericColumnType, type CheckRule, type ColumnType, type PlainColumnType } from './storage-column.ts';
 
 // The comparison of a database with a storage model (plan repository, ADR
 // 0050): the runner makes it before and after every migration, and the
@@ -25,7 +26,7 @@ import { checkColumns, type CheckRule, type ColumnType } from './storage-column.
 // the database about; functions and types; comments.
 
 /** How format_type writes each type of a model. */
-const TYPES: Readonly<Record<ColumnType, string>> = {
+const TYPES: Readonly<Record<PlainColumnType, string>> = {
   uuid: 'uuid',
   text: 'text',
   date: 'date',
@@ -34,6 +35,9 @@ const TYPES: Readonly<Record<ColumnType, string>> = {
   boolean: 'boolean',
   'timestamptz(3)': 'timestamp(3) with time zone',
 };
+
+/** A `numeric(10,2)` is written by format_type as the model writes it. */
+const typeAsPrinted = (type: ColumnType): string => (isNumericColumnType(type) ? type : TYPES[type]);
 
 /** How PostgreSQL writes each default of a model back, with and without the schema. */
 const DEFAULTS: Readonly<Record<ColumnDefault, readonly string[]>> = {
@@ -200,40 +204,59 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
     return Number.isSafeInteger(value) ? { value, end: at + found[0].length } : undefined;
   };
 
+  /** The limits of one column, either or both, as our SQL writes them: the lower first. */
+  interface Limits<Value> {
+    readonly column: string;
+    readonly min?: Value;
+    readonly max?: Value;
+  }
+
   // One limit, "c >= 1", from a position; where it ends, and which limit it is.
-  const limit = (at: number): { min?: number; max?: number; column: string; end: number } | undefined => {
+  const limit = <Value>(
+    at: number,
+    read: (at: number) => { value: Value; end: number } | undefined,
+  ): (Limits<Value> & { end: number }) | undefined => {
     const column = readIdentifier(definition, at);
     if (column === undefined) return undefined;
     const isMin = definition.startsWith(' >= ', column.end);
     if (!isMin && !definition.startsWith(' <= ', column.end)) return undefined;
-    const number = wholeNumber(column.end + ' >= '.length);
-    if (number === undefined) return undefined;
+    const found = read(column.end + ' >= '.length);
+    if (found === undefined) return undefined;
     return {
       column: column.value,
-      end: number.end,
-      ...(isMin ? { min: number.value } : { max: number.value }),
+      end: found.end,
+      ...(isMin ? { min: found.value } : { max: found.value }),
     };
   };
 
-  const range = (): CheckRule | undefined => {
+  // One limit or two of one column, each value read by `read`. Any other
+  // text is not read: a difference.
+  const limits = <Value>(
+    read: (at: number) => { value: Value; end: number } | undefined,
+  ): Limits<Value> | undefined => {
     const one = skip(definition, 0, 'CHECK ((');
-    const only = one === undefined ? undefined : limit(one);
+    const only = one === undefined ? undefined : limit(one, read);
     if (only !== undefined && definition.slice(only.end) === '))') {
       return only.min === undefined
-        ? { rule: 'range', column: only.column, ...(only.max === undefined ? {} : { max: only.max }) }
-        : { rule: 'range', column: only.column, min: only.min };
+        ? { column: only.column, ...(only.max === undefined ? {} : { max: only.max }) }
+        : { column: only.column, min: only.min };
     }
     const two = skip(definition, 0, 'CHECK (((');
-    const first = two === undefined ? undefined : limit(two);
+    const first = two === undefined ? undefined : limit(two, read);
     const and = first === undefined ? undefined : skip(definition, first.end, ') AND (');
-    const second = and === undefined ? undefined : limit(and);
+    const second = and === undefined ? undefined : limit(and, read);
     if (first === undefined || second === undefined) return undefined;
     if (definition.slice(second.end) !== ')))') return undefined;
     // Our SQL writes the lower limit first, on one column.
     if (first.min === undefined || second.max === undefined || first.column !== second.column) {
       return undefined;
     }
-    return { rule: 'range', column: first.column, min: first.min, max: second.max };
+    return { column: first.column, min: first.min, max: second.max };
+  };
+
+  const range = (): CheckRule | undefined => {
+    const found = limits(wholeNumber);
+    return found === undefined ? undefined : { rule: 'range', ...found };
   };
 
   // An instant as a session in UTC with the ISO date style writes it back
@@ -250,44 +273,31 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
     return isInstant(value) ? { value, end: at + found[0].length } : undefined;
   };
 
-  const instantLimit = (
-    at: number,
-  ): { min?: string; max?: string; column: string; end: number } | undefined => {
-    const column = readIdentifier(definition, at);
-    if (column === undefined) return undefined;
-    const isMin = definition.startsWith(' >= ', column.end);
-    if (!isMin && !definition.startsWith(' <= ', column.end)) return undefined;
-    const moment = instant(column.end + ' >= '.length);
-    if (moment === undefined) return undefined;
-    return {
-      column: column.value,
-      end: moment.end,
-      ...(isMin ? { min: moment.value } : { max: moment.value }),
-    };
+  const instantRange = (): CheckRule | undefined => {
+    const found = limits(instant);
+    return found === undefined ? undefined : { rule: 'instantRange', ...found };
   };
 
-  const instantRange = (): CheckRule | undefined => {
-    const one = skip(definition, 0, 'CHECK ((');
-    const only = one === undefined ? undefined : instantLimit(one);
-    if (only !== undefined && definition.slice(only.end) === '))') {
-      return only.min === undefined
-        ? {
-            rule: 'instantRange',
-            column: only.column,
-            ...(only.max === undefined ? {} : { max: only.max }),
-          }
-        : { rule: 'instantRange', column: only.column, min: only.min };
-    }
-    const two = skip(definition, 0, 'CHECK (((');
-    const first = two === undefined ? undefined : instantLimit(two);
-    const and = first === undefined ? undefined : skip(definition, first.end, ') AND (');
-    const second = and === undefined ? undefined : instantLimit(and);
-    if (first === undefined || second === undefined) return undefined;
-    if (definition.slice(second.end) !== ')))') return undefined;
-    if (first.min === undefined || second.max === undefined || first.column !== second.column) {
-      return undefined;
-    }
-    return { rule: 'instantRange', column: first.column, min: first.min, max: second.max };
+  // A decimal as PostgreSQL writes a numeric constant back (ADR 0165),
+  // measured on PostgreSQL 18: bare when it has a point and no sign (0.50),
+  // quoted with its type otherwise ('-1.50'::numeric, '100'::numeric), and
+  // a whole number that was written without quotes in brackets
+  // ((100)::numeric). The value is kept in its shortest form: the limits
+  // are compared by value, and the digits after the point that a constraint
+  // was written with are no part of it. Any other form is no decimal here.
+  const decimal = (at: number): { value: string; end: number } | undefined => {
+    const found =
+      /^(?:([0-9]{1,39}\.[0-9]{1,38})(?![0-9.])|'(-?[0-9]{1,39}(?:\.[0-9]{1,38})?)'::numeric|\((-?[0-9]{1,38})\)::numeric)/.exec(
+        definition.slice(at),
+      );
+    const text = found?.[1] ?? found?.[2] ?? found?.[3];
+    if (found === null || text === undefined || !isDecimal(text)) return undefined;
+    return { value: shortestDecimal(text), end: at + found[0].length };
+  };
+
+  const decimalRange = (): CheckRule | undefined => {
+    const found = limits(decimal);
+    return found === undefined ? undefined : { rule: 'decimalRange', ...found };
   };
 
   // One pair, "(a IS NULL) = (b IS NULL)", from a position.
@@ -333,6 +343,7 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
     oneOf() ??
     range() ??
     instantRange() ??
+    decimalRange() ??
     together()
   );
 }
@@ -392,6 +403,16 @@ function describeConstraint(table: StorageTable, constraint: StorageConstraint):
           (check.max === undefined ? '' : ' not after ' + check.max)
         );
       }
+      if (check.rule === 'decimalRange') {
+        return (
+          'a check that ' +
+          check.column +
+          ' is' +
+          (check.min === undefined ? '' : ' at least ' + check.min) +
+          (check.min !== undefined && check.max !== undefined ? ' and' : '') +
+          (check.max === undefined ? '' : ' at most ' + check.max)
+        );
+      }
       return 'a check that ' + check.column + ' is one of ' + JSON.stringify(check.values);
     }
   }
@@ -415,6 +436,18 @@ function sameRule(found: CheckRule | undefined, expected: CheckRule): boolean {
   if (expected.rule === 'instantRange') {
     return (
       found.rule === 'instantRange' && found.min === expected.min && found.max === expected.max
+    );
+  }
+  if (expected.rule === 'decimalRange') {
+    // By value, exactly: 0.5 and 0.50 are one limit, 0.50 and 0.51 are two (ADR 0165).
+    const sameLimit = (left: string | undefined, right: string | undefined): boolean =>
+      left === undefined || right === undefined
+        ? left === right
+        : isDecimal(left) && isDecimal(right) && compareDecimals(left, right) === 0;
+    return (
+      found.rule === 'decimalRange' &&
+      sameLimit(found.min, expected.min) &&
+      sameLimit(found.max, expected.max)
     );
   }
   if (expected.rule === 'oneOf') {
@@ -615,9 +648,13 @@ function compareTable(table: StorageTable, relation: CatalogRelation): string[] 
   }
   for (const [expected, found] of columns.both) {
     const name = 'the column ' + where + '.' + expected.name;
-    if (found.type !== TYPES[expected.type]) {
+    if (found.type !== typeAsPrinted(expected.type)) {
       differences.push(
-        name + ' has the type ' + found.type + ', and the snapshot says ' + TYPES[expected.type],
+        name +
+          ' has the type ' +
+          found.type +
+          ', and the snapshot says ' +
+          typeAsPrinted(expected.type),
       );
     }
     if (found.collation !== expected.collation) {
