@@ -377,7 +377,7 @@ describe('a save (ADR 0058, 0097, 0135)', () => {
 
 describe('the problems of a refused save (ADR 0136, 0139)', () => {
   const refused = (
-    problems: { field?: string; locale?: string; rule: string; message: string }[],
+    problems: { field?: string; path?: string; locale?: string; rule: string; message: string }[],
   ) => vi.fn<Update>(() => Promise.resolve({ ok: false, code: 'VALIDATION_FAILED', problems }));
 
   test('each is shown at its field, in a sentence chosen by the rule, and focus goes to the first', async () => {
@@ -506,6 +506,51 @@ describe('the problems of a refused save (ADR 0136, 0139)', () => {
     expect(alert.textContent).toMatch(/title: \(en\) This field must have a value\./);
     expect(alert.textContent).toMatch(/The server could not read what was sent\./);
     expect(document.activeElement).toBe(alert);
+  });
+
+  test('a refusal of the whole body for a key or a depth is said in a sentence of ours, at the top (ADR 0179)', async () => {
+    open(PATH, {
+      update: refused([
+        {
+          path: 'body',
+          rule: 'forbiddenKey',
+          message: 'The body holds a key that is never accepted.',
+        },
+        { path: 'body', rule: 'depth', message: 'The body nests more than 32 levels deep.' },
+      ]),
+    });
+
+    await userEvent.type(await field(/^Title/), '!');
+    await save();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(en.problems.bodyForbiddenKey);
+    expect(alert.textContent).toContain(en.problems.bodyDepth);
+    expect(alert.textContent).not.toContain('The body holds');
+    expect(alert.textContent).not.toContain('32 levels');
+    expect(document.activeElement).toBe(alert);
+  });
+
+  test('the same rules at another place, and another rule at the body, keep the words they had', async () => {
+    open(PATH, {
+      update: refused([
+        // A key of the document itself that is never a field.
+        { field: 'constructor', rule: 'forbiddenKey', message: 'm1' },
+        { path: 'body', rule: 'json', message: 'The body is not JSON.' },
+        { path: 'body', rule: 'number', message: 'A number in the body.' },
+        { path: 'query.filter', rule: 'forbiddenKey', message: 'The filter holds a key.' },
+      ]),
+    });
+
+    await userEvent.type(await field(/^Title/), '!');
+    await save();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(en.problems.forbiddenKey);
+    expect(alert.textContent).toContain('The body is not JSON.');
+    expect(alert.textContent).toContain('A number in the body.');
+    expect(alert.textContent).not.toContain(en.problems.bodyForbiddenKey);
+    expect(alert.textContent).not.toContain(en.problems.bodyDepth);
   });
 
   test('a value another document has is said at its field', async () => {

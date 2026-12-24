@@ -243,17 +243,28 @@ describe('a key that is never accepted (ADR 0151, 0174, 0176)', () => {
     },
   );
 
-  test('__proto__: the body that holds it is no body of ours, in REST and in a variable; in a literal the scalar refuses it', async () => {
+  test('__proto__: the body that holds it is refused whole, for a key and at no field, in REST and in a variable (ADR 0179); in a literal the scalar refuses it', async () => {
     const before = await total();
     const rest = await createWith('payload', '{"a": {"__proto__": {"admin": true}}}');
     expect(rest.status).toBe(400);
-    expect(problems(rest)).toEqual(['body: json']);
+    expect(problems(rest)).toEqual(['body: forbiddenKey']);
+    expect(JSON.stringify(rest.body)).toContain('The body holds a key that is never accepted.');
 
     const variable = await post(
       GRAPHQL,
       `{"query": ${JSON.stringify(CREATE)}, "variables": {"data": {"name": "p", "payload": {"__proto__": {"admin": true}}}}}`,
     );
     expect(variable.status).toBe(400);
+    expect(problems(variable)).toEqual(['body: forbiddenKey']);
+    // The same for the filter of a URL, at its own place.
+    const inUrl = await server.call(
+      `${SAMPLES}?filter=${encodeURIComponent('{"payload":{"__proto__":{"null":true}}}')}`,
+    );
+    expect(inUrl.status).toBe(400);
+    expect(problems(inUrl)).toEqual(['query.filter: forbiddenKey']);
+    for (const answer of [rest, variable, inUrl]) {
+      expect(JSON.stringify(answer.body)).not.toMatch(/__proto__|admin/);
+    }
 
     const literal = await createByLiteral('payload', '{ a: { __proto__: { admin: true } } }');
     expect(literal.status).toBe(422);

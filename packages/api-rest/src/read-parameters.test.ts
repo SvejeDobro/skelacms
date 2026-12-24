@@ -149,14 +149,35 @@ describe('the parameters of a GET (ADR 0099)', () => {
       '',
       '{',
       "{'title':1}",
-      '{"__proto__":{"isAdmin":true}}',
-      '{"title":{"__proto__":{"eq":"x"}}}',
-      '{"constructor":{"prototype":{"isAdmin":true}}}',
-      '{"or":[{"constructor":{"prototype":{}}}]}',
+      '{"__proto__":{"isAdmin":true}',
+      "{'constructor':{'prototype':{}}}",
     ])('%s is refused as no JSON, and nothing of it is repeated', (filter) => {
       expect(refusal(() => readFromUrl({ filter }, refuse))).toEqual([400, 'query.filter', 'json']);
       expect(({} as { isAdmin?: boolean }).isAdmin).toBeUndefined();
     });
+
+    test.each([
+      '{"__proto__":{"isAdmin":true}}',
+      '{"title":{"__proto__":{"eq":"x"}}}',
+      '{"constructor":{"prototype":{"isAdmin":true}}}',
+      '{"or":[{"constructor":{"prototype":{}}}]}',
+    ])(
+      '%s is JSON with a key that is never accepted, and the answer says so and names no key (ADR 0179)',
+      (filter) => {
+        let message = '';
+        const said: typeof refuse = (status, path, rule, text) => {
+          message = text;
+          return refuse(status, path, rule, text);
+        };
+        expect(refusal(() => readFromUrl({ filter }, said))).toEqual([
+          400,
+          'query.filter',
+          'forbiddenKey',
+        ]);
+        expect(message).toBe('The filter holds a key that is never accepted.');
+        expect(({} as { isAdmin?: boolean }).isAdmin).toBeUndefined();
+      },
+    );
 
     test.each([
       ['{"views":{"eq":1e400}}', 'number'],
