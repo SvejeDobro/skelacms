@@ -99,6 +99,9 @@ export const hr: Texts<'hr'> = {
   timeZoneUnknown:
     'Ovaj preglednik ne poznaje vremensku zonu {zone}. Vremena se prikazuju i upisuju u UTC-u.',
   decimalHint: 'Broj sa zarezom, na primjer {example}. Decimala najviše: {count}.',
+  jsonPublishedWhole: 'Sve što ovdje upišeš objavljuje se, u cijelosti.',
+  jsonHint:
+    'JSON: objekt u { } ili lista u [ ]. Nakon spremanja ključevi se mogu vratiti drugim redoslijedom.',
   decimalWholeHint: 'Cijeli broj, bez decimala.',
   moneyAmount: 'Iznos',
   moneyAmountIn: 'Iznos u {currency}',
@@ -124,6 +127,15 @@ export const hr: Texts<'hr'> = {
     precision: 'Ovo ima više znamenki ispred zareza nego što polje prima.',
     moneyDecimals: 'Ovo ima više decimala nego što valuta ima.',
     range: 'Ovaj iznos je veći nego što iznos može biti.',
+    jsonSyntax: 'Ovo nije JSON. Provjeri navodnike, zareze i zagrade.',
+    jsonNumber:
+      'Neki broj ovdje ne može se točno spremiti: ima previše znamenki ili je prevelik. Stavi ga u navodnike da ostane kako je napisan.',
+    jsonType: 'Vrijednost mora biti objekt u { } ili lista u [ ].',
+    jsonForbiddenKey: 'Ključevi "__proto__", "constructor" i "prototype" ne mogu se spremiti.',
+    jsonInvalidText:
+      'Neki tekst ili ključ ovdje sadrži znak koji se ne može spremiti. Upiši ga ponovno.',
+    jsonTooLarge: 'Ovo je veće nego što polje prima.',
+    jsonDepth: 'Ovo je ugniježđeno dublje od 10 razina.',
     unknownMember: 'Poslužitelj nije mogao pročitati što je poslano.',
     min: 'Ovo je ispod onoga što polje dopušta.',
     max: 'Ovo je iznad onoga što polje dopušta.',

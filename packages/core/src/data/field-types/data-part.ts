@@ -26,6 +26,7 @@ export interface ValueKindByType {
   readonly decimal: 'text';
   readonly boolean: 'boolean';
   readonly money: 'object';
+  readonly json: 'json';
 }
 
 /**

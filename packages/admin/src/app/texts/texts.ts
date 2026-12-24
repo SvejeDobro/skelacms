@@ -117,6 +117,10 @@ export interface Texts<Language extends UiLanguage> {
   readonly timeZoneUnknown: string;
   /** Under a decimal: how it is typed. `{count}` (`COUNT`) is how many decimals it may have, `{example}` (`EXAMPLE`) one written out. */
   readonly decimalHint: string;
+  /** Beside a json field that is not private: nothing inside it is left out of what is published (ADR 0151). */
+  readonly jsonPublishedWhole: string;
+  /** What a json field takes, and that the server writes it back in its own order (ADR 0177). */
+  readonly jsonHint: string;
   /** Under a decimal that has no decimals. */
   readonly decimalWholeHint: string;
   /** The labels of the two inputs of money. `{currency}` (`CURRENCY`) is the code of the only currency of a field. */
@@ -169,6 +173,13 @@ export type KnownRule =
   | 'moneyDecimals'
   | 'range'
   | 'unknownMember'
+  | 'jsonSyntax'
+  | 'jsonNumber'
+  | 'jsonType'
+  | 'jsonForbiddenKey'
+  | 'jsonInvalidText'
+  | 'jsonTooLarge'
+  | 'jsonDepth'
   | 'min'
   | 'max'
   | 'generated'

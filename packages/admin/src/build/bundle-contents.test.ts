@@ -63,6 +63,36 @@ describe('the origin of a module', () => {
   });
 });
 
+describe('the packages of the workspace whose code runs in the browser (ADR 0141, 0178)', () => {
+  // As vite.config.ts lists them.
+  const browser = {
+    directories: [
+      ...own.directories,
+      join(admin, '..', 'sdk', 'src') + '/',
+      join(admin, '..', 'json-text', 'src') + '/',
+    ],
+    files: own.files,
+  };
+  const scan = join(admin, '..', 'json-text', 'src', 'scan-json-text.ts');
+
+  test('the scan of JSON text is ours, by the directory of its package', () => {
+    expect(originOf(scan, browser)).toEqual({ kind: 'ours' });
+    expect(originOf(join(admin, '..', 'json-text', 'src', 'index.ts'), browser)).toEqual({
+      kind: 'ours',
+    });
+  });
+
+  test('without that directory on the list its code is of unknown origin, and so is everything of the package outside its source', () => {
+    expect(originOf(scan, own).kind).toBe('unknown');
+    expect(originOf(join(admin, '..', 'json-text', 'package.json'), browser).kind).toBe('unknown');
+    expect(originOf(join(admin, '..', 'json-text', 'src', 'made-up.ts'), browser).kind).toBe(
+      'unknown',
+    );
+    // The core is on no list: the admin takes types from it, and no code (ADR 0136).
+    expect(originOf(join(admin, '..', 'core', 'src', 'index.ts'), browser).kind).toBe('unknown');
+  });
+});
+
 describe('the build of the admin', () => {
   const built = (plugins: Plugin[] = []) =>
     build({
@@ -101,6 +131,29 @@ describe('the build of the admin', () => {
     expect(virtualModules).toEqual([
       { id: '\0rolldown/runtime.js', license: 'MIT', reason: expect.any(String) as unknown },
     ]);
+  }, 60_000);
+
+  test('holds the scan of JSON text from its source in the workspace, and no code of the core or of the server', async () => {
+    const result = await built();
+    const modules = [result]
+      .flat()
+      .flatMap((one) => ('output' in one ? one.output : []))
+      .flatMap((file) => (file.type === 'chunk' ? Object.keys(file.modules) : []));
+    const fromWorkspace = (name: string): string[] =>
+      modules.filter((id) => id.startsWith(join(admin, '..', name) + '/'));
+
+    expect(fromWorkspace('json-text')).toEqual(
+      expect.arrayContaining([join(admin, '..', 'json-text', 'src', 'scan-json-text.ts')]),
+    );
+    // Every one of its modules is under the directory the check knows.
+    expect(
+      fromWorkspace('json-text').filter(
+        (id) => !id.startsWith(join(admin, '..', 'json-text', 'src') + '/'),
+      ),
+    ).toEqual([]);
+    for (const other of ['core', 'server', 'api-rest', 'api-graphql', 'cli']) {
+      expect(fromWorkspace(other), other).toEqual([]);
+    }
   }, 60_000);
 
   // React Aria brings its texts in 34 languages; the admin has two (ADR

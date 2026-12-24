@@ -186,6 +186,13 @@ export function validateCollections(
             `so it must always have a value. Set "required: 'always'" on it.`,
         );
       }
+      if (titleField !== undefined && validationPartOf(titleField.type)?.canBeTitle === false) {
+        report(
+          'titleField',
+          ERROR_CODES.CONFIG_TITLE_FIELD_TYPE,
+          `"${collection.titleField}" is a field of type "${titleField.type}", whose value is no title: a list could not show it as one line. Name a field of another type.`,
+        );
+      }
       if (reachesPublished && titleField?.private === true) {
         report(
           'titleField',

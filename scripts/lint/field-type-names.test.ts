@@ -33,6 +33,12 @@ const NOT_A_FIELD_TYPE: Readonly<Record<string, Readonly<Record<string, string>>
   'packages/core/src/data/reads/check-value.ts': {
     "if (part.kind === 'boolean') {":
       'The kind of a value (ADR 0154), which has the name of the one field type of that kind.',
+    "if (part.kind === 'json') {":
+      'The kind of a value (ADR 0174), which has the name of the one field type of that kind.',
+  },
+  'packages/core/src/data/writes/written-document.ts': {
+    "if (part.kind === 'json') {":
+      'The kind of a value (ADR 0174): how a value that is JSON is given to a statement and read from a column.',
   },
 };
 

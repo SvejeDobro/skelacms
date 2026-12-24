@@ -6,8 +6,9 @@ import type { FieldDefinition } from '../../schema/field-definition.ts';
 import type { InferDocument } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
 import { storedAs } from '../document-values.ts';
-import { type FieldValue, hasKind, type ScalarKind } from '../value-kind.ts';
+import { type FieldValue, hasKind, type JsonValue, type ScalarKind } from '../value-kind.ts';
 import { hasInstantForm } from '../instant.ts';
+import { jsonFromText, jsonText } from '../json-value.ts';
 import { instantText } from '../instant-sql.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
 import { columnName, furtherColumnName } from '../migrations/database-names.ts';
@@ -88,7 +89,14 @@ export function columnsOf(
     Object.assign(
       target,
       withDataPart<Record<string, unknown>>(field, (part) => {
-        if (part.members === undefined) return { [column]: value };
+        if (part.members === undefined) {
+          // JSON is given to the statement as its text and cast there: the
+          // driver would make a list a PostgreSQL array (ADR 0174).
+          if (part.kind === 'json') {
+            return { [column]: hasKind('json', value) ? jsonAsBound(value) : value };
+          }
+          return { [column]: value };
+        }
         const columns = columnsOfField(name, field);
         if (value === null) {
           return Object.fromEntries(columns.map((one) => [one.column, null]));
@@ -106,13 +114,20 @@ export function columnsOf(
   return { main, localized };
 }
 
+/** A value that is JSON as a statement is given it: its text, cast to the type of the column. */
+function jsonAsBound(value: JsonValue) {
+  return sql`CAST(${jsonText(value)} AS jsonb)`;
+}
+
 /** One column of a field: its name, and how the value in it is read. */
 export interface FieldColumn {
   readonly column: string;
   /** The member of the value the column holds, or null when the column holds the value itself. */
   readonly member: string | null;
-  /** The kind of what the column holds. */
+  /** The kind of what the statement reads from the column. */
   readonly kind: ScalarKind;
+  /** Whether that is the JSON text of the value, which is parsed where it is read (ADR 0174). */
+  readonly isJsonText: boolean;
   readonly selectedAs: ReadPart<ScalarKind>['selectedAs'];
 }
 
@@ -130,7 +145,12 @@ export function columnsOfField(name: string, field: FieldDefinition): readonly F
       if (part.kind === 'object') {
         throw new TypeError('A type whose value is an object says the members of the value.');
       }
-      return [{ column: first, member: null, kind: part.kind, selectedAs: part.read.selectedAs }];
+      const { selectedAs } = part.read;
+      // JSON is read as its text, and parsed where the value is made (ADR 0174).
+      if (part.kind === 'json') {
+        return [{ column: first, member: null, kind: 'text', isJsonText: true, selectedAs }];
+      }
+      return [{ column: first, member: null, kind: part.kind, isJsonText: false, selectedAs }];
     }
     return part.members.list.map((member) => {
       const read = READ_PARTS[member.type];
@@ -138,6 +158,7 @@ export function columnsOfField(name: string, field: FieldDefinition): readonly F
         column: member.suffix === null ? first : furtherColumnName(first, member.suffix),
         member: member.name,
         kind: read.kind,
+        isJsonText: false,
         selectedAs: read.selectedAs,
       };
     });
@@ -158,7 +179,11 @@ export function fieldValue(
 ): FieldValue | null {
   const columns = columnsOfField(name, field);
   const [only] = columns;
-  if (only?.member === null) return storedAs(only.kind, row[only.column]);
+  if (only?.member === null) {
+    if (!only.isJsonText) return storedAs(only.kind, row[only.column]);
+    const text = storedAs('text', row[only.column]);
+    return text === null ? null : jsonFromText(text);
+  }
   const joined = withDataPart(field, (part) => part.read.parts?.joined);
   if (joined === undefined) {
     throw new TypeError('A type whose value is held in several columns says how they are joined.');

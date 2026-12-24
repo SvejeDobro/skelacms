@@ -110,4 +110,5 @@ export const textValidation: ValidationPart<'text'> = {
   // The value of a sort key goes into a cursor, so its length has a bound.
   isSortableAsWritten: ({ maxLength }) =>
     typeof maxLength === 'number' && maxLength <= MAX_SORTABLE_TEXT_LENGTH,
+  canBeTitle: true,
 };

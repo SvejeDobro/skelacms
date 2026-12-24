@@ -120,4 +120,5 @@ export const decimalValidation: ValidationPart<'decimal'> = {
   takesIndex: () => true,
   isSearchable: false,
   isSortableAsWritten: () => true,
+  canBeTitle: true,
 };

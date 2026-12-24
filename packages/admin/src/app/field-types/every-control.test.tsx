@@ -46,6 +46,7 @@ const SAMPLES = {
       { code: 'JPY', decimals: 0 },
     ],
   },
+  json: { ...every, type: 'json' },
 } satisfies { readonly [Type in FieldType]: FieldDescriptionByType[Type] };
 
 /** A value each type shows, as its form keeps one. */
@@ -59,6 +60,7 @@ const SAVED = {
   decimal: '2.50',
   boolean: 'true',
   money: '21.50 EUR',
+  json: '{\n  "a": 1\n}',
 } satisfies Record<FieldType, string>;
 
 /** Every text that describes a control of the form, for a screen reader. */

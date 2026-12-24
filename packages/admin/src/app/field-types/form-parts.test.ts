@@ -35,6 +35,7 @@ const FIELDS = {
       { code: 'BHD', decimals: 3 },
     ],
   },
+  json: { ...everyField, type: 'json' },
 } satisfies { readonly [Type in FieldType]: FieldDescriptionByType[Type] };
 /** The text a form keeps for a value of a field of a type. */
 const kept = (type: FieldType, value: unknown): string =>

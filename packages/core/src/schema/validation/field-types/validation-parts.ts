@@ -6,6 +6,7 @@ import { datetimeValidation } from './datetime.ts';
 import { decimalValidation } from './decimal.ts';
 import { enumValidation } from './enum.ts';
 import { integerValidation } from './integer.ts';
+import { jsonValidation } from './json.ts';
 import { moneyValidation } from './money.ts';
 import { slugValidation } from './slug.ts';
 import { textValidation } from './text.ts';
@@ -25,6 +26,7 @@ export const VALIDATION_PARTS = {
   decimal: decimalValidation,
   boolean: booleanValidation,
   money: moneyValidation,
+  json: jsonValidation,
 } satisfies { readonly [Type in FieldType]: ValidationPart<Type> };
 
 /**
@@ -63,13 +65,16 @@ export function checkByType(field: FieldDefinition, at: FieldAt): void {
     case 'money':
       VALIDATION_PARTS.money.check(field, at);
       break;
+    case 'json':
+      VALIDATION_PARTS.json.check(field, at);
+      break;
   }
 }
 
 /** What a part says of its type without being handed a field of it. */
 export type ValidationFacts = Pick<
   ValidationPart<FieldType>,
-  'isSearchable' | 'isSortableAsWritten' | 'takesUnique' | 'takesIndex'
+  'isSearchable' | 'isSortableAsWritten' | 'takesUnique' | 'takesIndex' | 'canBeTitle'
 >;
 
 /** The facts of a type named by a text that may be no type at all. */

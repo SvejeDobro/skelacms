@@ -172,4 +172,5 @@ export const moneyValidation: ValidationPart<'money'> = {
   takesIndex: hasOneCurrency,
   isSearchable: false,
   isSortableAsWritten: hasOneCurrency,
+  canBeTitle: true,
 };

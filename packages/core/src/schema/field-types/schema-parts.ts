@@ -7,6 +7,7 @@ import { datetimeSchema } from './datetime.ts';
 import { decimalSchema } from './decimal.ts';
 import { enumSchema } from './enum.ts';
 import { integerSchema } from './integer.ts';
+import { JSON_GRAPHQL_SCALAR, jsonSchema } from './json.ts';
 import { MONEY_GRAPHQL_NAMES, moneySchema } from './money.ts';
 import type { SchemaPart } from './schema-part.ts';
 import { slugSchema } from './slug.ts';
@@ -26,6 +27,7 @@ export const SCHEMA_PARTS = {
   decimal: decimalSchema,
   boolean: booleanSchema,
   money: moneySchema,
+  json: jsonSchema,
 } satisfies { readonly [Type in FieldType]: SchemaPart<Type> };
 
 /**
@@ -42,6 +44,15 @@ export const GRAPHQL_FILTER_NAMES: Readonly<Record<FieldType, string>> = {
   decimal: decimalSchema.graphqlFilter,
   boolean: booleanSchema.graphqlFilter,
   money: moneySchema.graphqlFilter,
+  json: jsonSchema.graphqlFilter,
+};
+
+/**
+ * For a type whose value is a scalar of our own in a GraphQL schema: the
+ * name of the scalar (ADR 0176). One for the whole schema.
+ */
+export const GRAPHQL_SCALAR_NAMES: Readonly<Partial<Record<FieldType, string>>> = {
+  json: JSON_GRAPHQL_SCALAR,
 };
 
 /**
@@ -97,5 +108,7 @@ export function withSchemaPart<Result>(
       return use(SCHEMA_PARTS.boolean, field);
     case 'money':
       return use(SCHEMA_PARTS.money, field);
+    case 'json':
+      return use(SCHEMA_PARTS.json, field);
   }
 }

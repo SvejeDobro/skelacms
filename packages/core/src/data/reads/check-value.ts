@@ -36,6 +36,14 @@ export function checkValue(field: ReadableField, input: unknown): ValueCheck {
   if (part.kind === 'object') {
     return refused('type', 'A field whose value is an object is compared by its parts.');
   }
+  // Nothing is compared with a value that is JSON (ADR 0174): a filter
+  // asks only whether the field has one, and no cursor carries one.
+  if (part.kind === 'json') {
+    return refused(
+      'type',
+      'A json field is compared with nothing: a filter asks whether it has a value.',
+    );
+  }
   // Every kind has a branch above or is this one: with a kind that has
   // neither, this line does not compile.
   const ofText: ReadPart<'text'> = part;

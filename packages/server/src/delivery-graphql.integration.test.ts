@@ -339,6 +339,9 @@ describe('introspection of the delivery schema (ADR 0123)', () => {
         'IdFilter',
         'Int',
         'IntegerFilter',
+        // A scalar, so the same type reads and writes: it has no input of its own.
+        'JSON',
+        'JsonFilter',
         // No input of money: the delivery schema writes nothing.
         'Money',
         'MoneyAmountFilter',

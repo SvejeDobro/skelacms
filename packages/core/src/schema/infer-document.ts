@@ -1,5 +1,11 @@
 import type { CollectionDefinition } from './collection-definition.ts';
-import type { EnumField, FieldDefinition, FieldType, MoneyField } from './field-definition.ts';
+import type {
+  EnumField,
+  FieldDefinition,
+  FieldType,
+  JsonValue,
+  MoneyField,
+} from './field-definition.ts';
 
 /**
  * Which state of the content a read sees (plan repository, ADR 0019).
@@ -34,6 +40,8 @@ type FieldValueByType<Field extends FieldDefinition> = EveryFieldType<{
     readonly amount: string;
     readonly currency: Field extends MoneyField ? Field['currencies'][number] : never;
   };
+  /** A JSON object or list. Nothing says what is in it. */
+  json: JsonValue;
 }>;
 
 /** A map that has a member for every field type. */

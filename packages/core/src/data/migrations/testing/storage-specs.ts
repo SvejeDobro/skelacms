@@ -11,7 +11,7 @@ import { buildStorageModel, EMPTY_STORAGE_MODEL, type StorageModel } from '../st
 export interface FieldSpec {
   readonly id: number;
   readonly name: string;
-  readonly type: 'text' | 'slug' | 'enum' | 'date' | 'datetime' | 'integer' | 'decimal' | 'boolean' | 'money';
+  readonly type: 'text' | 'slug' | 'enum' | 'date' | 'datetime' | 'integer' | 'decimal' | 'boolean' | 'money' | 'json';
   readonly isLocalized: boolean;
   readonly isPrivate: boolean;
   readonly unique: 'no' | 'yes' | 'locale';
@@ -173,6 +173,16 @@ function definitionOf(spec: CollectionSpec, noise: Noise): CollectionDefinition 
                   max: String(Math.max(first, second)),
                 };
         return [field.name, { ...allowed, type: 'money', currencies, ...limits }];
+      }
+      case 'json': {
+        // One jsonb column with a CHECK for its top (ADR 0174). Never
+        // indexed and never unique; its limit of bytes is no part of the
+        // storage, so one that differs leaves the model as it is.
+        const allowed = Object.fromEntries(
+          Object.entries(shared).filter(([option]) => option !== 'index' && option !== 'unique'),
+        );
+        const maxBytes = field.maxLength === null ? {} : { maxBytes: field.maxLength * 1000 };
+        return [field.name, { ...allowed, type: 'json', ...maxBytes }];
       }
     }
   });

@@ -103,6 +103,16 @@ export function isInteger32(value: unknown): value is number {
   );
 }
 
+/**
+ * The upper limit of a value of a json field, in UTF-8 bytes of its JSON
+ * text without spaces (plan repository, ADR 0151, 0174). A definition can
+ * lower it with `maxBytes`, never raise it.
+ */
+export const MAX_JSON_BYTES = 65_536;
+
+/** How deep a value of a json field nests at most: the object or list at the top is 1 (ADR 0174). */
+export const MAX_JSON_VALUE_DEPTH = 10;
+
 /** The rules of a value, for each field type. */
 export interface FieldRulesByType {
   readonly text: {
@@ -131,6 +141,7 @@ export interface FieldRulesByType {
     readonly min?: string;
     readonly max?: string;
   };
+  readonly json: { readonly type: 'json'; readonly maxBytes: number };
 }
 
 export type FieldRules = FieldRulesByType[FieldType];

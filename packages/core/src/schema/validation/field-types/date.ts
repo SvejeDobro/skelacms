@@ -77,4 +77,5 @@ export const dateValidation: ValidationPart<'date'> = {
   takesIndex: () => true,
   isSearchable: false,
   isSortableAsWritten: () => true,
+  canBeTitle: true,
 };

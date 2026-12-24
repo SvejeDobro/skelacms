@@ -144,5 +144,21 @@ export const samples = defineCollection({
       required: true,
       default: true,
     },
+    // Anything of JSON: an object or a list, held whole and published whole
+    // (plan repository, ADR 0151, 0174).
+    payload: {
+      id: 'fld_nppt2tsb',
+      type: 'json',
+      label: { en: 'Payload', hr: 'Sadržaj' },
+    },
+    // Private, so it has no column in "published", and with a limit of its
+    // own, small enough for a test to stand on both sides of it.
+    internal: {
+      id: 'fld_sea4tnfb',
+      type: 'json',
+      label: { en: 'Internal', hr: 'Interno' },
+      private: true,
+      maxBytes: 64,
+    },
   },
 });

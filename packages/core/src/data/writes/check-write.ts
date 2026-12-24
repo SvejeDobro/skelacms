@@ -6,7 +6,13 @@ import { MAX_TEXT_BYTES } from '../../schema/field-rules.ts';
 import { fieldRules } from '../../schema/writable-fields.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
 import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
-import { type FieldValue, hasKind, KIND_IN_WORDS, type ObjectValue } from '../value-kind.ts';
+import {
+  type FieldValue,
+  hasKind,
+  type JsonValue,
+  KIND_IN_WORDS,
+  type ObjectValue,
+} from '../value-kind.ts';
 import type { Found, WriteRule } from './write-rule.ts';
 
 /**
@@ -287,7 +293,7 @@ function checkValue(
       const found = checkText(name, raw);
       if (found !== undefined) return found;
     }
-    if (hasKind('object', raw) && holdsForbiddenKey(raw)) {
+    if ((hasKind('object', raw) || hasKind('json', raw)) && holdsForbiddenKey(raw)) {
       return { rule: 'forbiddenKey', message: `"${name}" holds a key that is never accepted.` };
     }
     return part.checkWrite(name, one, raw) ?? { value: raw };
@@ -296,24 +302,34 @@ function checkValue(
 
 /**
  * Whether a value that is an object holds `__proto__`, `constructor` or
- * `prototype` as a key, at any depth (ADR 0170). The parser of a request
+ * `prototype` as a key, at any depth (ADR 0170, 0174). The parser of a request
  * refuses the first of them already; this does not lean on it, since a
  * hook or a script calls the data layer with no parser in front.
  *
  * Without recursion: what a caller sent may be nested as deep as its size
  * allows, and the depth of a value must not be the depth of the stack.
+ *
+ * **Every object is read once.** A value from a hook may hold itself, or
+ * hold one object in many places: without the set of what was seen the
+ * walk would not end for the first, and would take the product of the
+ * repeats for the second. Only objects are put on the stack, by the
+ * places a list has and not by its length, so a list of a billion empty
+ * places costs nothing.
  */
-function holdsForbiddenKey(value: ObjectValue): boolean {
-  const pending: unknown[] = [value];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    if (typeof next !== 'object' || next === null) continue;
-    if (Array.isArray(next)) {
-      for (const item of next as unknown[]) pending.push(item);
-      continue;
-    }
+function holdsForbiddenKey(value: ObjectValue | JsonValue): boolean {
+  const seen = new WeakSet<object>();
+  const pending: object[] = [value];
+  // By the length, not by what is taken.
+  while (pending.length > 0) {
+    const next = pending.pop();
+    if (next === undefined || seen.has(next)) continue;
+    seen.add(next);
+    const isList = Array.isArray(next);
     for (const key of Object.keys(next)) {
-      if (FORBIDDEN_KEYS.includes(key)) return true;
-      pending.push((next as Record<string, unknown>)[key]);
+      // The places of a list are no keys a client named.
+      if (!isList && FORBIDDEN_KEYS.includes(key)) return true;
+      const inside: unknown = (next as Record<string, unknown>)[key];
+      if (typeof inside === 'object' && inside !== null) pending.push(inside);
     }
   }
   return false;

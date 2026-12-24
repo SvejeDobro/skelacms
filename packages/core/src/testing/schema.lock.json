@@ -28,7 +28,7 @@
     },
     "col_m67jtviq": {
       "name": "samples",
-      "hash": "v1:sha256:23dbd22c140c6c33f1cbc64808db3e932898431402fa8e026056a9a0d2b9f7f6",
+      "hash": "v1:sha256:615ee6b306d24aa49d8e90f30c132f6edfed70b82ceb3b14cb814668627b4fbb",
       "fields": {
         "fld_5bs44hx6": {
           "name": "weight"
@@ -56,6 +56,12 @@
         },
         "fld_n4s5awec": {
           "name": "active"
+        },
+        "fld_nppt2tsb": {
+          "name": "payload"
+        },
+        "fld_sea4tnfb": {
+          "name": "internal"
         },
         "fld_u5gevden": {
           "name": "code"

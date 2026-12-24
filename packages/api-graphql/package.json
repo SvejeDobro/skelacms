@@ -21,6 +21,7 @@
     "@escape.tech/graphql-armor-max-directives": "2.3.2",
     "@escape.tech/graphql-armor-max-tokens": "2.5.2",
     "@skelacms/core": "workspace:*",
+    "@skelacms/json-text": "workspace:*",
     "graphql": "16.15.0"
   },
   "devDependencies": {

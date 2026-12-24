@@ -56,4 +56,5 @@ export const datetimeValidation: ValidationPart<'datetime'> = {
   takesIndex: () => true,
   isSearchable: false,
   isSortableAsWritten: () => true,
+  canBeTitle: true,
 };

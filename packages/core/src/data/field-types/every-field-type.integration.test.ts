@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { CmsError } from '../../errors/cms-error.ts';
-import type { FieldType } from '../../schema/field-definition.ts';
+import type { FieldDefinition, FieldType } from '../../schema/field-definition.ts';
 import { MAX_INTEGER, MIN_INTEGER } from '../../schema/field-rules.ts';
 import { samples } from '../../testing/collections/samples/collection.ts';
 import { bootstrapDatabase } from '../bootstrap-database.ts';
@@ -135,6 +135,22 @@ const SAMPLES: Readonly<Record<FieldType, readonly Sample[]>> = {
       ],
     },
   ],
+  json: [
+    // An object, a list at the top and an empty object, which is a value
+    // (ADR 0174). No list is sorted by it and nothing is compared with it:
+    // its filter has `null` alone. Inside: every type of JSON, a list of
+    // lists, and numbers a double carries.
+    {
+      field: 'payload',
+      values: [
+        { title: 'Čaj', tags: ['a', 'b'], nested: { on: true, none: null, ratio: 0.1 } },
+        [1, 'two', [3, [4]], { five: 5 }, null, false, -0.5],
+        {},
+      ],
+    },
+    // Private, and within the 64 bytes of its field; an empty list is a value too.
+    { field: 'internal', values: [{ note: 'x' }, [], [[1], [2]]] },
+  ],
 };
 
 interface Case extends Sample {
@@ -152,17 +168,19 @@ const OF_KIND: Readonly<Record<ValueKind, FieldValue>> = {
   number: 5,
   boolean: true,
   object: { value: 5 },
+  // A list is JSON and nothing else; an object is of two kinds.
+  json: [{ value: 5 }],
 };
-/** What is of no kind at all. */
-const OF_NO_KIND: readonly unknown[] = [['5'], [5], [true], [{ value: 5 }]];
+/** Lists: of the kind `json`, and for every other kind what is of no kind at all. */
+const LISTS: readonly unknown[] = [['5'], [5], [true]];
 
-/** Everything that is not a value of a kind. */
-const notOfKind = (own: ValueKind): readonly unknown[] => [
-  ...(Object.keys(OF_KIND) as ValueKind[])
-    .filter((kind) => kind !== own)
-    .map((kind) => OF_KIND[kind]),
-  ...OF_NO_KIND,
-];
+/**
+ * Everything that is not a value of a kind. By the value, not by the name
+ * of the kind: a plain object is a value of the kind `object` and of the
+ * kind `json` (ADR 0174).
+ */
+const notOfKind = (own: ValueKind): readonly unknown[] =>
+  [...Object.values(OF_KIND), ...LISTS].filter((value) => !hasKind(own, value));
 /** Everything that is not a value of the field of a case. */
 const wrongFor = (one: Case): readonly unknown[] => notOfKind(one.kind);
 
@@ -183,6 +201,10 @@ const wrongKeyFor = (one: Case): readonly unknown[] =>
   notOfKind(readPartOf(sortedBy(readable(one))).kind);
 
 const same = (one: unknown, other: unknown): boolean => isDeepStrictEqual(one, other);
+const isPrivate = (one: Case): boolean => {
+  const field: FieldDefinition = samples.fields[one.field];
+  return field.private === true;
+};
 
 let installation: TestInstallation;
 let admin: Database<AdminHandle>;
@@ -524,8 +546,19 @@ describe('a publish', () => {
   test.each(CASES)(
     '$type: "$field" is published as it was written, and the delivery role reads, filters and sorts it',
     async (one) => {
+      // A private field has no column in "published": a published document
+      // does not have it, and no query of the delivery role names it.
+      if (isPrivate(one)) {
+        const read: Stored = await readDocument(published(), samples, documents[0]?.id ?? '');
+        expect(Object.hasOwn(read, one.field)).toBe(false);
+        const asked = listDocuments(published(), samples, {
+          filter: { [one.field]: { null: true } },
+        });
+        expect(rulesOf(await refusal(asked))).toEqual(['unknownField']);
+        return;
+      }
       for (const index of [0, 1, 2] as const) {
-        const read = await readDocument(published(), samples, documents[index]?.id ?? '');
+        const read: Stored = await readDocument(published(), samples, documents[index]?.id ?? '');
         expect(read[one.field]).toEqual(one.values[index]);
         expect(hasKind(one.kind, read[one.field])).toBe(true);
       }
@@ -576,8 +609,10 @@ describe('a publish', () => {
   test('a document without a value in a field is published without one', async () => {
     const empty = documents[3];
     if (empty === undefined) throw new Error('no document');
-    const read = await readDocument(published(), samples, empty.id);
-    for (const one of CASES.filter((candidate) => empty[candidate.field] === null)) {
+    const read: Stored = await readDocument(published(), samples, empty.id);
+    for (const one of CASES.filter(
+      (candidate) => empty[candidate.field] === null && !isPrivate(candidate),
+    )) {
       expect(read[one.field], one.field).toBeNull();
     }
     expect(CASES.filter((candidate) => empty[candidate.field] === null).length).toBeGreaterThan(0);

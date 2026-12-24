@@ -24,15 +24,30 @@ export interface ValueByKind {
    * member.
    */
   readonly object: ObjectValue;
+  /**
+   * A JSON object or a JSON list, with anything of JSON inside (ADR 0174):
+   * the value of the type `json` and of nothing else. Nobody names its
+   * members. **It is held whole in one column and never compared:** a
+   * filter asks only whether there is one, and no sort, cursor or index
+   * goes by it. The statement is given its JSON text, never the value.
+   */
+  readonly json: JsonValue;
 }
 
 /** A value that is an object: its members by name. */
 export type ObjectValue = Readonly<Record<string, unknown>>;
 
+/** A value that is JSON: an object or a list. */
+export type JsonValue = Readonly<Record<string, unknown>> | readonly unknown[];
+
 export type ValueKind = keyof ValueByKind;
 
-/** The kinds a column holds, a statement binds, and a cursor carries: every kind but an object. */
-export type ScalarKind = Exclude<ValueKind, 'object'>;
+/**
+ * The kinds a statement binds as they are, a filter compares and a cursor
+ * carries: every kind but an object, whose members are those, and JSON,
+ * which a column holds as its text.
+ */
+export type ScalarKind = Exclude<ValueKind, 'object' | 'json'>;
 
 /** A value of a field, of any kind. */
 export type FieldValue = ValueByKind[ValueKind];
@@ -40,17 +55,22 @@ export type FieldValue = ValueByKind[ValueKind];
 /** A value of one column, and of one member of an object. */
 export type ScalarValue = ValueByKind[ScalarKind];
 
+/** Whether a value is a plain object: one that JSON made, or a literal of the program. */
+function isPlain(value: unknown): value is ObjectValue {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
 const IS_OF: { readonly [Kind in ValueKind]: (value: unknown) => value is ValueByKind[Kind] } = {
   text: (value) => typeof value === 'string',
   number: (value) => typeof value === 'number',
   boolean: (value) => typeof value === 'boolean',
   // A plain object: one that JSON made, or a literal of the program. Not a
   // list, not a date, not an instance of a class.
-  object: (value): value is ObjectValue => {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-    const prototype: unknown = Object.getPrototypeOf(value);
-    return prototype === Object.prototype || prototype === null;
-  },
+  object: isPlain,
+  // The top alone: what is inside it, the part of the type walks.
+  json: (value): value is JsonValue => Array.isArray(value) || isPlain(value),
 };
 
 /** How a message names a value of each kind. */
@@ -59,6 +79,7 @@ export const KIND_IN_WORDS: Readonly<Record<ValueKind, string>> = {
   number: 'a number',
   boolean: 'true or false',
   object: 'an object',
+  json: 'a JSON object or a JSON list',
 };
 
 /**

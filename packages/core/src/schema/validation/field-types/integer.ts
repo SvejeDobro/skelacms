@@ -77,4 +77,5 @@ export const integerValidation: ValidationPart<'integer'> = {
   takesIndex: () => true,
   isSearchable: false,
   isSortableAsWritten: () => true,
+  canBeTitle: true,
 };

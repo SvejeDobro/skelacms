@@ -423,7 +423,7 @@ describe('options every field type shares', () => {
         path: 'fields.variants.type',
         code: 'CONFIG_UNKNOWN_FIELD_TYPE',
         message:
-          '"combinations" is not a field type. Field types: "text", "slug", "enum", "date", "datetime", "integer", "decimal", "boolean", "money".',
+          '"combinations" is not a field type. Field types: "text", "slug", "enum", "date", "datetime", "integer", "decimal", "boolean", "money", "json".',
       },
     ]);
   });
