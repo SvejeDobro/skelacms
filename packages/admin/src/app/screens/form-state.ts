@@ -5,6 +5,7 @@ import type {
   RequestProblem,
 } from '@skelacms/sdk';
 
+import type { SentValue } from '../field-types/form-part.ts';
 import { withFormPart } from '../field-types/form-parts.ts';
 import type { KnownRule } from '../texts/texts.ts';
 
@@ -28,7 +29,7 @@ export function valuesOf(
         field.name,
         value === undefined || value === null
           ? ''
-          : withFormPart(field, (part) => part.asTyped(value)),
+          : withFormPart(field, (part, one) => part.asTyped(value, one)),
       ];
     }),
   );
@@ -49,12 +50,12 @@ export function changesOf(base: FormValues, current: FormValues): Record<string,
 
 /**
  * The changes of a form as a save sends them: each text as the value of
- * its field type (a number for an integer), and null as it is.
+ * its field type (a number for an integer, an object for money), and null as it is.
  */
 export function sentOf(
   changes: Readonly<Record<string, string | null>>,
   fields: readonly FieldDescription[],
-): Record<string, string | number | boolean | null> {
+): Record<string, SentValue | null> {
   const byName = new Map(fields.map((field) => [field.name, field]));
   return Object.fromEntries(
     Object.entries(changes).map(([name, typed]) => {
@@ -63,7 +64,7 @@ export function sentOf(
         name,
         typed === null || field === undefined
           ? typed
-          : withFormPart(field, (part) => part.asSent(typed)),
+          : withFormPart(field, (part, one) => part.asSent(typed, one)),
       ];
     }),
   );
@@ -108,7 +109,7 @@ export function notSendable(
   return fields.flatMap((field) => {
     const typed = changes[field.name];
     if (typed === undefined || typed === null) return [];
-    const rule = withFormPart(field, (part) => part.notSendable(typed));
+    const rule = withFormPart(field, (part, one) => part.notSendable(typed, one));
     return rule === undefined ? [] : [{ field: field.name, rule }];
   });
 }

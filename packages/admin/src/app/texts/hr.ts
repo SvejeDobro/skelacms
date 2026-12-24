@@ -100,6 +100,9 @@ export const hr: Texts<'hr'> = {
     'Ovaj preglednik ne poznaje vremensku zonu {zone}. Vremena se prikazuju i upisuju u UTC-u.',
   decimalHint: 'Broj sa zarezom, na primjer {example}. Decimala najviše: {count}.',
   decimalWholeHint: 'Cijeli broj, bez decimala.',
+  moneyAmount: 'Iznos',
+  moneyAmountIn: 'Iznos u {currency}',
+  moneyCurrency: 'Valuta',
   slugHint:
     'Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz polja „{source}”.',
   problems: {
@@ -119,6 +122,9 @@ export const hr: Texts<'hr'> = {
     formatDecimal: 'Za decimale upiši zarez (2,5); tisućice ne odvajaj.',
     scale: 'Ovo ima više decimala nego što polje čuva.',
     precision: 'Ovo ima više znamenki ispred zareza nego što polje prima.',
+    moneyDecimals: 'Ovo ima više decimala nego što valuta ima.',
+    range: 'Ovaj iznos je veći nego što iznos može biti.',
+    unknownMember: 'Poslužitelj nije mogao pročitati što je poslano.',
     min: 'Ovo je ispod onoga što polje dopušta.',
     max: 'Ovo je iznad onoga što polje dopušta.',
     generated: 'Iz polja „{source}” nije se mogao napraviti slug. Upiši ga.',

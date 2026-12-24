@@ -22,6 +22,7 @@ const field = (name: string, type: FieldDescription['type'] = 'text'): FieldDesc
     integer: { ...every, type: 'integer' },
     decimal: { ...every, type: 'decimal', precision: 6, scale: 2 },
     boolean: { ...every, type: 'boolean' },
+    money: { ...every, type: 'money', currencies: [{ code: 'EUR', decimals: 2 }] },
   };
   return byType[type];
 };

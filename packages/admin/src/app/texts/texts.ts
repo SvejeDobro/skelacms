@@ -119,6 +119,10 @@ export interface Texts<Language extends UiLanguage> {
   readonly decimalHint: string;
   /** Under a decimal that has no decimals. */
   readonly decimalWholeHint: string;
+  /** The labels of the two inputs of money. `{currency}` (`CURRENCY`) is the code of the only currency of a field. */
+  readonly moneyAmount: string;
+  readonly moneyAmountIn: string;
+  readonly moneyCurrency: string;
   /** Under a slug. `{source}` (`SOURCE`) is the label of the field the slug is made from. */
   readonly slugHint: string;
   /**
@@ -142,6 +146,8 @@ export const SAVED = '{saved}';
 /** The places, in the sentence under a decimal, of a count and of an example. */
 export const COUNT = '{count}';
 export const EXAMPLE = '{example}';
+/** The place, in the label of an amount, of the code of its currency. */
+export const CURRENCY = '{currency}';
 
 export type KnownRule =
   | 'required'
@@ -160,6 +166,9 @@ export type KnownRule =
   | 'formatDecimal'
   | 'scale'
   | 'precision'
+  | 'moneyDecimals'
+  | 'range'
+  | 'unknownMember'
   | 'min'
   | 'max'
   | 'generated'

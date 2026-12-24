@@ -4,6 +4,9 @@ import type { ReactNode } from 'react';
 import type { Speech } from '../texts/texts-context.tsx';
 import type { KnownRule } from '../texts/texts.ts';
 
+/** A value a save sends for a field: of one of the kinds the API takes (ADR 0154, 0170). */
+export type SentValue = string | number | boolean | Readonly<Record<string, string>>;
+
 /** What every control of the form is given, whatever its type. */
 export interface ControlValue {
   readonly label: string;
@@ -63,16 +66,17 @@ export interface FormPart<Type extends FieldType> {
   /**
    * The value a document holds, as the text the form keeps for it. The
    * form holds every value as text: what the editor typed (ADR 0154).
-   * Called with a value that is not empty.
+   * Called with a value that is not empty, and with the field: a value of
+   * several members is one text by what the field says of them.
    */
-  readonly asTyped: (value: unknown) => string;
+  readonly asTyped: (value: unknown, field: FieldDescriptionByType[Type]) => string;
   /**
    * The text of the form, as the value a save sends. What cannot be read
    * as a value of the type is sent as it was typed, and the server says
    * what is wrong with it: the browser helps, the server judges (ADR 0136).
    * Called with a text that is not empty.
    */
-  readonly asSent: (typed: string) => string | number | boolean;
+  readonly asSent: (typed: string, field: FieldDescriptionByType[Type]) => SentValue;
   /**
    * The rule a text of the form breaks that the browser itself stops a
    * save for, before anything is sent, with a sentence at the field: what
@@ -81,7 +85,10 @@ export interface FormPart<Type extends FieldType> {
    * whose values the server alone judges, which is the rule (ADR 0136).
    * Called with a text that is not empty and that the editor changed.
    */
-  readonly notSendable: (typed: string) => KnownRule | undefined;
+  readonly notSendable: (
+    typed: string,
+    field: FieldDescriptionByType[Type],
+  ) => KnownRule | undefined;
   /**
    * The rule the admin has a sentence for, from the rule a problem names.
    * A rule that reads differently for this type gets a name of its own.

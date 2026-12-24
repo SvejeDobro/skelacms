@@ -35,6 +35,14 @@ const SAMPLES = {
   integer: { ...every, type: 'integer' },
   decimal: { ...every, type: 'decimal', precision: 6, scale: 2 },
   boolean: { ...every, type: 'boolean' },
+  money: {
+    ...every,
+    type: 'money',
+    currencies: [
+      { code: 'EUR', decimals: 2 },
+      { code: 'JPY', decimals: 0 },
+    ],
+  },
 } satisfies { readonly [Type in FieldType]: FieldDescriptionByType[Type] };
 
 /** A value each type shows, as its form keeps one. */
@@ -47,6 +55,7 @@ const SAVED = {
   integer: '5',
   decimal: '2.50',
   boolean: 'true',
+  money: '21.50 EUR',
 } satisfies Record<FieldType, string>;
 
 /** Every text that describes a control of the form, for a screen reader. */
