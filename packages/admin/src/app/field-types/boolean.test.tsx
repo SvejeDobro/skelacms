@@ -36,7 +36,7 @@ function show(
     <>
       {booleanForm.control({
         field: described,
-        shared: { label: 'Done', value, saved, onChange, problems: [] },
+        shared: { label: 'Done', value, saved, onChange, problems: [], placed: [] },
         locale: 'en',
         timeZone: 'Europe/Zagreb',
         texts: en,

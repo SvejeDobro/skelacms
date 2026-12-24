@@ -218,6 +218,20 @@ describe('a write of money', () => {
   });
 });
 
+test('the amount "-0" is nothing below zero: a create answers "0", and a read after it says the same', async () => {
+  // The pattern of an amount takes "-0" (ADR 0149), and the column holds a
+  // whole number, which has one zero. As with a decimal, a write answers
+  // with what the column holds, not with what was sent.
+  const created = await createDocument(working(), offers, {
+    fee: { amount: '-0', currency: 'EUR' },
+  });
+  expect(created.fee).toEqual({ amount: '0', currency: 'EUR' });
+  expect((await readDocument(working(), offers, created.id)).fee).toEqual({
+    amount: '0',
+    currency: 'EUR',
+  });
+});
+
 describe('what the tables themselves refuse (ADR 0149, 0156)', () => {
   test('an amount without a currency, a currency without an amount, another currency, an amount past the range or below the limit', async () => {
     const created = await createDocument(working(), offers, { title: 'a row to change by hand' });

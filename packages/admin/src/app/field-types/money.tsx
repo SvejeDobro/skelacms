@@ -7,7 +7,7 @@ import { Picker } from '../ui/picker.tsx';
 import { TextField } from '../ui/text-field.tsx';
 
 import { decimalSignOf, withSignsExchanged } from './decimal.tsx';
-import type { ControlProps, FormPart } from './form-part.ts';
+import type { ControlProps, FormPart, PlacedProblem } from './form-part.ts';
 import { divided, joined, toMainUnits, toSmallestUnit } from './money-text.ts';
 
 type Field = ControlProps<'money'>['field'];
@@ -39,7 +39,7 @@ function read(typed: string, field: Field) {
 // choice made over an empty amount lives in the control until there is an
 // amount to go with it.
 function MoneyControl({ field, shared, texts, language }: ControlProps<'money'>) {
-  const { value, onChange, label, requiredMark, problems } = shared;
+  const { value, onChange, label, requiredMark, placed } = shared;
   const [first] = field.currencies;
   const held = value === '' ? undefined : divided(value);
   // A new document offers the first currency of the field.
@@ -47,6 +47,23 @@ function MoneyControl({ field, shared, texts, language }: ControlProps<'money'>)
   const code = held?.currency ?? chosenWhileEmpty;
   const currency = currencyOf(field, code);
   const sign = decimalSignOf(language);
+  // Each problem at the input of its part (ADR 0172); what is at no part
+  // this control has an input for, at the group.
+  const hasChoice = field.currencies.length > 1;
+  const partOf = (problem: PlacedProblem): 'amount' | 'currency' | 'whole' =>
+    problem.at[0] === 'amount'
+      ? 'amount'
+      : problem.at[0] === 'currency' && hasChoice
+        ? 'currency'
+        : 'whole';
+  const said = (part: 'amount' | 'currency' | 'whole'): string[] =>
+    placed.filter((problem) => partOf(problem) === part).map((problem) => problem.sentence);
+  // The limits are amounts in the smallest unit; a field has them only
+  // when its currencies agree in decimals (ADR 0169).
+  const limit = (amount: string | undefined): string =>
+    amount === undefined || currency === undefined
+      ? '…'
+      : withSignsExchanged(toMainUnits(amount, currency.decimals) ?? '…', sign);
   const hints = [
     ...(field.private ? [texts.privateField] : []),
     ...(currency === undefined
@@ -57,42 +74,51 @@ function MoneyControl({ field, shared, texts, language }: ControlProps<'money'>)
             : texts.decimalHint
                 .replace(EXAMPLE, () => withSignsExchanged('2.5', sign))
                 .replace(COUNT, () => String(currency.decimals)),
+          ...(field.min === undefined && field.max === undefined
+            ? []
+            : [`${limit(field.min)} – ${limit(field.max)}`]),
         ]),
   ];
+  const ofWhole = said('whole');
   return (
     <FieldGroup
       label={label}
       {...(requiredMark === undefined ? {} : { requiredMark })}
       {...(hints.length === 0 ? {} : { description: hints.join(' ') })}
+      problems={ofWhole}
     >
-      <TextField
-        label={
-          field.currencies.length === 1
-            ? texts.moneyAmountIn.replace(CURRENCY, () => code)
-            : texts.moneyAmount
-        }
-        value={withSignsExchanged(held?.amount ?? '', sign)}
-        onChange={(typed) => {
-          // The typed amount as it is; whether it is one, a save says.
-          onChange(typed === '' ? '' : joined(withSignsExchanged(typed, sign), code));
-        }}
-        numeric="decimal"
-        // At the input focus can go to. Which part a problem of the server
-        // is about is not told apart yet.
-        problems={problems}
-      />
-      {field.currencies.length === 1 ? null : (
-        <Picker
-          label={texts.moneyCurrency}
-          value={code}
-          options={field.currencies.map((one) => ({ value: one.code, label: one.code }))}
-          // The typed amount stays as it is and is judged again by the
-          // decimals of the new currency: nothing is converted.
-          onChange={(chosen) => {
-            setChosenWhileEmpty(chosen);
-            if (held !== undefined) onChange(joined(held.amount, chosen));
-          }}
-        />
+      {(groupProblems) => (
+        <>
+          <TextField
+            label={
+              field.currencies.length === 1
+                ? texts.moneyAmountIn.replace(CURRENCY, () => code)
+                : texts.moneyAmount
+            }
+            value={withSignsExchanged(held?.amount ?? '', sign)}
+            onChange={(typed) => {
+              // The typed amount as it is; whether it is one, a save says.
+              onChange(typed === '' ? '' : joined(withSignsExchanged(typed, sign), code));
+            }}
+            numeric="decimal"
+            problems={said('amount')}
+            {...(groupProblems === undefined ? {} : { groupProblems })}
+          />
+          {!hasChoice ? null : (
+            <Picker
+              label={texts.moneyCurrency}
+              value={code}
+              options={field.currencies.map((one) => ({ value: one.code, label: one.code }))}
+              // The typed amount stays as it is and is judged again by the
+              // decimals of the new currency: nothing is converted.
+              onChange={(chosen) => {
+                setChosenWhileEmpty(chosen);
+                if (held !== undefined) onChange(joined(held.amount, chosen));
+              }}
+              problems={said('currency')}
+            />
+          )}
+        </>
       )}
     </FieldGroup>
   );
@@ -133,7 +159,9 @@ export const moneyForm: FormPart<'money'> = {
   // largest there is.
   notSendable: (typed, field) => {
     const result = read(typed, field);
-    return 'value' in result ? undefined : result.fault;
+    // Every fault the browser finds is of the amount: the currency is chosen from a list.
+    if ('value' in result || result.fault === undefined) return undefined;
+    return { rule: result.fault, at: ['amount'] };
   },
   ruleOf: (rule) => (rule === 'format' ? 'formatDecimal' : rule),
   isLanguage: false,

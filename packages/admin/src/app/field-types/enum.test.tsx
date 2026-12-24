@@ -27,7 +27,14 @@ function describedBy(isPrivate: boolean): string | undefined {
     <>
       {enumForm.control({
         field: field(isPrivate),
-        shared: { label: 'Kind', value: '', saved: '', onChange: () => undefined, problems: [] },
+        shared: {
+          label: 'Kind',
+          value: '',
+          saved: '',
+          onChange: () => undefined,
+          problems: [],
+          placed: [],
+        },
         locale: 'en',
         timeZone: 'Europe/Zagreb',
         texts: en,

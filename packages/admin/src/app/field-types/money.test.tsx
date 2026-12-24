@@ -7,6 +7,7 @@ import { notSendable, sentOf, valuesOf } from '../screens/form-state.ts';
 import { en } from '../texts/en.ts';
 import { hr } from '../texts/hr.ts';
 
+import type { PlacedProblem } from './form-part.ts';
 import { moneyForm } from './money.tsx';
 
 afterEach(cleanup);
@@ -44,7 +45,12 @@ const price = {
 const TEXTS = { en, hr } as const;
 
 /** Shows the control with a text of the form, and returns what the form is handed as the editor works. */
-function show(language: 'en' | 'hr', value: string, field: FieldDescriptionByType['money'] = fee) {
+function show(
+  language: 'en' | 'hr',
+  value: string,
+  field: FieldDescriptionByType['money'] = fee,
+  placed: readonly PlacedProblem[] = [],
+) {
   const handed: string[] = [];
   render(
     <>
@@ -55,7 +61,8 @@ function show(language: 'en' | 'hr', value: string, field: FieldDescriptionByTyp
           value,
           saved: value,
           onChange: (next) => handed.push(next),
-          problems: [],
+          problems: placed.map((problem) => problem.sentence),
+          placed,
         },
         locale: 'en',
         timeZone: 'Europe/Zagreb',
@@ -256,5 +263,124 @@ describe('what the server says of a value', () => {
     for (const rule of ['required', 'range', 'option', 'min', 'max', 'unknownMember', 'type']) {
       expect(moneyForm.ruleOf(rule)).toBe(rule);
     }
+  });
+});
+
+describe('a problem is said at the input of its part (ADR 0170, 0172)', () => {
+  /** The texts a screen reader reads with an element: what describes it. */
+  const describes = (element: HTMLElement): string =>
+    (element.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .filter((id) => id !== '')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' | ');
+  const group = (): HTMLElement => screen.getByRole('group', { name: 'Fee' });
+
+  test('one of the amount at the amount, and the choice of currency is left alone', () => {
+    show('en', '5 EUR', fee, [{ at: ['amount'], sentence: 'Too much.' }]);
+
+    expect(amount().getAttribute('aria-invalid')).toBe('true');
+    expect(describes(amount())).toContain('Too much.');
+    expect(currency().getAttribute('aria-invalid')).toBeNull();
+    expect(describes(currency())).toBe('');
+    expect(describes(group())).not.toContain('Too much.');
+  });
+
+  test('one of the currency at the choice of currency, and the amount is left alone', () => {
+    show('en', '5 EUR', fee, [{ at: ['currency'], sentence: 'Not this one.' }]);
+
+    expect(currency().getAttribute('aria-invalid')).toBe('true');
+    expect(describes(currency())).toBe('Not this one.');
+    expect(amount().getAttribute('aria-invalid')).toBeNull();
+    expect(describes(amount())).not.toContain('Not this one.');
+  });
+
+  test('one of the value as a whole at the group, and at the first input, which focus can go to', () => {
+    show('en', '5 EUR', fee, [{ at: [], sentence: 'Both or neither.' }]);
+
+    expect(describes(group())).toContain('Both or neither.');
+    // A group takes no focus and has no invalid state: the amount carries both.
+    expect(group().getAttribute('aria-invalid')).toBeNull();
+    expect(amount().getAttribute('aria-invalid')).toBe('true');
+    expect(describes(amount())).toContain('Both or neither.');
+    expect(currency().getAttribute('aria-invalid')).toBeNull();
+    // Written once in the page.
+    expect(screen.getAllByText('Both or neither.')).toHaveLength(1);
+  });
+
+  test('each at its own place when there are three, and none is said twice', () => {
+    show('en', '5 EUR', fee, [
+      { at: ['currency'], sentence: 'Of the currency.' },
+      { at: [], sentence: 'Of the whole.' },
+      { at: ['amount'], sentence: 'Of the amount.' },
+    ]);
+
+    expect(describes(amount())).toContain('Of the amount.');
+    expect(describes(amount())).toContain('Of the whole.');
+    expect(describes(amount())).not.toContain('Of the currency.');
+    expect(describes(currency())).toBe('Of the currency.');
+    for (const sentence of ['Of the currency.', 'Of the whole.', 'Of the amount.']) {
+      expect(screen.getAllByText(sentence)).toHaveLength(1);
+    }
+  });
+
+  test('a part this control has no input for is said at the group, never dropped', () => {
+    // One currency: no choice to say it at. And a step no value of money has.
+    show('en', '5 EUR', price, [
+      { at: ['currency'], sentence: 'Not this one.' },
+      { at: ['cents', 0], sentence: 'Elsewhere.' },
+    ]);
+
+    expect(describes(group())).toContain('Not this one.');
+    expect(describes(group())).toContain('Elsewhere.');
+    expect(amount().getAttribute('aria-invalid')).toBe('true');
+  });
+
+  test('with no problem nothing is invalid, and the group is described by its hint alone', () => {
+    show('en', '5 EUR');
+
+    expect(amount().getAttribute('aria-invalid')).toBeNull();
+    expect(currency().getAttribute('aria-invalid')).toBeNull();
+    expect(describes(group())).toBe('A number with a point, for example 2.5. Decimals at most: 2.');
+  });
+
+  test('what the browser itself stops a save for is of the amount', () => {
+    expect(notSendable({ fee: '21.505 EUR' }, [fee])).toEqual([
+      { field: 'fee', rule: 'moneyDecimals', at: ['amount'] },
+    ]);
+    expect(notSendable({ fee: '1,5 EUR' }, [fee])).toEqual([
+      { field: 'fee', rule: 'formatDecimal', at: ['amount'] },
+    ]);
+  });
+});
+
+describe('the limits of the field, in main units (ADR 0172)', () => {
+  const limited = { ...price, min: '0', max: '99999999' } satisfies FieldDescriptionByType['money'];
+  const hint = (): string =>
+    document.getElementById(
+      screen.getByRole('group', { name: 'Fee' }).getAttribute('aria-describedby') ?? '',
+    )?.textContent ?? '';
+
+  test('both, with the decimals of the currency and the sign of the language', () => {
+    show('hr', '', limited);
+    expect(hint()).toBe('Broj sa zarezom, na primjer 2,5. Decimala najviše: 2. 0,00 – 999999,99');
+  });
+
+  test('one alone, and in English with a point', () => {
+    show('en', '', { ...price, max: '-150' });
+    expect(hint()).toBe('A number with a point, for example 2.5. Decimals at most: 2. … – -1.50');
+  });
+
+  test('of the chosen currency, when the currencies agree in decimals', () => {
+    const yen = {
+      ...price,
+      currencies: [
+        { code: 'JPY', decimals: 0 },
+        { code: 'KRW', decimals: 0 },
+      ],
+      min: '100',
+    } satisfies FieldDescriptionByType['money'];
+    show('en', '', yen);
+    expect(hint()).toContain('100 – …');
   });
 });

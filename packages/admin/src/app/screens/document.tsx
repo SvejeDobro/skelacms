@@ -366,7 +366,13 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
     if (unsendable.length > 0) {
       answer(
         'notSaved',
-        unsendable.map(({ field, rule }) => ({ field, rule, message: texts.problems[rule] })),
+        unsendable.map(({ field, rule, at }) => ({
+          field,
+          // Where in the value, as the server says it (ADR 0170).
+          fieldPath: [field, ...at] as const,
+          rule,
+          message: texts.problems[rule],
+        })),
       );
       return;
     }
@@ -611,6 +617,11 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
         </div>
 
         {fields.map((field) => {
+          const placed = (sorted.byField.get(field.name) ?? []).map((problem) => ({
+            // The path of a problem starts with the name of its field.
+            at: (problem.fieldPath ?? []).slice(1),
+            sentence: sentenceOf(problem, field),
+          }));
           const shared: ControlValue = {
             label: label(field.label, field.name),
             value: values[field.name] ?? '',
@@ -621,9 +632,8 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
               : field.required === true
                 ? { requiredMark: texts.requiredToPublish }
                 : {}),
-            problems: (sorted.byField.get(field.name) ?? []).map((problem) =>
-              sentenceOf(problem, field),
-            ),
+            problems: placed.map((problem) => problem.sentence),
+            placed,
           };
           // The control of a type is in the part of the type (ADR 0146).
           return (
