@@ -7,13 +7,15 @@ import { withDataPart } from '../field-types/data-parts.ts';
 import type { ConfigProblem } from '../../schema/validation/config-problem.ts';
 import {
   columnName,
+  furtherColumnKey,
+  furtherColumnName,
   identifierBytes,
   localeTableName,
   mainTableName,
   MAX_IDENTIFIER_BYTES,
   OBJECT_NAMES,
 } from './database-names.ts';
-import type { CheckRule, ColumnCollation, ColumnType } from './storage-column.ts';
+import type { CheckRule, ColumnCollation, ColumnSuffix, ColumnType } from './storage-column.ts';
 
 // The storage model (plan repository, ADR 0052): what a set of definitions
 // means for the database. Every table, column, constraint, index and grant,
@@ -199,13 +201,24 @@ const DELIVERY_GRANT: StorageGrant = { role: 'delivery', privileges: ['select'] 
 interface FieldStorage {
   readonly isLocalized: boolean;
   readonly isPrivate: boolean;
-  readonly column: StorageColumn;
+  /** The column of the field, and the further ones of a type that has them (ADR 0156, 0171). */
+  readonly columns: readonly StorageColumn[];
   readonly constraints: readonly StorageConstraint[];
   readonly indexes: readonly StorageIndex[];
 }
 
-/** The name of the constraint that holds a rule of a field. */
-function checkName(collectionId: string, fieldId: string, check: CheckRule): string {
+/**
+ * The name of the constraint that holds a rule of a field. A rule of a
+ * further column is named by the suffix of that column (ADR 0156).
+ */
+function checkName(
+  collectionId: string,
+  fieldId: string,
+  check: CheckRule,
+  further: ReadonlyMap<string, ColumnSuffix>,
+): string {
+  const suffix = check.rule === 'together' ? undefined : further.get(check.column);
+  if (suffix !== undefined) return OBJECT_NAMES.furtherColumn(collectionId, fieldId, suffix);
   switch (check.rule) {
     case 'maxLength':
       return OBJECT_NAMES.maxLength(collectionId, fieldId);
@@ -243,7 +256,26 @@ function storageOf(collectionId: string, name: string, field: FieldDefinition): 
     columnType: part.columnType(one),
     collation: part.collation,
     checks: part.checks(one, column),
+    members: part.members?.list ?? [],
   }));
+  // The further columns of the field, from the part of its type: each
+  // under the key of the field and its suffix, so that it follows a rename
+  // of the field (ADR 0156).
+  const furtherColumns: StorageColumn[] = [];
+  const suffixOf = new Map<string, ColumnSuffix>();
+  for (const member of stored.members) {
+    if (member.suffix === null) continue;
+    const name = furtherColumnName(column, member.suffix);
+    suffixOf.set(name, member.suffix);
+    furtherColumns.push({
+      key: furtherColumnKey(field.id, member.suffix),
+      name,
+      type: member.columnType,
+      isNullable: true,
+      default: null,
+      collation: member.collation,
+    });
+  }
 
   const indexes: StorageIndex[] = [];
   if (field.unique !== undefined) {
@@ -280,17 +312,20 @@ function storageOf(collectionId: string, name: string, field: FieldDefinition): 
     isPrivate: field.private === true,
     // What "required" means in the database is decided with the write path
     // (prototype pull request 6). Until then every field column is nullable.
-    column: {
-      key: field.id,
-      name: column,
-      type: stored.columnType,
-      isNullable: true,
-      default: null,
-      collation: stored.collation,
-    },
+    columns: [
+      {
+        key: field.id,
+        name: column,
+        type: stored.columnType,
+        isNullable: true,
+        default: null,
+        collation: stored.collation,
+      },
+      ...furtherColumns,
+    ],
     constraints: stored.checks.map((check) => ({
       kind: 'check',
-      name: checkName(collectionId, field.id, check),
+      name: checkName(collectionId, field.id, check, suffixOf),
       check,
     })),
     indexes,
@@ -394,7 +429,7 @@ function table(
     key,
     schema,
     name,
-    columns: [...systemColumns, ...visible.map((field) => field.column)].sort(compareColumns),
+    columns: [...systemColumns, ...visible.flatMap((field) => field.columns)].sort(compareColumns),
     constraints: [...systemConstraints, ...visible.flatMap((field) => field.constraints)].sort(
       (left, right) => compareText(left.name, right.name),
     ),

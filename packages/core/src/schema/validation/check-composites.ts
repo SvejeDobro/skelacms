@@ -24,7 +24,7 @@ const OPTION: Readonly<Record<CompositeKind, 'unique' | 'indexes'>> = {
 
 const takes = (kind: CompositeKind, field: FieldDefinition): boolean => {
   const part = validationPartOf(field.type);
-  return (kind === 'key' ? part?.takesUnique : part?.takesIndex) === true;
+  return (kind === 'key' ? part?.takesUnique : part?.takesIndex(field)) === true;
 };
 
 /**

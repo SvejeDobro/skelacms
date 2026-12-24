@@ -74,7 +74,7 @@ export const dateValidation: ValidationPart<'date'> = {
     checkDate(field, path, report);
   },
   takesUnique: true,
-  takesIndex: true,
+  takesIndex: () => true,
   isSearchable: false,
   isSortableAsWritten: () => true,
 };

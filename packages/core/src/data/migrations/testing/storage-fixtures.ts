@@ -96,7 +96,7 @@ export function moneyStorage(
       },
       {
         kind: 'check',
-        name: `${collectionId}_${field.id}_currency_check`,
+        name: OBJECT_NAMES.furtherColumn(collectionId, field.id, 'currency'),
         check: { rule: 'oneOf', column: currency, values: [...(field.currencies ?? ['EUR', 'USD'])] },
       },
       {

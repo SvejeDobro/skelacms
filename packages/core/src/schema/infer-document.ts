@@ -1,5 +1,5 @@
 import type { CollectionDefinition } from './collection-definition.ts';
-import type { EnumField, FieldDefinition, FieldType } from './field-definition.ts';
+import type { EnumField, FieldDefinition, FieldType, MoneyField } from './field-definition.ts';
 
 /**
  * Which state of the content a read sees (plan repository, ADR 0019).
@@ -29,6 +29,11 @@ type FieldValueByType<Field extends FieldDefinition> = EveryFieldType<{
   /** A decimal as a string, with the decimals of its field: `"2.50"`. */
   decimal: string;
   boolean: boolean;
+  /** The amount in the smallest unit, as a string, and one of the currencies of the field. */
+  money: {
+    readonly amount: string;
+    readonly currency: Field extends MoneyField ? Field['currencies'][number] : never;
+  };
 }>;
 
 /** A map that has a member for every field type. */

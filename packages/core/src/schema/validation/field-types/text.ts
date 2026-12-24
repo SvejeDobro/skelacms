@@ -105,7 +105,7 @@ export const textValidation: ValidationPart<'text'> = {
     checkText(field, path, report);
   },
   takesUnique: true,
-  takesIndex: true,
+  takesIndex: () => true,
   isSearchable: true,
   // The value of a sort key goes into a cursor, so its length has a bound.
   isSortableAsWritten: ({ maxLength }) =>

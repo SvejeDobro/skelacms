@@ -128,6 +128,38 @@ export interface BooleanField extends FieldBase {
   readonly default?: boolean;
 }
 
+/** An amount of money, as it travels in both APIs (plan repository, ADR 0149). */
+export type MoneyValue = Readonly<{
+  /**
+   * In the smallest unit of the currency (cents for EUR, whole yen for
+   * JPY), as a string of digits with an optional minus sign: `"2150"`.
+   * Never a number.
+   */
+  amount: string;
+  /** One of the `currencies` of the field. */
+  currency: string;
+}>;
+
+export interface MoneyField extends FieldBase {
+  readonly type: 'money';
+  /**
+   * The currencies a value may be in: at least one, each a code of the
+   * table of currencies of the core (plan repository, ADR 0169). A list
+   * can only be sorted and indexed by a field with exactly one.
+   */
+  readonly currencies: readonly string[];
+  /**
+   * An amount as every amount of the field is written, in the smallest
+   * unit. Taken only where every currency of the field has the same number
+   * of decimals: `"100"` is one euro and a hundred yen.
+   */
+  readonly min?: string;
+  /** Written like `min`. */
+  readonly max?: string;
+  /** A whole value: an amount and one of the currencies. */
+  readonly default?: MoneyValue;
+}
+
 /**
  * Every field type the core knows, by name (plan repository, ADR 0146).
  *
@@ -146,6 +178,7 @@ export interface FieldDefinitionByType {
   readonly integer: IntegerField;
   readonly decimal: DecimalField;
   readonly boolean: BooleanField;
+  readonly money: MoneyField;
 }
 
 export type FieldType = keyof FieldDefinitionByType;

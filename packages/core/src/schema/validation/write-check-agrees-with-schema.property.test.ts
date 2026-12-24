@@ -19,7 +19,8 @@ import { writeDescriptionSchema } from '../write-description-schema.ts';
 // Left out, because JSON Schema does not express it and only the data layer
 // checks it: the size in bytes, NUL characters and lone surrogates,
 // `required`, read-only fields, dates that do not exist or are outside
-// their limits, and the limits of a decimal. The generators below stay clear of all of them.
+// their limits, the limits of a decimal, and the range and the limits of an
+// amount of money. The generators below stay clear of all of them.
 
 /**
  * Patterns that cannot backtrack. Never a generated one.
@@ -77,6 +78,10 @@ const field: fc.Arbitrary<Omit<FieldDefinition, 'id'>> = fc.oneof(
     .integer({ min: 1, max: 4 })
     .chain((precision) => fc.tuple(fc.constant(precision), fc.integer({ min: 0, max: precision })))
     .map(([precision, scale]) => ({ type: 'decimal' as const, precision, scale })),
+  // One currency or several, and no limits: JSON Schema states none.
+  fc
+    .uniqueArray(fc.constantFrom('EUR', 'JPY', 'BHD'), { minLength: 1, maxLength: 3 })
+    .map((currencies) => ({ type: 'money' as const, currencies })),
   // Limits around zero, so that a small number falls on both sides of them.
   fc
     .uniqueArray(fc.integer({ min: -3, max: 3 }), { maxLength: 2 })
@@ -186,8 +191,48 @@ const text = fc.oneof(
   ),
 );
 
+/**
+ * What may stand where money is expected: a value, and everything near one.
+ * A member missing, a third member, a member of another kind, an amount
+ * that is no whole number, and a code no field has. The greatest amount is
+ * there; one past it is not, since the schema states no range.
+ */
+const money = fc.record(
+  {
+    amount: fc.oneof(
+      fc.constantFrom(
+        '0',
+        '-0',
+        '5',
+        '2150',
+        '-1',
+        '9007199254740991',
+        '-9007199254740991',
+        '05',
+        '2.5',
+        '2,5',
+        '1e3',
+        '+2',
+        ' 2',
+        '',
+        '٢',
+      ),
+      fc.constantFrom(5, null, true),
+    ),
+    currency: fc.oneof(
+      { weight: 4, arbitrary: fc.constantFrom('EUR', 'JPY', 'BHD') },
+      { weight: 1, arbitrary: fc.constantFrom('eur', 'XXX', '', 978, null) },
+    ),
+    // A key the value does not have; the keys that are never accepted
+    // are a rule of the data layer and of the body of a request (ADR 0170).
+    cents: fc.constant('1'),
+  },
+  { requiredKeys: [] },
+);
+
 const value = fc.oneof(
   { weight: 6, arbitrary: text },
+  { weight: 3, arbitrary: money },
   { weight: 1, arbitrary: fc.constant(null) },
   {
     weight: 2,
