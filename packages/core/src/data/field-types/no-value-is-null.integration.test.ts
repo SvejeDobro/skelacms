@@ -47,6 +47,7 @@ const EMPTY_FIELDS: { readonly [Type in FieldType]: FieldDefinitionByType[Type] 
   date: { id: 'fld_emptydat', type: 'date', unique: true },
   datetime: { id: 'fld_emptydtm', type: 'datetime', unique: true },
   integer: { id: 'fld_emptyint', type: 'integer', unique: true },
+  decimal: { id: 'fld_emptydec', type: 'decimal', precision: 6, scale: 2, unique: true },
   boolean: { id: 'fld_emptybww', type: 'boolean' },
 };
 /** A value of each, to empty the field again after it had one. */
@@ -57,6 +58,7 @@ const VALUES: Readonly<Record<FieldType, string | number | boolean>> = {
   date: '2026-12-15',
   datetime: '2026-12-15T21:30:00.000Z',
   integer: 7,
+  decimal: '7.25',
   boolean: false,
 };
 

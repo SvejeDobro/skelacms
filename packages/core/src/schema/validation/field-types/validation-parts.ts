@@ -3,6 +3,7 @@ import type { FieldDefinition, FieldType } from '../../field-definition.ts';
 import { booleanValidation } from './boolean.ts';
 import { dateValidation } from './date.ts';
 import { datetimeValidation } from './datetime.ts';
+import { decimalValidation } from './decimal.ts';
 import { enumValidation } from './enum.ts';
 import { integerValidation } from './integer.ts';
 import { slugValidation } from './slug.ts';
@@ -20,6 +21,7 @@ export const VALIDATION_PARTS = {
   date: dateValidation,
   datetime: datetimeValidation,
   integer: integerValidation,
+  decimal: decimalValidation,
   boolean: booleanValidation,
 } satisfies { readonly [Type in FieldType]: ValidationPart<Type> };
 
@@ -49,6 +51,9 @@ export function checkByType(field: FieldDefinition, at: FieldAt): void {
       break;
     case 'integer':
       VALIDATION_PARTS.integer.check(field, at);
+      break;
+    case 'decimal':
+      VALIDATION_PARTS.decimal.check(field, at);
       break;
     case 'boolean':
       VALIDATION_PARTS.boolean.check(field, at);

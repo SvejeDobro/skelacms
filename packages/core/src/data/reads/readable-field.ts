@@ -18,4 +18,6 @@ export interface ReadableField {
   readonly options?: readonly string[];
   /** The longest value of a `text` or a `slug`, in code points, when the definition limits it. */
   readonly maxLength?: number;
+  /** The digits of a `decimal`: how many in all, and how many of them after the point. */
+  readonly numeric?: { readonly precision: number; readonly scale: number };
 }

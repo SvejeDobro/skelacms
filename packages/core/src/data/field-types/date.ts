@@ -8,7 +8,7 @@ import type { DataPart } from './data-part.ts';
 // ADR 0146): how a date is stored, written and read is in this object.
 export const dateData: DataPart<'date'> = {
   kind: 'text',
-  columnType: 'date',
+  columnType: () => 'date',
   collation: null,
   // The type of the column is the rule: PostgreSQL holds no day that does not exist.
   checks: () => [],
@@ -45,6 +45,7 @@ export const dateData: DataPart<'date'> = {
     ordersByLocale: false,
     // Formatted by the database: the driver would make it a JavaScript date
     // at local midnight, and a cast to text follows the `DateStyle` of the session.
+    comparedAs: 'bound',
     selectedAs: 'asDate',
     canBeEmpty: true,
   },

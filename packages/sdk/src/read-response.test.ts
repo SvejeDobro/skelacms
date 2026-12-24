@@ -90,6 +90,9 @@ describe('the checks of a description follow the types of the core', () => {
     expect(membersOf('date')).toEqual([...every, 'type'].sort());
     expect(membersOf('datetime')).toEqual([...every, 'type'].sort());
     expect(membersOf('integer')).toEqual([...every, 'max', 'min', 'type'].sort());
+    expect(membersOf('decimal')).toEqual(
+      [...every, 'max', 'min', 'precision', 'scale', 'type'].sort(),
+    );
     expect(membersOf('boolean')).toEqual([...every, 'type'].sort());
     expect(Object.keys(OPTION_CHECKS).sort()).toEqual(['label', 'value']);
   });

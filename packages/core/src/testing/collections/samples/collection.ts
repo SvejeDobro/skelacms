@@ -71,6 +71,27 @@ export const samples = defineCollection({
       type: 'integer',
       label: { en: 'Rank', hr: 'Poredak' },
     },
+    // A decimal with both limits (plan repository, ADR 0150, 0165). The
+    // definition writes one with fewer decimals than the column has, and the
+    // database prints one below zero in another form than one above it.
+    weight: {
+      id: 'fld_5bs44hx6',
+      type: 'decimal',
+      label: { en: 'Weight', hr: 'Težina' },
+      precision: 6,
+      scale: 2,
+      min: '-1.5',
+      max: '9999.99',
+      index: true,
+    },
+    // Without limits, and with more digits than a JavaScript number holds.
+    ratio: {
+      id: 'fld_e6rbukeh',
+      type: 'decimal',
+      label: { en: 'Ratio', hr: 'Omjer' },
+      precision: 38,
+      scale: 10,
+    },
     // An instant with both limits: the database repeats them in a CHECK,
     // one with a fraction of a second and one without (plan repository,
     // ADR 0152, 0160).

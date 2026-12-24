@@ -93,8 +93,8 @@ describe('the registry of the admin', () => {
       sortable: true,
     } as const;
     const label = (_text: unknown, name: string): string => name;
-    expect(FORM_PARTS.boolean.shown(field, 'true', label, en, moment)).toBe('Yes');
-    expect(FORM_PARTS.boolean.shown(field, 'false', label, hr, moment)).toBe('Ne');
+    expect(FORM_PARTS.boolean.shown(field, 'true', label, en, moment, 'en')).toBe('Yes');
+    expect(FORM_PARTS.boolean.shown(field, 'false', label, hr, moment, 'hr')).toBe('Ne');
   });
 
   test('a datetime is shown as the screen writes a moment, never as the text of the API', () => {
@@ -109,9 +109,9 @@ describe('the registry of the admin', () => {
       sortable: true,
     } as const;
     const label = (_text: unknown, name: string): string => name;
-    expect(FORM_PARTS.datetime.shown(field, '2026-12-14T21:30:00.000Z', label, en, moment)).toBe(
-      'moment of 2026-12-14T21:30:00.000Z',
-    );
+    expect(
+      FORM_PARTS.datetime.shown(field, '2026-12-14T21:30:00.000Z', label, en, moment, 'en'),
+    ).toBe('moment of 2026-12-14T21:30:00.000Z');
     // The form keeps and sends the text of the API as it is: a value nobody touched keeps its milliseconds.
     expect(FORM_PARTS.datetime.asTyped('2026-12-14T21:30:00.123Z')).toBe(
       '2026-12-14T21:30:00.123Z',
@@ -149,7 +149,7 @@ describe('the registry of the admin', () => {
     const label = (text: Readonly<Record<string, string>> | undefined, name: string): string =>
       text?.['en'] ?? name;
     const shown = (field: FieldDescription, value: string): string =>
-      withFormPart(field, (part, one) => part.shown(one, value, label, en, moment));
+      withFormPart(field, (part, one) => part.shown(one, value, label, en, moment, 'en'));
     const status: FieldDescription = {
       ...every,
       type: 'enum',

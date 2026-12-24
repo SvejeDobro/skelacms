@@ -29,7 +29,14 @@ export interface ReadPart<Kind extends ValueKind> {
   /** Whether a sort orders it as the locale does (ADR 0077), not by the collation of its column. */
   readonly ordersByLocale: boolean;
   /** How the column is selected, so that the value comes back as the text a write takes. */
-  readonly selectedAs: 'stored' | 'asDate' | 'asTime';
+  readonly selectedAs: 'stored' | 'asDate' | 'asTime' | 'asText';
+  /**
+   * How a value that a filter or a cursor compares the column with stands
+   * in the statement: as the parameter it is, whose type PostgreSQL takes
+   * from the column, or as a text that the statement casts to `numeric`
+   * (ADR 0165).
+   */
+  readonly comparedAs: 'bound' | 'numeric';
   /** Whether a row can be without a value of it. */
   readonly canBeEmpty: boolean;
 }

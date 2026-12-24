@@ -13,7 +13,7 @@ import type { DataPart } from './data-part.ts';
 // object: the form has a fixed width, from the year to the millisecond.
 export const datetimeData: DataPart<'datetime'> = {
   kind: 'text',
-  columnType: 'timestamptz(3)',
+  columnType: () => 'timestamptz(3)',
   collation: null,
   // A limit of the field is one constraint for both ends, as a literal in
   // UTC (ADR 0152, 0160).
@@ -60,6 +60,7 @@ export const datetimeData: DataPart<'datetime'> = {
     emptyStringIsNoValue: false,
     ordersByLocale: false,
     // Formatted by the database, in the one form, as the system times are.
+    comparedAs: 'bound',
     selectedAs: 'asTime',
     canBeEmpty: true,
   },

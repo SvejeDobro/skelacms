@@ -1,19 +1,18 @@
 import { UUID_AS_SENT } from '../uuid.ts';
-import { type ExpressionBuilder, sql } from 'kysely';
+import { sql } from 'kysely';
 
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import type { Tables } from '../database.ts';
 import { runBeforeWrite } from '../hooks/before-write.ts';
-import { columnName, localeTableName, mainTableName } from '../migrations/database-names.ts';
-import { notFound, storedAs, versionConflict } from '../document-values.ts';
-import { withDataPart } from '../field-types/data-parts.ts';
+import { localeTableName, mainTableName } from '../migrations/database-names.ts';
+import { notFound, versionConflict } from '../document-values.ts';
 import type { WorkingContext } from '../request-context.ts';
 import { checkWrite, type WriteProblem, writeRefused } from './check-write.ts';
 import { type DocumentVersion, versionProblem } from './document-version.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
 import {
   columnsOf,
-  readColumn,
+  fieldColumns,
+  fieldValues,
   publishedState,
   publishedStateColumns,
   systemColumns,
@@ -68,12 +67,7 @@ export async function updateDocument<Collection extends CollectionDefinition>(
   // query, where the database would refuse it as a broken uuid.
   if (typeof id !== 'string' || !UUID_AS_SENT.test(id)) throw notFound(collection);
 
-  // Names come from the definition, which passed the config validator.
-  const fields = Object.entries(collection.fields);
-  const read = (expression: ExpressionBuilder<Tables, string>, wanted: boolean) =>
-    fields
-      .filter(([, field]) => (field.localized === true) === wanted)
-      .map(([name, field]) => readColumn(expression, field, columnName(name)));
+  const fields = Object.values(collection.fields);
   const actor = context.actor.kind === 'user' ? context.actor.id : null;
 
   let rows: { main: Record<string, unknown>; locale: Record<string, unknown> };
@@ -112,7 +106,7 @@ export async function updateDocument<Collection extends CollectionDefinition>(
         .returning((expression) => [
           ...systemColumns(expression),
           ...(collection.drafts ? publishedStateColumns(expression) : []),
-          ...read(expression, false),
+          ...fieldColumns(expression, collection, false),
         ])
         .executeTakeFirst();
 
@@ -142,10 +136,10 @@ export async function updateDocument<Collection extends CollectionDefinition>(
           .execute();
       }
       // The row of the locale as it is now. A locale that was never written has none.
-      const localeRow = fields.some(([, field]) => field.localized === true)
+      const localeRow = fields.some((field) => field.localized === true)
         ? await content
             .selectFrom(locales)
-            .select((expression) => read(expression, true))
+            .select((expression) => fieldColumns(expression, collection, true))
             .where('_document_id', '=', id)
             .where('_locale', '=', context.locale)
             .executeTakeFirst()
@@ -156,14 +150,7 @@ export async function updateDocument<Collection extends CollectionDefinition>(
     throw writeFailed(collection, context.locale, error);
   }
 
-  const values = Object.fromEntries(
-    fields.map(([name, field]) => [
-      name,
-      withDataPart(field, (part) =>
-        storedAs(part.kind, (field.localized === true ? rows.locale : rows.main)[columnName(name)]),
-      ),
-    ]),
-  );
+  const values = fieldValues(collection, rows.main, rows.locale);
   // The shape is the collection's by construction: one entry for each field
   // of the definition, and the system fields from the row.
   const system = systemFields(rows.main);

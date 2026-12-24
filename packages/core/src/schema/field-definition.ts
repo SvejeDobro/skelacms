@@ -102,6 +102,23 @@ export interface IntegerField extends FieldBase {
   readonly default?: number;
 }
 
+export interface DecimalField extends FieldBase {
+  readonly type: 'decimal';
+  /** How many digits a value has at most, before and after the point together: from 1 to 38 (plan repository, ADR 0150). */
+  readonly precision: number;
+  /** How many of them stand after the point: from 0 to `precision`. */
+  readonly scale: number;
+  /**
+   * A decimal as every value of the field is: a string of digits with a
+   * point, as `"2.50"`, with at most `scale` digits after the point.
+   */
+  readonly min?: string;
+  /** Written like `min`. */
+  readonly max?: string;
+  /** Written like `min`. */
+  readonly default?: string;
+}
+
 export interface BooleanField extends FieldBase {
   readonly type: 'boolean';
   /**
@@ -127,6 +144,7 @@ export interface FieldDefinitionByType {
   readonly date: DateField;
   readonly datetime: DatetimeField;
   readonly integer: IntegerField;
+  readonly decimal: DecimalField;
   readonly boolean: BooleanField;
 }
 

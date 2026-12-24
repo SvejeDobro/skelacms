@@ -71,6 +71,7 @@ describe('the pairing of a field with the part of its type', () => {
     { id: 'fld_aaaaaaad', type: 'date', min: '2026-01-01' },
     { id: 'fld_aaaaaaag', type: 'datetime', min: '2026-01-01T00:00:00.000Z' },
     { id: 'fld_aaaaaaae', type: 'integer', min: 1 },
+    { id: 'fld_aaaaaaah', type: 'decimal', precision: 6, scale: 2, min: '0.5' },
     { id: 'fld_aaaaaaaf', type: 'boolean' },
   ];
 

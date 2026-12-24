@@ -11,7 +11,7 @@ const SLUG_FORMAT = new RegExp(SLUG_PATTERN);
 
 export const slugData: DataPart<'slug'> = {
   kind: 'text',
-  columnType: 'text',
+  columnType: () => 'text',
   // Compared byte by byte (ADR 0077).
   collation: 'C',
   checks: (field, column) => [
@@ -52,6 +52,7 @@ export const slugData: DataPart<'slug'> = {
     // By code point, which is the collation its column is declared with: no
     // collation is named, or the index would not serve the order (ADR 0100, 0112).
     ordersByLocale: false,
+    comparedAs: 'bound',
     selectedAs: 'stored',
     canBeEmpty: true,
   },

@@ -93,6 +93,8 @@ export const en: Texts<'en'> = {
   timeMissing: '{typed} does not exist on that day; {saved} will be saved.',
   timeZoneUnknown:
     'This browser does not know the time zone {zone}. Times are shown and typed in UTC.',
+  decimalHint: 'A number with a point, for example {example}. Decimals at most: {count}.',
+  decimalWholeHint: 'A whole number, without decimals.',
   slugHint:
     'Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the field "{source}".',
   problems: {
@@ -110,6 +112,9 @@ export const en: Texts<'en'> = {
     formatDate: 'This is not a date of the calendar.',
     formatDatetime: 'This is not a whole date and time.',
     typeInteger: 'This is not a whole number.',
+    formatDecimal: 'Use a point for decimals (2.5); do not group thousands.',
+    scale: 'This has more decimals than the field keeps.',
+    precision: 'This has more digits before the point than the field takes.',
     min: 'This is below what the field allows.',
     max: 'This is above what the field allows.',
     generated: 'No slug could be made from the field "{source}". Type one.',

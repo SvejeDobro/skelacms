@@ -117,6 +117,13 @@ export interface FieldRulesByType {
   readonly date: { readonly type: 'date'; readonly min?: string; readonly max?: string };
   readonly datetime: { readonly type: 'datetime'; readonly min?: string; readonly max?: string };
   readonly integer: { readonly type: 'integer'; readonly min: number; readonly max: number };
+  readonly decimal: {
+    readonly type: 'decimal';
+    readonly precision: number;
+    readonly scale: number;
+    readonly min?: string;
+    readonly max?: string;
+  };
   readonly boolean: { readonly type: 'boolean' };
 }
 
