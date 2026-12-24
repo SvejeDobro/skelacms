@@ -23,6 +23,7 @@ const field = (name: string, type: FieldDescription['type'] = 'text'): FieldDesc
     decimal: { ...every, type: 'decimal', precision: 6, scale: 2 },
     boolean: { ...every, type: 'boolean' },
     money: { ...every, type: 'money', currencies: [{ code: 'EUR', decimals: 2 }] },
+    json: { ...every, type: 'json' },
   };
   return byType[type];
 };

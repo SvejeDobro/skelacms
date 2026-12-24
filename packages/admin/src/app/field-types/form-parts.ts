@@ -7,6 +7,7 @@ import { decimalForm } from './decimal.tsx';
 import { enumForm } from './enum.tsx';
 import type { FormPart } from './form-part.ts';
 import { integerForm } from './integer.tsx';
+import { jsonForm } from './json.tsx';
 import { moneyForm } from './money.tsx';
 import { slugForm } from './slug.tsx';
 import { textForm } from './text.tsx';
@@ -25,6 +26,7 @@ export const FORM_PARTS = {
   decimal: decimalForm,
   boolean: booleanForm,
   money: moneyForm,
+  json: jsonForm,
 } satisfies { readonly [Type in FieldType]: FormPart<Type> };
 
 /** What is done with a field and the part of its type. */
@@ -63,5 +65,7 @@ export function withFormPart<Result>(
       return handle(FORM_PARTS.boolean, field);
     case 'money':
       return handle(FORM_PARTS.money, field);
+    case 'json':
+      return handle(FORM_PARTS.json, field);
   }
 }

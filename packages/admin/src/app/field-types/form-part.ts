@@ -4,8 +4,13 @@ import type { ReactNode } from 'react';
 import type { Speech } from '../texts/texts-context.tsx';
 import type { KnownRule } from '../texts/texts.ts';
 
-/** A value a save sends for a field: of one of the kinds the API takes (ADR 0154, 0170). */
-export type SentValue = string | number | boolean | Readonly<Record<string, string>>;
+/**
+ * A value a save sends for a field: of one of the kinds the API takes (ADR
+ * 0154, 0170), the last of them a JSON object or list with anything of
+ * JSON inside (ADR 0174).
+ */
+export type SentValue =
+  string | number | boolean | Readonly<Record<string, unknown>> | readonly unknown[];
 
 /**
  * A problem of a field, as its control is given it: the sentence, and where

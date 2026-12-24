@@ -23,7 +23,12 @@ export default defineConfig({
     optimizeLocales.vite({ locales: ['en-US', 'hr-HR'] }),
     bundleContents({
       // Ours: the application, and the browser packages of the workspace it imports.
-      directories: [join(here, 'src', 'app') + '/', join(here, '..', 'sdk', 'src') + '/'],
+      directories: [
+        join(here, 'src', 'app') + '/',
+        join(here, '..', 'sdk', 'src') + '/',
+        // The scan of JSON text, which the control of a json field runs as the server does (ADR 0178).
+        join(here, '..', 'json-text', 'src') + '/',
+      ],
       // The page, and the list of the paths that are pages: the one module
       // of the Node side that the application imports too (src/pages.ts).
       files: [join(here, 'index.html'), join(here, 'src', 'pages.ts')],
