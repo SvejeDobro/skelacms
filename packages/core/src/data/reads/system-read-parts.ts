@@ -1,3 +1,4 @@
+import { INSTANT_IN_WORDS, isInstant } from '../instant.ts';
 import { UUID_AS_SENT } from '../uuid.ts';
 import type { ReadPart } from './read-part.ts';
 import { refused } from './value-check.ts';
@@ -5,8 +6,6 @@ import { refused } from './value-check.ts';
 // The two types of a system column a query may name (ADR 0062). They are
 // no field types: no definition has them, so they have no part in the
 // registries of the field types (plan repository, ADR 0146).
-
-const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 export const idRead: ReadPart<'text'> = {
   kind: 'text',
@@ -30,12 +29,11 @@ export const timeRead: ReadPart<'text'> = {
   kind: 'text',
   operators: ['lt', 'lte', 'gt', 'gte'],
   checkValue: (_field, input) =>
-    TIME.test(input) && !Number.isNaN(Date.parse(input)) && new Date(input).toISOString() === input
+    // One reading of an instant for every time (ADR 0162): a year the
+    // database does not have is refused here, not there.
+    isInstant(input)
       ? { ok: true, value: input }
-      : refused(
-          'format',
-          'A time is written in UTC with milliseconds, as 2026-01-31T12:00:00.000Z.',
-        ),
+      : refused('format', `A time is ${INSTANT_IN_WORDS}.`),
   isSortable: () => true,
   emptyStringIsNoValue: false,
   ordersByLocale: false,

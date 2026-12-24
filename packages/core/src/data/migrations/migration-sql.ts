@@ -1,5 +1,6 @@
 import { escapeIdentifier, escapeLiteral } from 'pg';
 
+import { isInstant } from '../instant.ts';
 import type { StorageOperation } from './diff-storage.ts';
 import type { ColumnDefault, GrantedRole, StorageColumn, StorageConstraint, StorageIndex, StorageSchema, StorageTable, TablePrivilege } from './storage-model.ts';
 import type { CheckRule, ColumnCollation, ColumnType } from './storage-column.ts';
@@ -127,7 +128,28 @@ export function checkExpressionSql(check: CheckRule): string {
       if (limits.length === 0) throw new TypeError('A range in SQL has at least one limit.');
       return limits.join(' AND ');
     }
+    case 'instantRange': {
+      const limits = [
+        check.min === undefined ? undefined : `${column} >= ${instantLiteral(check.min)}`,
+        check.max === undefined ? undefined : `${column} <= ${instantLiteral(check.max)}`,
+      ].filter((limit) => limit !== undefined);
+      if (limits.length === 0) throw new TypeError('A range in SQL has at least one limit.');
+      return limits.join(' AND ');
+    }
   }
+}
+
+/**
+ * An instant as a literal of SQL (plan repository, ADR 0160): the date, a
+ * space, the time and `+00`, which is how a session in UTC with the ISO
+ * date style prints it back, but for the zeros at the end of the fraction.
+ * Every session of ours is such a session, so the literal means the same
+ * moment wherever it is read. Checked to be an instant before it is
+ * written, and written through `escapeLiteral` all the same.
+ */
+function instantLiteral(instant: string): string {
+  if (!isInstant(instant)) throw new TypeError('A limit of a time in SQL is an instant.');
+  return `${escapeLiteral(`${instant.slice(0, 10)} ${instant.slice(11, 23)}+00`)}::timestamptz`;
 }
 
 /** A whole number as SQL writes it. Digits and a sign, from a number: never text from anywhere. */

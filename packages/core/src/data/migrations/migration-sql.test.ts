@@ -8,6 +8,7 @@ import {
   ARTICLES,
   articlesWith,
   modelOf,
+  withInstants,
   withMoney,
 } from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
@@ -590,5 +591,48 @@ describe('indexes and collations (ADR 0100)', () => {
       'content.articles.status',
       'published.articles.status',
     ]);
+  });
+});
+
+// Plan repository, ADR 0152, 0160. No field type builds this yet: the model
+// is put together by hand, as the one of money is.
+describe('the limits of an instant', () => {
+  const base = modelOf(ARTICLES);
+  const NAME = `"${ARTICLES.id}_fld_aaaaaaaa_range_check"`;
+  const at = (limits: { min?: string; max?: string }): string =>
+    sqlBetween(base, withInstants(base, ARTICLES.id, { id: 'fld_aaaaaaaa', name: 'at', ...limits }));
+
+  test('a column of milliseconds, and one constraint for both limits, in both schemas', () => {
+    const sql = at({ min: '2026-12-14T21:30:00.000Z', max: '2027-01-01T00:00:00.500Z' });
+
+    expect(sql.split('"at" timestamp(3) with time zone')).toHaveLength(3);
+    expect(
+      sql.split(
+        `CONSTRAINT ${NAME} CHECK ("at" >= '2026-12-14 21:30:00.000+00'::timestamptz AND "at" <= '2027-01-01 00:00:00.500+00'::timestamptz)`,
+      ),
+    ).toHaveLength(3);
+  });
+
+  test('one limit is one comparison, and no limit is no constraint', () => {
+    expect(at({ min: '0001-01-01T00:00:00.000Z' })).toContain(
+      `CHECK ("at" >= '0001-01-01 00:00:00.000+00'::timestamptz)`,
+    );
+    expect(at({ max: '9999-12-31T23:59:59.999Z' })).toContain(
+      `CHECK ("at" <= '9999-12-31 23:59:59.999+00'::timestamptz)`,
+    );
+    expect(at({})).not.toContain('range_check');
+  });
+
+  test.each([
+    "2026-12-14T21:30:00.000Z'); DROP SCHEMA content; --",
+    '2026-12-14T22:30:00.000+01:00',
+    '2026-12-14 21:30:00+00',
+    '0000-01-01T00:00:00.000Z',
+    '2026-02-30T00:00:00.000Z',
+    'now()',
+    '',
+  ])('a limit that is no instant never reaches SQL: %j', (limit) => {
+    expect(() => at({ min: limit })).toThrow(TypeError);
+    expect(() => at({ max: limit })).toThrow(TypeError);
   });
 });

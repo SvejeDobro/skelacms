@@ -107,7 +107,12 @@ let installation: TestInstallation;
 let admin: Database<AdminHandle>;
 let delivery: Database<DeliveryHandle>;
 
-const base = { actor: { kind: 'system' }, locales: ['hr', 'en'], defaultLocale: 'hr' } as const;
+const base = {
+  actor: { kind: 'system' },
+  locales: ['hr', 'en'],
+  defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
+} as const;
 const working = (): WorkingContext =>
   workingContext({ ...base, locale: 'hr', database: admin.handle });
 const published = (): PublishedContext =>

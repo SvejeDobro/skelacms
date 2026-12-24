@@ -7,5 +7,6 @@ import { notes } from './collections/notes/collection.ts';
 export default defineConfig({
   locales: ['hr', 'en'],
   defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
   collections: [notes],
 });

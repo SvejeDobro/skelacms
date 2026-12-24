@@ -89,6 +89,13 @@ function inWords(check: CheckRule): string {
       ]
         .filter((limit) => limit !== undefined)
         .join(' and ');
+    case 'instantRange':
+      return [
+        check.min === undefined ? undefined : `not before ${check.min}`,
+        check.max === undefined ? undefined : `not after ${check.max}`,
+      ]
+        .filter((limit) => limit !== undefined)
+        .join(' and ');
     case 'together':
       return 'all empty or all set';
   }

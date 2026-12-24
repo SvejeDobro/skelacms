@@ -216,6 +216,7 @@ function checkName(collectionId: string, fieldId: string, check: CheckRule): str
     case 'oneOf':
       return OBJECT_NAMES.enumOptions(collectionId, fieldId);
     case 'range':
+    case 'instantRange':
       return OBJECT_NAMES.range(collectionId, fieldId);
     case 'together':
       return OBJECT_NAMES.together(collectionId, fieldId);
@@ -621,7 +622,14 @@ function normalizeConstraint(constraint: StorageConstraint): StorageConstraint {
                   ...(check.min === undefined ? {} : { min: check.min }),
                   ...(check.max === undefined ? {} : { max: check.max }),
                 }
-              : { rule: check.rule, column: check.column };
+              : check.rule === 'instantRange'
+                ? {
+                    rule: check.rule,
+                    column: check.column,
+                    ...(check.min === undefined ? {} : { min: check.min }),
+                    ...(check.max === undefined ? {} : { max: check.max }),
+                  }
+                : { rule: check.rule, column: check.column };
       return { kind: constraint.kind, name: constraint.name, check: rule };
     }
   }

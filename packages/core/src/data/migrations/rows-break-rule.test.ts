@@ -77,6 +77,10 @@ describe('what the error is made of', () => {
     [{ rule: 'notEmpty', column: 'a' }, '"a" must be never the empty text'],
     [{ rule: 'range', column: 'a', min: -1, max: 9 }, '"a" must be at least -1 and at most 9'],
     [{ rule: 'range', column: 'a', max: 9 }, '"a" must be at most 9'],
+    [
+      { rule: 'instantRange', column: 'a', min: '2026-12-14T21:30:00.000Z' },
+      '"a" must be not before 2026-12-14T21:30:00.000Z',
+    ],
     [{ rule: 'together', columns: ['a', 'a_currency'] }, '"a", "a_currency" must be all empty or all set'],
     [{ rule: 'slugFormat', column: 'a' }, '"a" must be the form of a slug'],
   ] as const)('the rule %j in words', (check, words) => {

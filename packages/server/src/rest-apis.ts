@@ -14,12 +14,13 @@ export function restApis(started: StartedServer): {
   readonly admin: readonly ApiMount[];
   readonly delivery: readonly ApiMount[];
 } {
-  const { locales, defaultLocale, collections } = started.config;
+  const { locales, defaultLocale, timeZone, collections } = started.config;
   return {
     admin: [
       adminRoutes({
         locales,
         defaultLocale,
+        timeZone,
         collections,
         database: started.admin.handle,
         actorOf: (request) => {

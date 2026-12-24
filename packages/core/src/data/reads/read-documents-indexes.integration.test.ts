@@ -42,6 +42,7 @@ const base = {
   locale: 'hr',
   locales: ['hr', 'en'],
   defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
 } as const;
 const working = (): RequestContext => workingContext({ ...base, database: admin.handle });
 const published = (): RequestContext => publishedContext({ ...base, database: delivery.handle });

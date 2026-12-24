@@ -9,7 +9,10 @@ import {
   EMPTY_STORAGE_HASH,
   limitProblems,
   recordedStorageHash,
+  sessionProblems,
+  sessionProblemsOfPools,
   storageHashProblems,
+  timeZoneProblems,
   weakTlsProblems,
 } from './startup-checks.ts';
 
@@ -217,5 +220,72 @@ describe('TLS to the database (ADR 0104)', () => {
 
   test('a connection opened without TLS is not expected to be encrypted', () => {
     expect(brokenTlsProblems('DATABASE_ADMIN_URL', address('localhost/shop'), false)).toEqual([]);
+  });
+});
+
+describe('the time zone and the date style of a session (ADR 0160)', () => {
+  test('are in force when the session reports UTC and ISO, YMD', async () => {
+    expect(await sessionProblems(answering([{ zone: 'UTC', style: 'ISO, YMD' }]), 'admin')).toEqual(
+      [],
+    );
+  });
+
+  test.each([
+    ['the zone of a role', { zone: 'Asia/Tokyo', style: 'ISO, YMD' }, ['TimeZone']],
+    ['the style of a database', { zone: 'UTC', style: 'German, DMY' }, ['DateStyle']],
+    ['the other order of a date', { zone: 'UTC', style: 'ISO, DMY' }, ['DateStyle']],
+    [
+      'both dropped by a pooler',
+      { zone: 'Europe/Zagreb', style: 'ISO, MDY' },
+      ['TimeZone', 'DateStyle'],
+    ],
+    ['another name of UTC', { zone: 'Etc/UTC', style: 'ISO, YMD' }, ['TimeZone']],
+  ])('%s is a problem that names the setting and the pool', async (_what, row, names) => {
+    const found = await sessionProblems(answering([row]), 'delivery');
+
+    expect(found.map((problem) => problem.code)).toEqual(
+      names.map(() => 'DB_SESSION_SETTINGS_NOT_IN_FORCE'),
+    );
+    names.forEach((name, index) => {
+      expect(found[index]?.message).toContain(name);
+      expect(found[index]?.message).toContain('delivery pool');
+    });
+  });
+
+  test.each(['admin', 'delivery'] as const)(
+    'both pools are asked: a session of the %s pool alone in another zone is found, under its name',
+    async (pool) => {
+      const ours = answering([{ zone: 'UTC', style: 'ISO, YMD' }]);
+      const other = answering([{ zone: 'Asia/Tokyo', style: 'ISO, YMD' }]);
+      const connections = { admin: ours, delivery: ours, [pool]: other };
+
+      const found = await sessionProblemsOfPools(connections);
+
+      expect(found.map((problem) => problem.code)).toEqual(['DB_SESSION_SETTINGS_NOT_IN_FORCE']);
+      expect(found[0]?.message).toContain(`${pool} pool`);
+      expect(ours.asked).toHaveLength(1);
+      expect(other.asked).toHaveLength(1);
+    },
+  );
+
+  test('a session that answers nothing has neither', async () => {
+    expect(await sessionProblems(answering([]), 'admin')).toHaveLength(2);
+  });
+});
+
+describe('the time zone of the project (ADR 0161)', () => {
+  test('is known when the database has the exact name, which is asked as a value', async () => {
+    const connection = answering([{ known: true }]);
+
+    expect(await timeZoneProblems(connection, 'Europe/Zagreb')).toEqual([]);
+    expect(connection.asked).toEqual([['Europe/Zagreb']]);
+  });
+
+  test('a name the database does not have stops the server, and is named', async () => {
+    const found = await timeZoneProblems(answering([{ known: false }]), 'Europe/Kyiv');
+
+    expect(found.map((problem) => problem.code)).toEqual(['DB_TIME_ZONE_UNKNOWN']);
+    expect(found[0]?.message).toContain('"Europe/Kyiv"');
+    expect(found[0]?.message).toContain('pg_timezone_names');
   });
 });

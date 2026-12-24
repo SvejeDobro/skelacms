@@ -91,6 +91,7 @@ beforeAll(async () => {
       locale,
       locales: ['hr', 'en'],
       defaultLocale: 'hr',
+      timeZone: 'Europe/Zagreb',
     });
   const hr = contextIn('hr');
   const create = async (document: Record<string, unknown>): Promise<string> => {

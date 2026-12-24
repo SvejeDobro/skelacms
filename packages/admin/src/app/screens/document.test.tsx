@@ -31,6 +31,7 @@ const text = {
 const PROJECT: ProjectDescription = {
   locales: ['hr', 'en'],
   defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
   collections: [
     {
       name: 'articles',
@@ -1167,6 +1168,8 @@ describe('publish and unpublish (ADR 0083, 0085, 0088)', () => {
     await field(/^Title/);
     const status = screen.getByText('Status').closest('dl');
     expect(status?.textContent).toMatch(/Status\s*Published\s*Published at\s*Dec 12, 2026/);
+    // In the time zone of the project, which is named: 10:00 UTC is 11:00 in Zagreb (ADR 0163).
+    expect(status?.textContent).toMatch(/11:00.*\(Europe\/Zagreb\)/);
     expect(screen.getByRole('button', { name: 'Publish' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Unpublish' })).toBeDefined();
   });

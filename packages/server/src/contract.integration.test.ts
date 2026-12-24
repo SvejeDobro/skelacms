@@ -454,6 +454,9 @@ const QUERIES: Record<string, Query> = {
   'too many conditions': { filter: conditions(51) },
   'too many values': { filter: values(101) },
   'a date that is none': { filter: { publishedOn: { eq: '2026-02-30' } } },
+  // PostgreSQL has no year 0000; before ADR 0162 this reached it and came back as its error.
+  'a time in the year 0000': { filter: { _updatedAt: { gt: '0000-01-01T00:00:00.000Z' } } },
+  'a time in the year 1': { filter: { _updatedAt: { gt: '0001-01-01T00:00:00.000Z' } } },
   'an option the field does not have': { filter: { status: { eq: 'nothing-like-it' } } },
   'an id that is no uuid': { filter: { id: { eq: 'nothing-like-an-id' } } },
   'a locale the project does not have': { locale: 'de' },
@@ -891,6 +894,16 @@ describe('one list through REST and through GraphQL', () => {
     expect(rule('delivery', 'a limit over the largest')).toEqual(['limit: limit']);
     expect(rule('delivery', 'four sort keys')).toEqual(['sort: tooManySortKeys']);
     expect(rule('delivery', 'a cursor that is none')).toEqual(['after: cursor']);
+    // One reading of an instant (ADR 0162): refused by the check, never by the database.
+    for (const api of APIS) {
+      expect(lists[api]['a time in the year 0000']?.rest.code, api).toBe('VALIDATION_FAILED');
+      expect(lists[api]['a time in the year 0000']?.graphql.code, api).toBe('VALIDATION_FAILED');
+      expect(rule(api, 'a time in the year 0000'), api).toEqual(['filter._updatedAt.gt: format']);
+    }
+    expect([
+      count('admin', 'a time in the year 1'),
+      count('delivery', 'a time in the year 1'),
+    ]).toEqual([13, 7]);
   });
 
   test.each(APIS)(

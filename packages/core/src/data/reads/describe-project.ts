@@ -32,12 +32,15 @@ export interface CollectionDescription {
 export interface ProjectDescription {
   readonly locales: readonly string[];
   readonly defaultLocale: string;
+  /** The zone in which the admin shows and takes a time (ADR 0152, 0163). */
+  readonly timeZone: string;
   readonly collections: readonly CollectionDescription[];
 }
 
 export interface ProjectToDescribe {
   readonly locales: readonly string[];
   readonly defaultLocale: string;
+  readonly timeZone: string;
   readonly collections: readonly CollectionDefinition[];
 }
 
@@ -71,6 +74,7 @@ export function describeProject(project: ProjectToDescribe): ProjectDescription 
   return {
     locales: [...project.locales],
     defaultLocale: project.defaultLocale,
+    timeZone: project.timeZone,
     collections: project.collections.map((collection) => ({
       name: collection.name,
       labels: {

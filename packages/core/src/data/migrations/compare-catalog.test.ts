@@ -115,6 +115,54 @@ describe('reading the definition of a CHECK', () => {
     expect(readCheckDefinition(definition)?.rule).not.toBe('range');
   });
 
+  // Plan repository, ADR 0160: what a session in UTC with the ISO date style
+  // prints. The fraction comes back without the zeros at its end.
+  test('the limits of an instant: both, one, and the three lengths of a fraction', () => {
+    const type = 'timestamp with time zone';
+    expect(
+      readCheckDefinition(
+        `CHECK (((at >= '2026-12-14 21:30:00+00'::${type}) AND (at <= '2027-01-01 00:00:00.5+00'::${type})))`,
+      ),
+    ).toEqual({
+      rule: 'instantRange',
+      column: 'at',
+      min: '2026-12-14T21:30:00.000Z',
+      max: '2027-01-01T00:00:00.500Z',
+    });
+    expect(readCheckDefinition(`CHECK ((at >= '2026-12-14 21:30:00.123+00'::${type}))`)).toEqual({
+      rule: 'instantRange',
+      column: 'at',
+      min: '2026-12-14T21:30:00.123Z',
+    });
+    expect(readCheckDefinition(`CHECK ((at <= '0001-01-01 00:00:00.05+00'::${type}))`)).toEqual({
+      rule: 'instantRange',
+      column: 'at',
+      max: '0001-01-01T00:00:00.050Z',
+    });
+  });
+
+  test.each([
+    // A session in another zone, another date style, a hand.
+    "CHECK ((at >= '2026-12-14 22:30:00+01'::timestamp with time zone))",
+    "CHECK ((at >= '2026-12-15 06:30:00+09'::timestamp with time zone))",
+    "CHECK ((at >= '14.12.2026 22:30:00 CET'::timestamp with time zone))",
+    "CHECK ((at >= '14.12.2026 21:30:00 UTC'::timestamp with time zone))",
+    "CHECK ((at >= '2026-12-14 21:30:00'::timestamp without time zone))",
+    "CHECK ((at >= '2026-12-14 21:30:00+00'::timestamptz))",
+    "CHECK ((at >= '2026-12-14 21:30:00.1234+00'::timestamp with time zone))",
+    "CHECK ((at >= '2026-02-30 21:30:00+00'::timestamp with time zone))",
+    "CHECK ((at >= '0000-01-01 00:00:00+00'::timestamp with time zone))",
+    "CHECK ((at >= '2026-12-14 21:30:00+00 BC'::timestamp with time zone))",
+    "CHECK ((at > '2026-12-14 21:30:00+00'::timestamp with time zone))",
+    "CHECK ((at >= now()))",
+    "CHECK (((at >= '2026-12-14 21:30:00+00'::timestamp with time zone) AND (other <= '2027-01-01 00:00:00+00'::timestamp with time zone)))",
+    "CHECK (((at <= '2027-01-01 00:00:00+00'::timestamp with time zone) AND (at >= '2026-12-14 21:30:00+00'::timestamp with time zone)))",
+    "CHECK (((at >= '2026-12-14 21:30:00+00'::timestamp with time zone) OR true))",
+    "CHECK (((at >= 1) AND (at <= '2027-01-01 00:00:00+00'::timestamp with time zone)))",
+  ])('%s is not read as the limits of an instant', (definition) => {
+    expect(readCheckDefinition(definition)?.rule).not.toBe('instantRange');
+  });
+
   test('the limits of a 64-bit number, which PostgreSQL writes as a bigint past 32 bits', () => {
     expect(
       readCheckDefinition(

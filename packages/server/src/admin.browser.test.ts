@@ -159,10 +159,10 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         '- searchbox "Filter by title": Kava iz',
       );
       expect(await page.getByRole('row').first().ariaSnapshot()).toMatchInlineSnapshot(`
-        "- row "Title Status Last changed":
+        "- row "Title Status Last changed (Europe/Zagreb)":
           - columnheader "Title"
           - columnheader "Status"
-          - columnheader "Last changed""
+          - columnheader "Last changed (Europe/Zagreb)""
       `);
 
       await page.getByRole('searchbox', { name: 'Filter by title' }).fill('nema takvog');

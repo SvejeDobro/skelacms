@@ -29,6 +29,8 @@ import { type GraphqlHttpOptions, graphqlPath } from './graphql-http.ts';
 export interface AdminGraphqlOptions extends GraphqlHttpOptions {
   readonly locales: readonly string[];
   readonly defaultLocale: string;
+  /** The time zone of the project (ADR 0152). */
+  readonly timeZone: string;
   readonly collections: readonly CollectionDefinition[];
   readonly database: AdminHandle;
   /** Who a request acts as. The server knows; this package does not ask how. */
@@ -50,7 +52,7 @@ function dataOf(args: Readonly<Record<string, unknown>>): unknown {
 
 /** `POST /graphql` of the admin API. The server mounts it under its prefix, where every request has an actor. */
 export function adminGraphql(options: AdminGraphqlOptions): (scope: FastifyInstance) => void {
-  const { locales, defaultLocale, database, actorOf } = options;
+  const { locales, defaultLocale, timeZone, database, actorOf } = options;
   // The context of GraphQL is the request; the locale only selects one of the project's.
   const contextOf = (locale: unknown, request: unknown): WorkingContext =>
     workingContext({
@@ -59,6 +61,7 @@ export function adminGraphql(options: AdminGraphqlOptions): (scope: FastifyInsta
       locale: locale === undefined || locale === null ? defaultLocale : (locale as string),
       locales,
       defaultLocale,
+      timeZone,
     });
 
   const create: Resolve = (collection, args, request) =>

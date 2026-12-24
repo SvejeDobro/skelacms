@@ -78,7 +78,7 @@ function routesOf(mount: (scope: FastifyInstance) => void): string[] {
 }
 const refuse = (_status: number, _path: string, _rule: string, message: string): Error =>
   new Error(message);
-const common = { locales, defaultLocale: 'hr', collections, refuse };
+const common = { locales, defaultLocale: 'hr', timeZone: 'Europe/Zagreb', collections, refuse };
 
 describe('the OpenAPI document has the routes of the API, and no other', () => {
   test('of the delivery API', () => {

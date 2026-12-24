@@ -8,6 +8,7 @@ import { notes } from './collections/notes/collection.ts';
 // on purpose not in the order of the imports.
 export default defineConfig({
   defaultLocale: 'en',
+  timeZone: 'Europe/Zagreb',
   locales: ['hr', 'en', 'pt-BR'],
   collections: [notes, events],
   delivery: { corsOrigins: ['https://shop.example', 'http://localhost:5173'] },

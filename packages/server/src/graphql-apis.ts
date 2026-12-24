@@ -17,7 +17,7 @@ export function graphqlApis(started: StartedServer): {
   readonly admin: readonly ApiMount[];
   readonly delivery: readonly ApiMount[];
 } {
-  const { locales, defaultLocale, collections } = started.config;
+  const { locales, defaultLocale, timeZone, collections } = started.config;
   const fromTheServer: GraphqlHttpOptions = {
     refuse,
     outcomeOf,
@@ -37,6 +37,7 @@ export function graphqlApis(started: StartedServer): {
       adminGraphql({
         locales,
         defaultLocale,
+        timeZone,
         collections,
         database: started.admin.handle,
         actorOf: (request) => {

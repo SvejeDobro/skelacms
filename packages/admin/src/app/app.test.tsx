@@ -17,6 +17,7 @@ import { PREFERENCES_KEY } from './storage/preferences.ts';
 const PROJECT: ProjectDescription = {
   locales: ['hr', 'en'],
   defaultLocale: 'hr',
+  timeZone: 'Europe/Zagreb',
   collections: [
     {
       name: 'articles',
@@ -117,7 +118,7 @@ describe('the list of a collection', () => {
       within(row(0))
         .getAllByRole('columnheader')
         .map((cell) => cell.textContent),
-    ).toEqual(['Title', 'Status', 'Last changed']);
+    ).toEqual(['Title', 'Status', 'Last changed (Europe/Zagreb)']);
     expect(within(table).getByRole('rowheader', { name: 'Zeleni čaj' })).toBeDefined();
     expect(within(row(1)).getByText('Draft')).toBeDefined();
     expect(within(row(2)).getByText('Published')).toBeDefined();
@@ -476,7 +477,9 @@ describe('the shell', () => {
     // The page itself says so too: a screen reader chooses its voice by it.
     expect(document.documentElement.lang).toBe('hr');
     expect(screen.getByRole('heading', { level: 1, name: 'Članci' })).toBeDefined();
-    expect(screen.getByRole('columnheader', { name: 'Zadnja izmjena' })).toBeDefined();
+    expect(
+      screen.getByRole('columnheader', { name: 'Zadnja izmjena (Europe/Zagreb)' }),
+    ).toBeDefined();
     expect(screen.getByRole('searchbox', { name: 'Filtriraj po naslovu' })).toBeDefined();
     expect(screen.getByText('Objavljeno, s izmjenama')).toBeDefined();
     expect(screen.getByText(/11\. pro 2026\./)).toBeDefined();

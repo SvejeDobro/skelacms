@@ -30,10 +30,10 @@ function valueOf<Value>(outcome: { ok: true; value: Value } | { ok: false; code:
 
 describe('the route that describes the collections', () => {
   test('answers with what the core describes, and the client returns it', async () => {
-    const { locales, defaultLocale, collections } = server.started.config;
+    const { locales, defaultLocale, timeZone, collections } = server.started.config;
 
     expect(await client.collections()).toEqual(
-      describeProject({ locales, defaultLocale, collections }),
+      describeProject({ locales, defaultLocale, timeZone, collections }),
     );
   });
 

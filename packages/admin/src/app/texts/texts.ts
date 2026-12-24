@@ -177,13 +177,33 @@ export function formatList(language: UiLanguage, items: readonly string[]): stri
   );
 }
 
-/** A moment, as the language of the interface writes a date and a time. */
-export function formatMoment(language: UiLanguage, iso: string): string {
+/**
+ * The zone the admin shows times in: the time zone of the project (plan
+ * repository, ADR 0152, 0163), never that of the browser, so that two
+ * editors in two countries read the same time. A browser that does not
+ * know the name shows UTC, and what is returned says so.
+ */
+export function shownZone(timeZone: string): string {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return timeZone;
+  } catch {
+    return 'UTC';
+  }
+}
+
+/**
+ * A moment, as the language of the interface writes a date and a time, in
+ * the time zone of the project. The zone is named beside it by the screen
+ * (`shownZone`).
+ */
+export function formatMoment(language: UiLanguage, iso: string, timeZone: string): string {
   const moment = new Date(iso);
   if (Number.isNaN(moment.getTime())) return '';
   return new Intl.DateTimeFormat(localeOf(language), {
     dateStyle: 'medium',
     timeStyle: 'short',
+    timeZone: shownZone(timeZone),
   }).format(moment);
 }
 
