@@ -210,6 +210,33 @@ describe('GraphQL', () => {
         graphql('a version that is a text', path, {
           query: `mutation { updateSample(id: "a", version: "${TEXT}", data: {}) { name } }`,
         }),
+        // The scalar JSON, which takes anything of JSON: its refusals are ours (ADR 0176).
+        graphql('a variable inside a literal of a JSON', path, {
+          query: `mutation($n: Int) { createSample(data: { name: "a", payload: { ${NAME}: $n, text: "${TEXT}" } }) { name } }`,
+          variables: { n: NUMBER },
+        }),
+        graphql('a JSON variable inside a literal of a JSON', path, {
+          query: `mutation($x: JSON) { createSample(data: { name: "a", payload: [$x, ${String(NUMBER)}] }) { name } }`,
+          variables: { x: { secret: TEXT } },
+        }),
+        graphql('a word without quotes in a literal of a JSON', path, {
+          query: `mutation { createSample(data: { name: "a", payload: { a: ${NAME}, b: "${TEXT}" } }) { name } }`,
+        }),
+        graphql('a key that is never accepted in a literal of a JSON', path, {
+          query: `mutation { createSample(data: { name: "a", payload: { ${NAME}: { prototype: "${TEXT}" } } }) { name } }`,
+        }),
+        graphql('a literal of a JSON that nests too deep', path, {
+          query: `mutation { createSample(data: { name: "a", payload: [[[[[[[[[[["${TEXT}", ${String(NUMBER)}]]]]]]]]]]] }) { name } }`,
+        }),
+        graphql('a number that would not be read back, in a literal of a JSON', path, {
+          query: `mutation { createSample(data: { name: "a", payload: { ${NAME}: ${String(NUMBER)}.00000000000000001, t: "${TEXT}" } }) { name } }`,
+        }),
+        graphql('a key written twice in a literal of a JSON', path, {
+          query: `mutation { createSample(data: { name: "a", payload: { k: "${TEXT}", k: ${String(NUMBER)} } }) { name } }`,
+        }),
+        graphql('a literal of a JSON in a filter, where none goes', path, {
+          query: `{ samples(filter: { payload: { eq: { ${NAME}: "${TEXT}" } } }) { items { name } } }`,
+        }),
       ]),
     ).toEqual([]);
   });
@@ -254,6 +281,53 @@ describe('GraphQL', () => {
           'an id that is none',
           path,
           { query: `{ samplesById(id: "${TEXT}") { name } }` },
+          200,
+        ),
+        graphql(
+          'a JSON that is a text',
+          path,
+          { query: CREATE, variables: { data: { name: 'a', payload: TEXT } } },
+          200,
+        ),
+        graphql(
+          'the same, written in the document',
+          path,
+          { query: `mutation { createSample(data: { name: "a", payload: "${TEXT}" }) { name } }` },
+          200,
+        ),
+        graphql(
+          'a JSON with a key that is never accepted',
+          path,
+          {
+            query: CREATE,
+            variables: { data: { name: 'a', payload: { [TEXT]: { constructor: NUMBER } } } },
+          },
+          200,
+        ),
+        graphql(
+          'a JSON with a text that is none, under a marked key',
+          path,
+          {
+            query: CREATE,
+            variables: {
+              data: { name: 'a', payload: { [TEXT]: [`${TEXT}${String.fromCharCode(0)}`] } },
+            },
+          },
+          200,
+        ),
+        graphql(
+          'a JSON that nests too deep',
+          path,
+          {
+            query: CREATE,
+            variables: { data: { name: 'a', payload: [[[[[[[[[[[TEXT, NUMBER]]]]]]]]]]] } },
+          },
+          200,
+        ),
+        graphql(
+          'a JSON past the size of its field',
+          path,
+          { query: CREATE, variables: { data: { name: 'a', internal: [TEXT.repeat(20)] } } },
           200,
         ),
       ]),

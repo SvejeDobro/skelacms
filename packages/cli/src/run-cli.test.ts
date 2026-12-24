@@ -1123,7 +1123,7 @@ describe('the collections of this repository', () => {
     expect(err).toEqual([]);
     expect(code).toBe(0);
     expect(out).toEqual([
-      '2 collections checked. src/testing/schema.lock.json is up to date, and so are the 7 migrations in src/testing/migrations.',
+      '2 collections checked. src/testing/schema.lock.json is up to date, and so are the 8 migrations in src/testing/migrations.',
     ]);
   });
 });

@@ -285,6 +285,11 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
           - option "Not set" [selected]
           - option "Yes"
           - option "No"
+        - text: Payload
+        - textbox "Payload"
+        - text: "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. Internal"
+        - textbox "Internal"
+        - text: "For editors only. It is never published. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order."
         - button "Save""
       `);
 
@@ -363,7 +368,11 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
           - option "Yes"
           - option "No" [selected]
         - switch "Active (required to publish)" [checked]
-        - text: Active (required to publish)
+        - text: Active (required to publish) Payload
+        - textbox "Payload"
+        - text: "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. Internal"
+        - textbox "Internal"
+        - text: "For editors only. It is never published. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order."
         - button "Save"
         - button "Publish""
       `);
@@ -463,6 +472,149 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         ],
       ).toBe('2026-10-25T00:30:00.000Z');
       await done(admin);
+    });
+
+    test('a json field is typed as text: what is no JSON, and a number that would not survive, is said at the field and nothing is sent; what is saved is shown as the server holds it (ADR 0177)', async () => {
+      const admin = await open('/admin/collections/samples/new?locale=hr');
+      const { page } = admin;
+      const form = page.locator('form');
+      const payload = form.getByRole('textbox', { name: /^Payload/ });
+      const internal = form.getByRole('textbox', { name: /^Internal/ });
+      await payload.waitFor();
+      await form.getByRole('textbox', { name: /^Name/ }).fill('Json iz preglednika');
+
+      // Several lines, and what is published is said before anything is typed.
+      const payloadId = (await payload.getAttribute('id')) ?? '';
+      expect(await form.locator(`textarea[id="${payloadId}"]`).count()).toBe(1);
+      expect(await descriptionOf(payload)).toMatchInlineSnapshot(
+        `"Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order."`,
+      );
+      expect(await descriptionOf(internal)).toMatchInlineSnapshot(
+        `"For editors only. It is never published. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order."`,
+      );
+
+      // Neither is sent: the first does not parse, and the browser would
+      // have sent the others as null and as another number.
+      const sentBefore = admin.requests.length;
+      const said: string[] = [];
+      for (const typed of ['{"a": 1,}', '{"n": 1e400}', '[9007199254740993]']) {
+        await payload.fill(typed);
+        await form.getByRole('button', { name: 'Save' }).click();
+        await form.getByRole('alert').first().waitFor();
+        expect(await isFocused(payload), typed).toBe(true);
+        expect(await payload.getAttribute('aria-invalid'), typed).toBe('true');
+        expect(await payload.inputValue()).toBe(typed);
+        said.push(await descriptionOf(payload));
+      }
+      expect(said).toMatchInlineSnapshot(`
+        [
+          "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. This is not JSON. Check the quotes, the commas and the brackets.",
+          "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. A number here has more digits than can be saved exactly. Put it in quotes to keep every digit.",
+          "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. A number here has more digits than can be saved exactly. Put it in quotes to keep every digit.",
+        ]
+      `);
+      expect(new URL(page.url()).pathname).toBe('/admin/collections/samples/new');
+      expect(admin.requests.length).toBe(sentBefore);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      // Typed on one line, with markup as a text and the keys in an order jsonb does not keep.
+      await payload.fill('{"zebra": [1, 2.50], "b": "<img src=x onerror=alert(1)>", "a": {}}');
+      await internal.fill('  [ "only for editors" ]  ');
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByRole('button', { name: 'Publish' }).waitFor();
+
+      // The form shows what the server answered: indented, and in the order of the database.
+      expect(await payload.inputValue()).toMatchInlineSnapshot(`
+        "{
+          "a": {},
+          "b": "<img src=x onerror=alert(1)>",
+          "zebra": [
+            1,
+            2.5
+          ]
+        }"
+      `);
+      expect(await internal.inputValue()).toMatchInlineSnapshot(`
+        "[
+          "only for editors"
+        ]"
+      `);
+      expect(await page.locator('img').count()).toBe(0);
+      const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+      expect(valueOf(await client.read('samples', id, { locale: 'hr' }))).toMatchObject({
+        payload: { zebra: [1, 2.5], b: '<img src=x onerror=alert(1)>', a: {} },
+        internal: ['only for editors'],
+        _version: 1,
+      });
+
+      // Nothing was touched since, though the text is not the one that was typed: a save sends nothing.
+      const sentAfter = admin.requests.length;
+      await form.getByRole('button', { name: 'Save' }).click();
+      await page.getByText('There is nothing to save: nothing was changed.').waitFor();
+      expect(admin.requests.length).toBe(sentAfter);
+
+      // Another field is saved beside them, and neither json field is a part of that save.
+      await form.getByRole('textbox', { name: /^Count/ }).fill('7');
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByRole('status').getByText('Saved.').waitFor();
+      expect(valueOf(await client.read('samples', id, { locale: 'hr' }))).toMatchObject({
+        count: 7,
+        payload: { zebra: [1, 2.5], b: '<img src=x onerror=alert(1)>', a: {} },
+        internal: ['only for editors'],
+        _version: 2,
+      });
+
+      // Emptied, with only spaces left, it is no value.
+      await internal.fill('   ');
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByRole('status').getByText('Saved.').waitFor();
+      expect(valueOf(await client.read('samples', id, { locale: 'hr' }))).toMatchObject({
+        internal: null,
+        _version: 3,
+      });
+      await done(admin);
+    });
+
+    test('what the server refuses of a json value is said at the field in a sentence of its own', async () => {
+      const admin = await open('/admin/collections/samples/new?locale=hr');
+      const { page } = admin;
+      const form = page.locator('form');
+      const payload = form.getByRole('textbox', { name: /^Payload/ });
+      const internal = form.getByRole('textbox', { name: /^Internal/ });
+      await payload.waitFor();
+      await form.getByRole('textbox', { name: /^Name/ }).fill('Json koji se odbija');
+
+      // Both parse, so both are sent: the keys and the size are rules of the server (ADR 0136).
+      await payload.fill('{"a": {"constructor": 1}}');
+      await internal.fill(JSON.stringify({ a: 'č'.repeat(29) }));
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByRole('alert').first().waitFor();
+
+      expect(await isFocused(payload)).toBe(true);
+      expect(await descriptionOf(payload)).toMatchInlineSnapshot(
+        `"Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. The keys "__proto__", "constructor" and "prototype" cannot be saved."`,
+      );
+      expect(await descriptionOf(internal)).toMatchInlineSnapshot(
+        `"For editors only. It is never published. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. This is larger than the field takes."`,
+      );
+      expect(new URL(page.url()).pathname).toBe('/admin/collections/samples/new');
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      // A text, a number and null at the top are sent as they are, and refused as no object and no list.
+      await internal.fill('[]');
+      const answers: string[] = [];
+      for (const typed of ['"text"', '5', 'null']) {
+        await payload.fill(typed);
+        await form.getByRole('button', { name: 'Save' }).click();
+        await form.getByRole('alert').first().waitFor();
+        await form.getByText('The value must be an object').waitFor();
+        answers.push(await descriptionOf(payload));
+        // Typed again, so that the next refusal is a new one.
+        await payload.fill('{}');
+      }
+      expect(new Set(answers).size).toBe(1);
+      expect(answers[0]).toContain('The value must be an object in { } or a list in [ ].');
+      await done(admin, [/status of 400/, /status of 400/, /status of 400/, /status of 400/]);
     });
 
     test('a save that passes is said in a live region, and focus stays on the button', async () => {
