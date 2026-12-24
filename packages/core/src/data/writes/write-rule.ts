@@ -29,6 +29,10 @@ export type WriteRule =
   | 'precision'
   /** An amount of money outside the range every amount has (plan repository, ADR 0149). */
   | 'range'
+  /** A value of a json field that nests deeper than 10 (ADR 0174). */
+  | 'depth'
+  /** A number in a value of a json field that is not finite, or a whole number outside the safe range (ADR 0174). */
+  | 'number'
   /** A member that a value which is an object does not have (ADR 0170). */
   | 'unknownMember'
   /** The locale of the write is not a locale of the project. */

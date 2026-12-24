@@ -53,6 +53,8 @@ const EMPTY_FIELDS: { readonly [Type in FieldType]: FieldDefinitionByType[Type] 
   boolean: { id: 'fld_emptybww', type: 'boolean' },
   // Two columns, and both are NULL without a value (ADR 0149).
   money: { id: 'fld_emptymny', type: 'money', currencies: ['EUR', 'JPY'] },
+  // NULL of SQL, never the `null` of JSON (ADR 0174).
+  json: { id: 'fld_emptyjsn', type: 'json' },
 };
 /** A value of each, to empty the field again after it had one. */
 const VALUES: Readonly<Record<FieldType, FieldValue>> = {
@@ -65,6 +67,7 @@ const VALUES: Readonly<Record<FieldType, FieldValue>> = {
   decimal: '7.25',
   boolean: false,
   money: { amount: '725', currency: 'EUR' },
+  json: { seven: 7.25 },
 };
 
 /** The one type for which the empty string means "no value" (ADR 0097). */

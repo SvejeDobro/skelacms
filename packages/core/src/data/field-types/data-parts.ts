@@ -14,6 +14,7 @@ import { datetimeData } from './datetime.ts';
 import { decimalData } from './decimal.ts';
 import { enumData } from './enum.ts';
 import { integerData } from './integer.ts';
+import { jsonData } from './json.ts';
 import { amountRead, currencyRead, moneyData } from './money.ts';
 import { slugData } from './slug.ts';
 import { textData } from './text.ts';
@@ -32,6 +33,7 @@ export const DATA_PARTS = {
   decimal: decimalData,
   boolean: booleanData,
   money: moneyData,
+  json: jsonData,
 } satisfies { readonly [Type in FieldType]: DataPart<Type> };
 
 /**
@@ -55,6 +57,7 @@ export const FIELD_READ_PARTS = {
   decimal: decimalData.read,
   boolean: booleanData.read,
   money: moneyData.read,
+  json: jsonData.read,
 } satisfies Readonly<Record<FieldType, AnyReadPart>>;
 
 /** How a query reads each part of a value of several columns (ADR 0168). */
@@ -108,5 +111,7 @@ export function withDataPart<Result>(field: FieldDefinition, use: WithDataPart<R
       return use(DATA_PARTS.boolean, field);
     case 'money':
       return use(DATA_PARTS.money, field);
+    case 'json':
+      return use(DATA_PARTS.json, field);
   }
 }

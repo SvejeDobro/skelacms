@@ -329,8 +329,14 @@ describe('the columns of a money field (ADR 0171)', () => {
 
   test('the columns are read as text and stored, and joined to the value', () => {
     expect(columnsOfField('price', EUR)).toEqual([
-      { column: 'price', member: 'amount', kind: 'text', selectedAs: 'asText' },
-      { column: 'price_currency', member: 'currency', kind: 'text', selectedAs: 'stored' },
+      { column: 'price', member: 'amount', kind: 'text', isJsonText: false, selectedAs: 'asText' },
+      {
+        column: 'price_currency',
+        member: 'currency',
+        kind: 'text',
+        isJsonText: false,
+        selectedAs: 'stored',
+      },
     ]);
     expect(fieldValue('price', EUR, { price: '2150', price_currency: 'EUR' })).toEqual({
       amount: '2150',

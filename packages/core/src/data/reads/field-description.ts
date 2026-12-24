@@ -91,6 +91,10 @@ export interface MoneyDescription extends EveryFieldDescription {
   readonly max?: string;
 }
 
+export interface JsonDescription extends EveryFieldDescription {
+  readonly type: 'json';
+}
+
 /**
  * The description of a field, by its type: what belongs to a type is
  * required there and exists nowhere else, so the compiler ties a member to
@@ -107,6 +111,7 @@ export interface FieldDescriptionByType {
   decimal: DecimalDescription;
   boolean: BooleanDescription;
   money: MoneyDescription;
+  json: JsonDescription;
 }
 
 export type FieldDescription = FieldDescriptionByType[FieldType];

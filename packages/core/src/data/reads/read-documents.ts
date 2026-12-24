@@ -5,6 +5,7 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import type { InferDocument, Perspective } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
 import { notFound, storedAs } from '../document-values.ts';
+import { jsonFromText } from '../json-value.ts';
 import { hasInstantForm } from '../instant.ts';
 import { instantText } from '../instant-sql.ts';
 import { type FieldValue, hasKind, type ScalarValue } from '../value-kind.ts';
@@ -373,6 +374,9 @@ function columnValue(
   if (kind === 'object') {
     throw new TypeError('A value that is an object is read through its parts.');
   }
+  if (kind === 'json') {
+    throw new TypeError('A value that is JSON is read whole, and nothing is compared with it.');
+  }
   return storedAs(kind, row[field.column]);
 }
 
@@ -384,7 +388,13 @@ function columnValue(
  * amount of one locale and the currency of another.
  */
 function valueOf(field: ReadableField, row: Readonly<Record<string, unknown>>): FieldValue | null {
-  const joined = readPartOf(field).parts?.joined;
+  const { kind, parts } = readPartOf(field);
+  // Selected as text by a cast, and parsed here and nowhere else (ADR 0174).
+  if (kind === 'json') {
+    const text = storedAs('text', row[field.column]);
+    return text === null ? null : jsonFromText(text);
+  }
+  const joined = parts?.joined;
   if (field.parts === undefined || joined === undefined) return columnValue(field, row);
   return joined(
     Object.fromEntries([...field.parts].map(([name, part]) => [name, columnValue(part, row)])),

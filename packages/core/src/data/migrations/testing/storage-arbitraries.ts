@@ -19,6 +19,7 @@ const fieldSpec = fc.record({
     'decimal' as const,
     'boolean' as const,
     'money' as const,
+    'json' as const,
   ),
   isLocalized: fc.boolean(),
   isPrivate: fc.boolean(),
