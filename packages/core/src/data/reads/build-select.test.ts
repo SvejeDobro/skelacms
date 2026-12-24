@@ -3,6 +3,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 import { describe, expect, test } from 'vitest';
 
 import type { Perspective } from '../../schema/infer-document.ts';
+import { samples } from '../../testing/collections/samples/collection.ts';
 import type { AdminHandle, DeliveryHandle, Tables } from '../database.ts';
 import { publishedContext, type RequestContext, workingContext } from '../request-context.ts';
 import { checkQuery } from './check-query.ts';
@@ -488,5 +489,87 @@ describe('the collation of a statement', () => {
     ]) {
       expect(() => buildSelect(altered, content, checked.query)).toThrow(TypeError);
     }
+  });
+});
+
+describe('a decimal in a statement (ADR 0165)', () => {
+  // The collection with a field of every type: "weight" is numeric(6,2).
+  function statement(perspective: Perspective, input: Record<string, unknown>, at?: string) {
+    const check = (asked: unknown) => {
+      const checked = checkQuery({
+        collection: samples,
+        perspective,
+        locale: 'hr',
+        locales: ['hr', 'en'],
+        defaultLocale: 'hr',
+        input: asked,
+      });
+      if (!checked.ok) throw new Error(JSON.stringify(checked.problems));
+      return checked.query;
+    };
+    const first = check(input);
+    const query =
+      at === undefined
+        ? first
+        : check({
+            ...input,
+            after: writeCursor({ values: [at], id: AN_ID }, first.fingerprint, first.sort),
+          });
+    return buildSelect(contextOf(perspective), samples, query).compile();
+  }
+
+  test('the column is read as text by a cast of the statement, in both perspectives: the driver is not asked', () => {
+    for (const perspective of ['working', 'published'] as const) {
+      const { sql } = statement(perspective, {});
+      expect(sql).toContain('CAST("m"."weight" AS text) as "weight"');
+      expect(sql).toContain('CAST("m"."ratio" AS text) as "ratio"');
+      expect(sql).not.toMatch(/, "m"\."(weight|ratio)" as /);
+    }
+  });
+
+  test('a value of a filter is a parameter of text that the statement casts, with every operator', () => {
+    const { sql, parameters } = statement('published', {
+      filter: {
+        and: [
+          { weight: { eq: '2.50' } },
+          { weight: { ne: '2.51' } },
+          { weight: { gte: '-1.50' } },
+          { weight: { lt: '10.00' } },
+          { weight: { in: ['2.50', '9.99'] } },
+        ],
+      },
+    });
+
+    expect(sql).toContain('"m"."weight" = CAST($1 AS numeric)');
+    expect(sql).toContain('"m"."weight" IS DISTINCT FROM CAST($2 AS numeric)');
+    expect(sql).toContain('"m"."weight" >= CAST($3 AS numeric)');
+    expect(sql).toContain('"m"."weight" < CAST($4 AS numeric)');
+    expect(sql).toContain('"m"."weight" IN (CAST($5 AS numeric), CAST($6 AS numeric))');
+    // Text, as it was sent: no value became a number on the way.
+    expect(parameters.slice(0, 6)).toEqual(['2.50', '2.51', '-1.50', '10.00', '2.50', '9.99']);
+    for (const value of ['2.50', '2.51', '-1.50', '10.00', '9.99'])
+      expect(sql).not.toContain(value);
+  });
+
+  test('a value of a cursor is cast the same way, and the id beside it is not', () => {
+    const sort = [{ field: 'weight', direction: 'asc' }];
+    const { sql, parameters } = statement('published', { sort }, '9.99');
+
+    expect(sql).toContain(
+      '("m"."weight" > CAST($1 AS numeric) OR "m"."weight" IS NULL) or ("m"."weight" = CAST($2 AS numeric) and "m"."id" > $3)',
+    );
+    expect(parameters.slice(0, 3)).toEqual(['9.99', '9.99', AN_ID]);
+    // The order is by the column as it is: its index serves it.
+    expect(sql).toContain('order by "m"."weight" asc nulls last, "m"."id" asc nulls last');
+  });
+
+  test('a value of another type is bound as it always was: nothing else is cast', () => {
+    const { sql } = statement('published', {
+      filter: { and: [{ count: { eq: 5 } }, { day: { eq: '2026-12-24' } }] },
+    });
+
+    expect(sql).toContain('"m"."count" = $1');
+    expect(sql).toContain('"m"."day" = $2');
+    expect(sql).not.toContain('CAST($');
   });
 });

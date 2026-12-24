@@ -26,6 +26,8 @@ type FieldValueByType<Field extends FieldDefinition> = EveryFieldType<{
   datetime: string;
   /** A whole number of 32 bits. */
   integer: number;
+  /** A decimal as a string, with the decimals of its field: `"2.50"`. */
+  decimal: string;
   boolean: boolean;
 }>;
 

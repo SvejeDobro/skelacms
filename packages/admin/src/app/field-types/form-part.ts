@@ -2,6 +2,7 @@ import type { FieldDescriptionByType, FieldType } from '@skelacms/sdk';
 import type { ReactNode } from 'react';
 
 import type { Speech } from '../texts/texts-context.tsx';
+import type { KnownRule } from '../texts/texts.ts';
 
 /** What every control of the form is given, whatever its type. */
 export interface ControlValue {
@@ -26,6 +27,8 @@ export interface ControlProps<Type extends FieldType> {
   /** The time zone of the project: the zone every time is shown and typed in (ADR 0163). */
   readonly timeZone: string;
   readonly texts: Speech['texts'];
+  /** The language of the interface: a number is shown and typed with its decimal sign (ADR 0166). */
+  readonly language: Speech['language'];
   readonly label: Speech['label'];
   /**
    * The label of another field of the collection, by its name, as the form
@@ -54,6 +57,8 @@ export interface FormPart<Type extends FieldType> {
     texts: Speech['texts'],
     /** A moment as the screen writes one, in the time zone of the project and with the zone named. */
     moment: (instant: string) => string,
+    /** The language of the interface. */
+    language: Speech['language'],
   ) => string;
   /**
    * The value a document holds, as the text the form keeps for it. The
@@ -68,6 +73,15 @@ export interface FormPart<Type extends FieldType> {
    * Called with a text that is not empty.
    */
   readonly asSent: (typed: string) => string | number | boolean;
+  /**
+   * The rule a text of the form breaks that the browser itself stops a
+   * save for, before anything is sent, with a sentence at the field: what
+   * a wrong guess of the server's would save as another value (a decimal
+   * typed with the wrong sign, ADR 0166). `() => undefined` for a type
+   * whose values the server alone judges, which is the rule (ADR 0136).
+   * Called with a text that is not empty and that the editor changed.
+   */
+  readonly notSendable: (typed: string) => KnownRule | undefined;
   /**
    * The rule the admin has a sentence for, from the rule a problem names.
    * A rule that reads differently for this type gets a name of its own.

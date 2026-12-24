@@ -7,7 +7,7 @@ import type { DataPart } from './data-part.ts';
 // "true" never get this far. `false` is a value: it satisfies `required`.
 export const booleanData: DataPart<'boolean'> = {
   kind: 'boolean',
-  columnType: 'boolean',
+  columnType: () => 'boolean',
   collation: null,
   checks: () => [],
   // Refused by the config validator before the storage model is asked.
@@ -29,6 +29,7 @@ export const booleanData: DataPart<'boolean'> = {
     emptyStringIsNoValue: false,
     ordersByLocale: false,
     // The driver returns a boolean as one: nothing to convert.
+    comparedAs: 'bound',
     selectedAs: 'stored',
     canBeEmpty: true,
   },

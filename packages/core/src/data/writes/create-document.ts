@@ -9,11 +9,13 @@ import type { FieldValue } from '../value-kind.ts';
 import { runBeforeWrite } from '../hooks/before-write.ts';
 import { localeTableName, mainTableName } from '../migrations/database-names.ts';
 import type { WorkingContext } from '../request-context.ts';
-import { checkStored, checkWrite, writeRefused, type WriteValue } from './check-write.ts';
+import { checkStored, checkWrite, writeRefused } from './check-write.ts';
 import { type Clock, readClock } from './clock.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
 import {
   columnsOf,
+  fieldColumns,
+  fieldValues,
   publishedState,
   publishedStateColumns,
   systemColumns,
@@ -77,9 +79,9 @@ export async function createDocument<Collection extends CollectionDefinition>(
   }
   const actor = context.actor.kind === 'user' ? context.actor.id : null;
 
-  let written: { system: Record<string, unknown>; values: ReadonlyMap<string, WriteValue> };
+  let rows: { main: Record<string, unknown>; locale: Record<string, unknown> };
   try {
-    written = await context.database.transaction().execute(async (transaction) => {
+    rows = await context.database.transaction().execute(async (transaction) => {
       if (fromTheClock.length > 0) {
         // One question for the whole write, and none when no field asks.
         const clock = await readClock(transaction, context.timeZone);
@@ -120,31 +122,36 @@ export async function createDocument<Collection extends CollectionDefinition>(
         .returning((expression) => [
           ...systemColumns(expression),
           ...(collection.drafts ? publishedStateColumns(expression) : []),
+          ...fieldColumns(expression, collection, false),
         ])
         .executeTakeFirstOrThrow();
 
-      if (Object.keys(localized).length > 0) {
-        await content
-          .insertInto(localeTableName(collection.name))
-          .values({ ...localized, _document_id: row.id, _locale: context.locale })
-          .execute();
-      }
-      return { system: row, values };
+      // The row of the locale, read back as it was written. A create that
+      // sets no localized field writes none.
+      const localeRow =
+        Object.keys(localized).length > 0
+          ? await content
+              .insertInto(localeTableName(collection.name))
+              .values({ ...localized, _document_id: row['id'], _locale: context.locale })
+              .returning((expression) => fieldColumns(expression, collection, true))
+              .executeTakeFirstOrThrow()
+          : {};
+      return { main: row, locale: localeRow };
     });
   } catch (error) {
     throw writeFailed(collection, context.locale, error);
   }
 
-  const fields = Object.fromEntries(
-    Object.keys(collection.fields).map((name) => [name, written.values.get(name) ?? null]),
-  );
+  // What the database holds, not what was sent: the same text a read
+  // returns after it, as `updateDocument` returns it.
+  const fields = fieldValues(collection, rows.main, rows.locale);
   // The shape is the collection's by construction: one entry for each field
   // of the definition, and the system fields from the row.
-  const system = systemFields(written.system);
+  const system = systemFields(rows.main);
   return {
     ...fields,
     ...system,
     // What the row says, not what a new document must be: the database's word.
-    ...(collection.drafts ? publishedState(system._version, written.system) : {}),
+    ...(collection.drafts ? publishedState(system._version, rows.main) : {}),
   } as WrittenDocument<Collection>;
 }

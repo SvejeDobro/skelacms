@@ -240,7 +240,7 @@ function isIndexable(field: FieldDefinition): boolean {
 function storageOf(collectionId: string, name: string, field: FieldDefinition): FieldStorage {
   const column = columnName(name);
   const stored = withDataPart(field, (part, one) => ({
-    columnType: part.columnType,
+    columnType: part.columnType(one),
     collation: part.collation,
     checks: part.checks(one, column),
   }));

@@ -16,7 +16,7 @@ export const integerForm: FormPart<'integer'> = {
     return (
       <TextField
         {...shared}
-        numeric
+        numeric="whole"
         {...(hints.length === 0 ? {} : { description: hints.join(' ') })}
       />
     );
@@ -31,6 +31,7 @@ export const integerForm: FormPart<'integer'> = {
     const value = Number(text);
     return WHOLE.test(text) && Number.isSafeInteger(value) ? value : typed;
   },
+  notSendable: () => undefined,
   ruleOf: (rule) => (rule === 'type' ? 'typeInteger' : rule),
   isLanguage: false,
   madeFrom: () => undefined,

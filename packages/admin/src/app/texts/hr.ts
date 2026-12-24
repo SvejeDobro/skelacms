@@ -98,6 +98,8 @@ export const hr: Texts<'hr'> = {
   timeMissing: '{typed} tog dana ne postoji; spremit će se {saved}.',
   timeZoneUnknown:
     'Ovaj preglednik ne poznaje vremensku zonu {zone}. Vremena se prikazuju i upisuju u UTC-u.',
+  decimalHint: 'Broj sa zarezom, na primjer {example}. Decimala najviše: {count}.',
+  decimalWholeHint: 'Cijeli broj, bez decimala.',
   slugHint:
     'Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz polja „{source}”.',
   problems: {
@@ -114,6 +116,9 @@ export const hr: Texts<'hr'> = {
     formatDate: 'Ovo nije datum iz kalendara.',
     formatDatetime: 'Ovo nije potpun datum i vrijeme.',
     typeInteger: 'Ovo nije cijeli broj.',
+    formatDecimal: 'Za decimale upiši zarez (2,5); tisućice ne odvajaj.',
+    scale: 'Ovo ima više decimala nego što polje čuva.',
+    precision: 'Ovo ima više znamenki ispred zareza nego što polje prima.',
     min: 'Ovo je ispod onoga što polje dopušta.',
     max: 'Ovo je iznad onoga što polje dopušta.',
     generated: 'Iz polja „{source}” nije se mogao napraviti slug. Upiši ga.',

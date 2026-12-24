@@ -3,6 +3,7 @@ import type { FieldDescription, FieldDescriptionByType, FieldType } from '@skela
 import { booleanForm } from './boolean.tsx';
 import { dateForm } from './date.tsx';
 import { datetimeForm } from './datetime.tsx';
+import { decimalForm } from './decimal.tsx';
 import { enumForm } from './enum.tsx';
 import type { FormPart } from './form-part.ts';
 import { integerForm } from './integer.tsx';
@@ -20,6 +21,7 @@ export const FORM_PARTS = {
   date: dateForm,
   datetime: datetimeForm,
   integer: integerForm,
+  decimal: decimalForm,
   boolean: booleanForm,
 } satisfies { readonly [Type in FieldType]: FormPart<Type> };
 
@@ -53,6 +55,8 @@ export function withFormPart<Result>(
       return handle(FORM_PARTS.datetime, field);
     case 'integer':
       return handle(FORM_PARTS.integer, field);
+    case 'decimal':
+      return handle(FORM_PARTS.decimal, field);
     case 'boolean':
       return handle(FORM_PARTS.boolean, field);
   }

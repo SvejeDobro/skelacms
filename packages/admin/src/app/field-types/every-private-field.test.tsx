@@ -33,6 +33,7 @@ const SAMPLES = {
   date: { ...every, type: 'date' },
   datetime: { ...every, type: 'datetime' },
   integer: { ...every, type: 'integer' },
+  decimal: { ...every, type: 'decimal', precision: 6, scale: 2 },
   boolean: { ...every, type: 'boolean' },
 } satisfies { readonly [Type in FieldType]: FieldDescriptionByType[Type] };
 
@@ -44,6 +45,7 @@ const SAVED = {
   date: '2026-12-01',
   datetime: '2026-12-01T21:30:00.000Z',
   integer: '5',
+  decimal: '2.50',
   boolean: 'true',
 } satisfies Record<FieldType, string>;
 
@@ -68,6 +70,7 @@ function show(type: FieldType, isPrivate: boolean, saved: string, required: bool
           locale: 'en',
           timeZone: 'Europe/Zagreb',
           texts: en,
+          language: 'en',
           label: (_text, name) => name,
           labelOfField: (name) => name,
         }),

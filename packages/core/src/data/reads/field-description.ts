@@ -60,6 +60,16 @@ export interface IntegerDescription extends EveryFieldDescription {
   readonly max?: number;
 }
 
+export interface DecimalDescription extends EveryFieldDescription {
+  readonly type: 'decimal';
+  /** How many digits a value has at most, and how many of them after the point (plan repository, ADR 0166). */
+  readonly precision: number;
+  readonly scale: number;
+  /** The limits of the field, when its definition names them: decimals as the API writes them, with the decimals of the field. */
+  readonly min?: string;
+  readonly max?: string;
+}
+
 export interface BooleanDescription extends EveryFieldDescription {
   readonly type: 'boolean';
 }
@@ -77,6 +87,7 @@ export interface FieldDescriptionByType {
   date: DateDescription;
   datetime: DatetimeDescription;
   integer: IntegerDescription;
+  decimal: DecimalDescription;
   boolean: BooleanDescription;
 }
 

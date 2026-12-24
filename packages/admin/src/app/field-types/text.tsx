@@ -24,6 +24,7 @@ export const textForm: FormPart<'text'> = {
   shown: (_field, value) => value,
   asTyped: textAsTyped,
   asSent: (typed) => typed,
+  notSendable: () => undefined,
   ruleOf: (rule) => rule,
   isLanguage: true,
   madeFrom: () => undefined,

@@ -13,6 +13,7 @@ export const dateForm: FormPart<'date'> = {
   shown: (_field, value) => value,
   asTyped: textAsTyped,
   asSent: (typed) => typed,
+  notSendable: () => undefined,
   ruleOf: (rule) => (rule === 'format' ? 'formatDate' : rule),
   isLanguage: false,
   madeFrom: () => undefined,

@@ -1,9 +1,19 @@
 import type { CollectionDescription, EveryFieldDescription, FieldDescription } from '@skelacms/sdk';
 import { describe, expect, test } from 'vitest';
 
-import { changesOf, emptyRequired, sentOf, sortProblems, valuesOf } from './form-state.ts';
+import {
+  changesOf,
+  emptyRequired,
+  notSendable,
+  sentOf,
+  sortProblems,
+  valuesOf,
+} from './form-state.ts';
 
-const field = (name: string, more: Partial<EveryFieldDescription> = {}): FieldDescription => ({
+const field = (
+  name: string,
+  more: Partial<EveryFieldDescription> = {},
+): FieldDescription & { readonly type: 'text' } => ({
   name,
   type: 'text',
   required: false,
@@ -168,5 +178,39 @@ describe('the problems of a refused save (ADR 0136)', () => {
     expect(sorted.elsewhere.map((problem) => problem.message)).toEqual(['d', 'e', 'f', 'g']);
     const total = [...sorted.byField.values()].flat().length + sorted.elsewhere.length;
     expect(total).toBe(problems.length);
+  });
+});
+
+describe('what a save is stopped for before it is sent, by what was typed (ADR 0166)', () => {
+  const weight: FieldDescription = {
+    name: 'weight',
+    type: 'decimal',
+    required: false,
+    localized: false,
+    private: false,
+    hasDefault: false,
+    filterable: true,
+    sortable: true,
+    precision: 6,
+    scale: 2,
+  };
+  const fields = [field('title'), weight];
+
+  test('a changed value that is no value of its field, where the part of its type says so', () => {
+    // The form holds the text the API would be sent: with the other sign
+    // typed, that is a text with a comma, which is no decimal.
+    expect(notSendable({ weight: '2,5' }, fields)).toEqual([
+      { field: 'weight', rule: 'formatDecimal' },
+    ]);
+    expect(notSendable({ weight: '1,234.5' }, fields)).toEqual([
+      { field: 'weight', rule: 'formatDecimal' },
+    ]);
+    expect(notSendable({ weight: '2.5' }, fields)).toEqual([]);
+  });
+
+  test('a value that was not touched is not asked about, and neither is one that was cleared', () => {
+    expect(notSendable({}, fields)).toEqual([]);
+    expect(notSendable({ weight: null }, fields)).toEqual([]);
+    expect(notSendable({ title: '2,5' }, fields)).toEqual([]);
   });
 });

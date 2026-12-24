@@ -18,6 +18,7 @@ export interface ValueKindByType {
   readonly date: 'text';
   readonly datetime: 'text';
   readonly integer: 'number';
+  readonly decimal: 'text';
   readonly boolean: 'boolean';
 }
 
@@ -36,8 +37,8 @@ export interface DataPart<Type extends FieldType> {
    * part is handed anything, at every door a value comes in by.
    */
   readonly kind: ValueKindByType[Type];
-  /** The type of its column. */
-  readonly columnType: ColumnType;
+  /** The type of the column of a field: for most types one type, for some a type with what the field says (ADR 0150). */
+  readonly columnType: (field: FieldDefinitionByType[Type]) => ColumnType;
   /** The collation its column is declared with, or null for that of the database (ADR 0077). */
   readonly collation: ColumnCollation | null;
   /** The CHECK constraints of its column, in the order they are named. */
@@ -85,7 +86,7 @@ export interface DataPart<Type extends FieldType> {
   /** What a query must know of the field to check a value against it. */
   readonly readable: (
     field: FieldDefinitionByType[Type],
-  ) => Pick<ReadableField, 'options' | 'maxLength'>;
+  ) => Pick<ReadableField, 'options' | 'maxLength' | 'numeric'>;
   /** How a query filters by it, sorts by it and selects it. */
   readonly read: ReadPart<ValueKindByType[Type]>;
 }

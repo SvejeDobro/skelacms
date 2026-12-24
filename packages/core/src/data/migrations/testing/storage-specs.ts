@@ -11,7 +11,7 @@ import { buildStorageModel, EMPTY_STORAGE_MODEL, type StorageModel } from '../st
 export interface FieldSpec {
   readonly id: number;
   readonly name: string;
-  readonly type: 'text' | 'slug' | 'enum' | 'date' | 'datetime' | 'integer' | 'boolean';
+  readonly type: 'text' | 'slug' | 'enum' | 'date' | 'datetime' | 'integer' | 'decimal' | 'boolean';
   readonly isLocalized: boolean;
   readonly isPrivate: boolean;
   readonly unique: 'no' | 'yes' | 'locale';
@@ -116,6 +116,28 @@ function definitionOf(spec: CollectionSpec, noise: Noise): CollectionDefinition 
                 : { min: first }
               : { min: Math.min(first, second), max: Math.max(first, second) };
         return [field.name, { ...shared, type: 'integer', ...limits, default: limits.min }];
+      }
+      case 'decimal': {
+        // The scale from the length the specification has, and the limits
+        // from its numbers, with a half and a zero that changes nothing: a
+        // limit is held in its shortest form and written back by
+        // PostgreSQL in the form of the column (ADR 0165).
+        const scale = field.maxLength ?? 0;
+        const written = (limit: number): string =>
+          scale === 0 ? String(limit) : `${String(limit)}.5${scale > 1 ? '0' : ''}`;
+        const [first, second] = field.limits;
+        const limits =
+          first === undefined
+            ? {}
+            : second === undefined
+              ? field.hasUpperLimitOnly
+                ? { max: written(first) }
+                : { min: written(first) }
+              : {
+                  min: written(Math.min(first, second)),
+                  max: written(Math.max(first, second)),
+                };
+        return [field.name, { ...shared, type: 'decimal', precision: 14, scale, ...limits }];
       }
       case 'boolean': {
         // A boolean takes no index and is never unique (ADR 0147): neither

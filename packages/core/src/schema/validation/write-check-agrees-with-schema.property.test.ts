@@ -18,8 +18,8 @@ import { writeDescriptionSchema } from '../write-description-schema.ts';
 //
 // Left out, because JSON Schema does not express it and only the data layer
 // checks it: the size in bytes, NUL characters and lone surrogates,
-// `required`, read-only fields, and dates that do not exist or are outside
-// their limits. The generators below stay clear of all of them.
+// `required`, read-only fields, dates that do not exist or are outside
+// their limits, and the limits of a decimal. The generators below stay clear of all of them.
 
 /**
  * Patterns that cannot backtrack. Never a generated one.
@@ -71,6 +71,12 @@ const field: fc.Arbitrary<Omit<FieldDefinition, 'id'>> = fc.oneof(
   fc.constant({ type: 'date' as const }),
   fc.constant({ type: 'datetime' as const }),
   fc.constant({ type: 'boolean' as const }),
+  // Small columns, so that a short text falls on both sides of the digits
+  // they hold. No limits: JSON Schema states none for a string.
+  fc
+    .integer({ min: 1, max: 4 })
+    .chain((precision) => fc.tuple(fc.constant(precision), fc.integer({ min: 0, max: precision })))
+    .map(([precision, scale]) => ({ type: 'decimal' as const, precision, scale })),
   // Limits around zero, so that a small number falls on both sides of them.
   fc
     .uniqueArray(fc.integer({ min: -3, max: 3 }), { maxLength: 2 })
@@ -144,6 +150,39 @@ const text = fc.oneof(
     '2026-12-14T21:30:00.000',
     '2026-12-14t21:30:00.000z',
     '2026-12-14 21:30:00.000Z',
+  ),
+  // Decimals with digits on both sides of the point, zeros that change
+  // nothing in value and are counted as written, and what is no decimal.
+  fc.constantFrom(
+    '0',
+    '-0',
+    '5',
+    '12',
+    '123',
+    '1234',
+    '12345',
+    '0.5',
+    '0.50',
+    '0.500',
+    '2.5',
+    '2.50',
+    '2.500',
+    '-1.25',
+    '12.345',
+    '0.0001',
+    '0.00001',
+    '10.0',
+    '00',
+    '05',
+    '2.',
+    '.5',
+    '2,5',
+    '1e3',
+    '+2',
+    ' 2',
+    '2 ',
+    'NaN',
+    '٢',
   ),
 );
 

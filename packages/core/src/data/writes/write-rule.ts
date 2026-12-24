@@ -23,6 +23,10 @@ export type WriteRule =
   | 'format'
   | 'min'
   | 'max'
+  /** A decimal with more digits after the point than its field keeps. Nothing is rounded. */
+  | 'scale'
+  /** A decimal with more digits before the point than its field holds. */
+  | 'precision'
   /** The locale of the write is not a locale of the project. */
   | 'locale'
   /** An update did not say which version it was based on, or what it said is no version. */
