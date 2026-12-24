@@ -1,6 +1,6 @@
 import { DateField } from '../ui/date-field.tsx';
 
-import type { FormPart } from './form-part.ts';
+import { sentencesOf, type FormPart } from './form-part.ts';
 import { textAsTyped } from './text-as-typed.ts';
 
 // The golden example of a field type in the admin (plan repository,
@@ -8,7 +8,11 @@ import { textAsTyped } from './text-as-typed.ts';
 // control is a component of the `ui` layer, as every control is.
 export const dateForm: FormPart<'date'> = {
   control: ({ field, shared, texts }) => (
-    <DateField {...shared} {...(field.private ? { description: texts.privateField } : {})} />
+    <DateField
+      {...shared}
+      problems={sentencesOf(shared.placed)}
+      {...(field.private ? { description: texts.privateField } : {})}
+    />
   ),
   shown: (_field, value) => value,
   asTyped: textAsTyped,

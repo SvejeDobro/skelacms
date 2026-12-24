@@ -34,7 +34,6 @@ function show(texts: typeof en, labelOfField: (name: string) => string): HTMLEle
           value: '',
           saved: '',
           onChange: () => undefined,
-          problems: [],
           placed: [],
         },
         locale: 'en',

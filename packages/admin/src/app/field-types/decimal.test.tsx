@@ -46,7 +46,6 @@ function show(language: 'en' | 'hr', value: string, described = field): string[]
           value,
           saved: value,
           onChange: (next) => handed.push(next),
-          problems: [],
           placed: [],
         },
         locale: 'en',

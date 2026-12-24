@@ -1,12 +1,13 @@
 import { Picker } from '../ui/picker.tsx';
 
-import type { FormPart } from './form-part.ts';
+import { sentencesOf, type FormPart } from './form-part.ts';
 import { textAsTyped } from './text-as-typed.ts';
 
 export const enumForm: FormPart<'enum'> = {
   control: ({ field, shared, texts, label }) => (
     <Picker
       {...shared}
+      problems={sentencesOf(shared.placed)}
       {...(field.private ? { description: texts.privateField } : {})}
       options={[
         { value: '', label: texts.notChosen },

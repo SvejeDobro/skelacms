@@ -1,6 +1,6 @@
 import { TextField } from '../ui/text-field.tsx';
 
-import type { FormPart } from './form-part.ts';
+import { sentencesOf, type FormPart } from './form-part.ts';
 import { textAsTyped } from './text-as-typed.ts';
 
 export const textForm: FormPart<'text'> = {
@@ -14,6 +14,7 @@ export const textForm: FormPart<'text'> = {
     return (
       <TextField
         {...shared}
+        problems={sentencesOf(shared.placed)}
         multiline={field.multiline === true}
         // A localized text is in the locale being edited, whatever the language of the interface.
         {...(field.localized ? { lang: locale } : {})}

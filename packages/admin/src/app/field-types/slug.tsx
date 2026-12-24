@@ -1,7 +1,7 @@
 import { SOURCE } from '../texts/texts.ts';
 import { TextField } from '../ui/text-field.tsx';
 
-import type { FormPart } from './form-part.ts';
+import { sentencesOf, type FormPart } from './form-part.ts';
 import { textAsTyped } from './text-as-typed.ts';
 
 export const slugForm: FormPart<'slug'> = {
@@ -9,6 +9,7 @@ export const slugForm: FormPart<'slug'> = {
   control: ({ field, shared, texts, labelOfField }) => (
     <TextField
       {...shared}
+      problems={sentencesOf(shared.placed)}
       description={[
         ...(field.private ? [texts.privateField] : []),
         texts.slugHint.replace(SOURCE, () => labelOfField(field.from)),

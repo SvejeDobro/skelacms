@@ -39,15 +39,19 @@ export interface ControlValue {
   readonly saved: string;
   readonly onChange: (value: string) => void;
   readonly requiredMark?: string;
-  /** What is wrong with the value, one sentence each: every problem of the field. */
-  readonly problems: readonly string[];
   /**
-   * The same problems, each with its place in the value. A control of
-   * several inputs says each at the input of its part, and what is at no
-   * part of its own at the whole control (ADR 0172). A control of one
-   * input has no use for it.
+   * What is wrong with the value: every problem of the field, each with
+   * its place in the value. A control of one input says them all at that
+   * input (`sentencesOf`). A control of several says each at the input of
+   * its part, and what is at no part of its own at the whole control, so
+   * that none is dropped (ADR 0172).
    */
   readonly placed: readonly PlacedProblem[];
+}
+
+/** The sentences of the problems of a field, for a control that says them all at one place. */
+export function sentencesOf(placed: readonly PlacedProblem[]): string[] {
+  return placed.map((problem) => problem.sentence);
 }
 
 export interface ControlProps<Type extends FieldType> {

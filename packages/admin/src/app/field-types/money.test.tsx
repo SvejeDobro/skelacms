@@ -61,7 +61,6 @@ function show(
           value,
           saved: value,
           onChange: (next) => handed.push(next),
-          problems: placed.map((problem) => problem.sentence),
           placed,
         },
         locale: 'en',

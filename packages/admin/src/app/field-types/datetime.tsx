@@ -1,7 +1,7 @@
 import { OFFSET, SAVED, shownZone, TYPED, ZONE } from '../texts/texts.ts';
 import { DateTimeField } from '../ui/date-time-field.tsx';
 
-import type { FormPart } from './form-part.ts';
+import { sentencesOf, type FormPart } from './form-part.ts';
 import { textAsTyped } from './text-as-typed.ts';
 
 // A moment (plan repository, ADR 0152, 0163). The form keeps the text of
@@ -18,6 +18,7 @@ export const datetimeForm: FormPart<'datetime'> = {
     return (
       <DateTimeField
         {...shared}
+        problems={sentencesOf(shared.placed)}
         timeZone={zone}
         zoneHint={(offset) =>
           offset === undefined

@@ -1,7 +1,7 @@
 import { Picker } from '../ui/picker.tsx';
 import { Switch } from '../ui/switch.tsx';
 
-import type { FormPart } from './form-part.ts';
+import { sentencesOf, type FormPart } from './form-part.ts';
 
 const YES = 'true';
 const NO = 'false';
@@ -18,11 +18,13 @@ export const booleanForm: FormPart<'boolean'> = {
   // always the choice of three, with a default or without one: "not set"
   // is a state the API allows, and the admin does not take it away.
   control: ({ field, shared, texts }) => {
-    const { saved, value, onChange, ...rest } = shared;
+    const { saved, value, onChange, placed, ...rest } = shared;
+    const problems = sentencesOf(placed);
     const description = field.private ? { description: texts.privateField } : {};
     return field.required !== false && saved !== '' ? (
       <Switch
         {...rest}
+        problems={problems}
         {...description}
         on={value === YES}
         onChange={(on) => {
@@ -32,6 +34,7 @@ export const booleanForm: FormPart<'boolean'> = {
     ) : (
       <Picker
         {...rest}
+        problems={problems}
         {...description}
         value={value}
         onChange={onChange}

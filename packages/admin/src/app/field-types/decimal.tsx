@@ -2,7 +2,7 @@ import type { Speech } from '../texts/texts-context.tsx';
 import { COUNT, EXAMPLE, localeOf } from '../texts/texts.ts';
 import { TextField } from '../ui/text-field.tsx';
 
-import type { FormPart } from './form-part.ts';
+import { sentencesOf, type FormPart } from './form-part.ts';
 import { textAsTyped } from './text-as-typed.ts';
 
 /**
@@ -72,6 +72,7 @@ export const decimalForm: FormPart<'decimal'> = {
     return (
       <TextField
         {...shared}
+        problems={sentencesOf(shared.placed)}
         value={written(shared.value)}
         onChange={(typed) => {
           shared.onChange(withSignsExchanged(typed, sign));

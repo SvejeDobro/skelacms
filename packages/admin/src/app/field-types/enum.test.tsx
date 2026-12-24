@@ -32,7 +32,6 @@ function describedBy(isPrivate: boolean): string | undefined {
           value: '',
           saved: '',
           onChange: () => undefined,
-          problems: [],
           placed: [],
         },
         locale: 'en',
