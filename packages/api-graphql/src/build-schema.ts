@@ -1,5 +1,6 @@
 import {
   type CollectionDefinition,
+  type FieldType,
   type FilterOperator,
   graphqlNames,
   isSortable,
@@ -9,10 +10,11 @@ import {
   SHARED_GRAPHQL_TYPES,
   writableFields,
 } from '@skelacms/core';
-import { filterOperatorsOf } from '@skelacms/core/internal';
+import { filterOperatorsOf, valueMembersOf } from '@skelacms/core/internal';
 
 import { PAGE_OF_A_LIST } from './engine.ts';
-import { forEveryFieldType, GRAPHQL_PARTS } from './field-types/graphql-parts.ts';
+import { isMembers } from './field-types/graphql-part.ts';
+import { forEveryFieldType } from './field-types/graphql-parts.ts';
 import {
   GraphQLBoolean,
   GraphQLEnumType,
@@ -94,22 +96,79 @@ function operatorType(operator: FilterOperator, value: GraphQLScalarType): Graph
   return value;
 }
 
+/** How a value of one field type stands in a schema: in a document, in the input of a write, and in a filter. */
+interface TypesOfAValue {
+  readonly output: GraphQLOutputType;
+  readonly input: GraphQLInputType;
+  readonly filter: GraphQLInputObjectType;
+}
+
 /** The types that belong to no collection. Made anew for each schema: a type belongs to one. */
 function sharedTypes(): {
   sortDirection: GraphQLEnumType;
   documentStatus: GraphQLEnumType;
-  filters: Readonly<Record<ReadableType, GraphQLInputObjectType>>;
+  values: Readonly<Record<FieldType, TypesOfAValue>>;
+  systemFilters: Readonly<Record<'id' | 'time', GraphQLInputObjectType>>;
 } {
-  const filter = (type: ReadableType, value: GraphQLScalarType): GraphQLInputObjectType =>
+  const filter = (
+    type: ReadableType,
+    value: GraphQLScalarType,
+    parts: Readonly<Record<string, { type: GraphQLInputObjectType }>> = {},
+  ): GraphQLInputObjectType =>
     new GraphQLInputObjectType({
       name: SHARED_GRAPHQL_TYPES.filters[type],
-      fields: Object.fromEntries(
-        filterOperatorsOf(type).map((operator) => [
-          operator,
-          { type: operatorType(operator, value) },
-        ]),
-      ),
+      fields: {
+        ...parts,
+        ...Object.fromEntries(
+          filterOperatorsOf(type).map((operator) => [
+            operator,
+            { type: operatorType(operator, value) },
+          ]),
+        ),
+      },
     });
+  // A value that is an object (ADR 0149): one type and one input with its
+  // members, each required, and a filter by its parts (ADR 0168). The
+  // names of the types, the members and the type of each part are the
+  // core's; how a member travels is the part's of this package.
+  const ofMembers = (
+    type: FieldType,
+    scalars: Readonly<Record<string, GraphQLScalarType>>,
+  ): TypesOfAValue => {
+    const names = SHARED_GRAPHQL_TYPES.values[type];
+    const members = valueMembersOf(type);
+    if (names === undefined || members === undefined) {
+      throw new Error(
+        `The core gives no names or no members for a value of "${type}" that is an object.`,
+      );
+    }
+    const scalarOf = (member: string): GraphQLScalarType => {
+      const scalar = scalars[member];
+      if (scalar === undefined) {
+        throw new Error(`The GraphQL part of "${type}" does not say how "${member}" travels.`);
+      }
+      return scalar;
+    };
+    const fields = Object.fromEntries(
+      members.map((member) => [member.name, { type: required(scalarOf(member.name)) }]),
+    );
+    return {
+      output: new GraphQLObjectType({ name: names.output, fields }),
+      input: new GraphQLInputObjectType({ name: names.input, fields }),
+      // Of the field itself the filter has only `null`: `operatorType` never
+      // reads the scalar for it.
+      filter: filter(
+        type,
+        GraphQLBoolean,
+        Object.fromEntries(
+          members.map((member) => [
+            member.name,
+            { type: filter(member.type, scalarOf(member.name)) },
+          ]),
+        ),
+      ),
+    };
+  };
   return {
     sortDirection: new GraphQLEnumType({
       name: SHARED_GRAPHQL_TYPES.sortDirection,
@@ -124,12 +183,13 @@ function sharedTypes(): {
         changed: { value: 'changed' },
       },
     }),
-    filters: {
-      ...forEveryFieldType((type, part) => filter(type, part.value)),
-      // The system fields are no field types. Their values travel as text, as in REST.
-      id: filter('id', GraphQLString),
-      time: filter('time', GraphQLString),
-    },
+    values: forEveryFieldType((type, part) =>
+      isMembers(part.value)
+        ? ofMembers(type, part.value.members)
+        : { output: part.value, input: part.value, filter: filter(type, part.value) },
+    ),
+    // The system fields are no field types. Their values travel as text, as in REST.
+    systemFilters: { id: filter('id', GraphQLString), time: filter('time', GraphQLString) },
   };
 }
 
@@ -148,11 +208,33 @@ function unnamedSystemFields(
   };
 }
 
+type Shared = ReturnType<typeof sharedTypes>;
+
+/**
+ * The types of a field of a collection, or nothing for a system field: a
+ * list of fields a query may name holds both, and no part of a value.
+ */
+function valueTypes(field: ReadableField, shared: Shared): TypesOfAValue | undefined {
+  return Object.hasOwn(shared.values, field.type)
+    ? (shared.values as Readonly<Record<string, TypesOfAValue>>)[field.type]
+    : undefined;
+}
+
 /** The type of a field in a document. A field of a collection may be empty; a system field never is. */
-function outputType(field: ReadableField): GraphQLOutputType {
+function outputType(field: ReadableField, shared: Shared): GraphQLOutputType {
   if (field.type === 'id') return required(GraphQLID);
   if (field.type === 'time') return required(GraphQLString);
-  return GRAPHQL_PARTS[field.type].value;
+  const types = valueTypes(field, shared);
+  if (types === undefined) throw new Error('A field of a document is of a field type.');
+  return types.output;
+}
+
+/** The filter of a field a query may name. */
+function filterType(field: ReadableField, shared: Shared): GraphQLInputObjectType {
+  if (field.type === 'id' || field.type === 'time') return shared.systemFilters[field.type];
+  const types = valueTypes(field, shared);
+  if (types === undefined) throw new Error('A field of a filter is of a field type.');
+  return types.filter;
 }
 
 const READ_ARGUMENTS: GraphQLFieldConfigArgumentMap = {
@@ -202,7 +284,9 @@ export function buildSchema(options: SchemaOptions): GraphQLSchema {
     const document = new GraphQLObjectType({
       name: names.types.document,
       fields: {
-        ...Object.fromEntries(fields.map((field) => [field.name, { type: outputType(field) }])),
+        ...Object.fromEntries(
+          fields.map((field) => [field.name, { type: outputType(field, shared) }]),
+        ),
         ...unnamedSystemFields(api, collection, shared.documentStatus),
       },
     });
@@ -214,7 +298,7 @@ export function buildSchema(options: SchemaOptions): GraphQLSchema {
       name: names.types.filter,
       fields: () => ({
         ...Object.fromEntries(
-          fields.map((field) => [field.name, { type: shared.filters[field.type] }]),
+          fields.map((field) => [field.name, { type: filterType(field, shared) }]),
         ),
         and: { type: listOf(filter) },
         or: { type: listOf(filter) },
@@ -262,7 +346,7 @@ export function buildSchema(options: SchemaOptions): GraphQLSchema {
           fields: Object.fromEntries(
             writableFields(collection).map(({ name: field, rules }) => [
               field,
-              { type: GRAPHQL_PARTS[rules.type].value },
+              { type: shared.values[rules.type].input },
             ]),
           ),
         });

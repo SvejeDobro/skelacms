@@ -492,3 +492,104 @@ describe('the validator and the builder agree on names (ADR 0120)', () => {
     expect(refused).toBeGreaterThan(20);
   });
 });
+
+describe('a field whose value is an object (ADR 0149, 0168)', () => {
+  const offers = defineCollection({
+    schemaVersion: 1,
+    id: 'col_cccccccc',
+    name: 'offers',
+    labels: { singular: { en: 'Offer' }, plural: { en: 'Offers' } },
+    drafts: true,
+    graphql: { typeName: 'Offer' },
+    fields: {
+      price: { id: 'fld_cccccccd', type: 'money', currencies: ['EUR'] },
+      fee: { id: 'fld_ccccccce', type: 'money', currencies: ['EUR', 'JPY'] },
+      margin: { id: 'fld_cccccccf', type: 'money', currencies: ['EUR'], private: true },
+    },
+  });
+  const of = (api: GraphqlApi) => buildSchema({ api, collections: [offers], resolvers: nothing });
+  const typeOf = (schema: typeof delivery, type: string, field: string): string =>
+    String(
+      (schema.getType(type) as GraphQLObjectType | GraphQLInputObjectType).getFields()[field]?.type,
+    );
+
+  test('the definitions are valid, and both schemas are', () => {
+    expect(validateCollections([offers], { locales: ['en'] })).toEqual([]);
+    expect(validateSchema(of('delivery'))).toEqual([]);
+    expect(validateSchema(of('admin'))).toEqual([]);
+  });
+
+  test('money is one type and one input for the whole schema, each with two required strings', () => {
+    const schema = of('admin');
+    expect(typeOf(schema, 'Offer', 'price')).toBe('Money');
+    expect(typeOf(schema, 'Offer', 'fee')).toBe('Money');
+    expect(typeOf(schema, 'OfferCreateInput', 'price')).toBe('MoneyInput');
+    expect(typeOf(schema, 'OfferUpdateInput', 'margin')).toBe('MoneyInput');
+    for (const type of ['Money', 'MoneyInput']) {
+      expect(fieldsOf(schema, type)).toEqual(['amount', 'currency']);
+      // Never `Int` or `Float`: an amount goes past both.
+      expect(typeOf(schema, type, 'amount')).toBe('String!');
+      expect(typeOf(schema, type, 'currency')).toBe('String!');
+    }
+  });
+
+  test('its filter goes by its parts, each with the operators the core has for it, and "null" for the field', () => {
+    const schema = of('delivery');
+    expect(typeOf(schema, 'OfferFilter', 'price')).toBe('MoneyFilter');
+    expect(fieldsOf(schema, 'MoneyFilter')).toEqual(['amount', 'currency', 'null']);
+    expect(typeOf(schema, 'MoneyFilter', 'amount')).toBe('MoneyAmountFilter');
+    expect(typeOf(schema, 'MoneyFilter', 'currency')).toBe('MoneyCurrencyFilter');
+    expect(typeOf(schema, 'MoneyFilter', 'null')).toBe('Boolean');
+    expect(fieldsOf(schema, 'MoneyAmountFilter')).toEqual([
+      'eq',
+      'ne',
+      'in',
+      'lt',
+      'lte',
+      'gt',
+      'gte',
+    ]);
+    expect(typeOf(schema, 'MoneyAmountFilter', 'lt')).toBe('String');
+    expect(typeOf(schema, 'MoneyAmountFilter', 'in')).toBe('[String!]');
+    expect(fieldsOf(schema, 'MoneyCurrencyFilter')).toEqual(['eq', 'ne', 'in']);
+    // No operator takes a whole value.
+    expect(printSchema(schema)).not.toMatch(/eq: Money/);
+  });
+
+  test('a list is sorted by money only where the field has one currency', () => {
+    expect(valuesOf(of('delivery'), 'OfferSortField')).toContain('price');
+    expect(valuesOf(of('delivery'), 'OfferSortField')).not.toContain('fee');
+  });
+
+  test('a private money field is nowhere in the delivery schema, and the delivery schema has no input of money', () => {
+    const text = printSchema(of('delivery'));
+    expect(text).not.toContain('margin');
+    expect(text).not.toContain('MoneyInput');
+    expect(printSchema(of('admin'))).toContain('margin: Money');
+  });
+
+  test('a mutation hands its resolver the value as an object of two strings, from a variable and from the document', async () => {
+    const create = vi.fn<Resolvers['create']>(() => ({ id: '1', _version: 1 }));
+    const schema = buildSchema({
+      api: 'admin',
+      collections: [offers],
+      resolvers: { ...nothing, create },
+    });
+    await graphql({
+      schema,
+      source: 'mutation($data: OfferCreateInput!) { createOffer(data: $data) { id } }',
+      variableValues: { data: { price: { amount: '2150', currency: 'EUR' } } },
+    });
+    await graphql({
+      schema,
+      source:
+        'mutation { createOffer(data: { price: { amount: "2150", currency: "EUR" } }) { id } }',
+    });
+
+    const sent = create.mock.calls.map(([, args]) => JSON.stringify(args));
+    expect(sent).toEqual([
+      '{"data":{"price":{"amount":"2150","currency":"EUR"}}}',
+      '{"data":{"price":{"amount":"2150","currency":"EUR"}}}',
+    ]);
+  });
+});

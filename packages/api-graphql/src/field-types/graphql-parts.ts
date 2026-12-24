@@ -7,6 +7,7 @@ import { decimalGraphql } from './decimal.ts';
 import { enumGraphql } from './enum.ts';
 import type { GraphqlPart } from './graphql-part.ts';
 import { integerGraphql } from './integer.ts';
+import { moneyGraphql } from './money.ts';
 import { slugGraphql } from './slug.ts';
 import { textGraphql } from './text.ts';
 
@@ -23,6 +24,7 @@ export const GRAPHQL_PARTS = {
   integer: integerGraphql,
   decimal: decimalGraphql,
   boolean: booleanGraphql,
+  money: moneyGraphql,
 } satisfies Readonly<Record<FieldType, GraphqlPart>>;
 
 /**
@@ -42,5 +44,6 @@ export function forEveryFieldType<Value>(
     integer: make('integer', GRAPHQL_PARTS.integer),
     decimal: make('decimal', GRAPHQL_PARTS.decimal),
     boolean: make('boolean', GRAPHQL_PARTS.boolean),
+    money: make('money', GRAPHQL_PARTS.money),
   };
 }
