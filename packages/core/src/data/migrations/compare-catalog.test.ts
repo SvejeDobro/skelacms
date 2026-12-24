@@ -44,6 +44,35 @@ describe('reading the definition of a CHECK', () => {
     }
   });
 
+  test('the top of a JSON value is an object or a list', () => {
+    const printed = "CHECK ((jsonb_typeof(settings) = ANY (ARRAY['array'::text, 'object'::text])))";
+    expect(readCheckDefinition(printed)).toEqual({ rule: 'jsonTop', column: 'settings' });
+    // With the schema of the function, when something in the search path hides it.
+    expect(readCheckDefinition(printed.replace('jsonb_typeof', 'pg_catalog.jsonb_typeof'))).toEqual({
+      rule: 'jsonTop',
+      column: 'settings',
+    });
+    // The same two types in the other order are the same rule.
+    expect(
+      readCheckDefinition("CHECK ((jsonb_typeof(settings) = ANY (ARRAY['object'::text, 'array'::text])))"),
+    ).toEqual({ rule: 'jsonTop', column: 'settings' });
+    // Only that: a type less, a type more, another function or anything after it is not read as it.
+    for (const definition of [
+      "CHECK ((jsonb_typeof(settings) = 'object'::text))",
+      "CHECK ((jsonb_typeof(settings) = ANY (ARRAY['object'::text])))",
+      "CHECK ((jsonb_typeof(settings) = ANY (ARRAY['array'::text, 'object'::text, 'string'::text])))",
+      "CHECK ((jsonb_typeof(settings) = ANY (ARRAY['array'::text, 'array'::text])))",
+      "CHECK ((jsonb_typeof(settings) = ANY (ARRAY['array'::text, 'null'::text])))",
+      "CHECK ((jsonb_typeof(settings) <> ALL (ARRAY['array'::text, 'object'::text])))",
+      "CHECK ((json_typeof(settings) = ANY (ARRAY['array'::text, 'object'::text])))",
+      "CHECK ((jsonb_typeof(jsonb_strip_nulls(settings)) = ANY (ARRAY['array'::text, 'object'::text])))",
+      "CHECK (((jsonb_typeof(settings) = ANY (ARRAY['array'::text, 'object'::text])) OR true))",
+      "CHECK ((jsonb_typeof(settings) = ANY (ARRAY['array'::text, 'object'::text]))) NOT VALID",
+    ]) {
+      expect(readCheckDefinition(definition)).toBeUndefined();
+    }
+  });
+
   test('one of several values, and one of one', () => {
     expect(
       readCheckDefinition("CHECK ((status = ANY (ARRAY['idea'::text, 'ready'::text])))"),

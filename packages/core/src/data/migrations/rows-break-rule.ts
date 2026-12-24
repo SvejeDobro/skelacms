@@ -80,6 +80,8 @@ function inWords(check: CheckRule): string {
       return 'the form of a slug: lowercase letters and digits, in groups joined by single hyphens';
     case 'notEmpty':
       return 'never the empty text';
+    case 'jsonTop':
+      return 'a JSON object or a JSON list';
     case 'oneOf':
       return `one of ${quoteList(check.values)}`;
     case 'range':

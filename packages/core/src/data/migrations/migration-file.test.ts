@@ -270,7 +270,7 @@ describe('a snapshot that is not a storage model', () => {
     ],
     [
       'a column type we do not have',
-      (content: string) => content.replace('"type": "date"', '"type": "jsonb"'),
+      (content: string) => content.replace('"type": "date"', '"type": "json"'),
     ],
     [
       'a default that is SQL',

@@ -33,6 +33,7 @@ const TYPES: Readonly<Record<PlainColumnType, string>> = {
   bigint: 'bigint',
   boolean: 'boolean',
   'timestamptz(3)': 'timestamp(3) with time zone',
+  jsonb: 'jsonb',
 };
 
 /**
@@ -140,6 +141,9 @@ export function checkExpressionSql(check: CheckRule, decimals?: number): string 
       return `(${column} COLLATE pg_catalog."C") ~ ${escapeLiteral(SLUG_PATTERN)}`;
     case 'notEmpty':
       return `${column} <> ''`;
+    case 'jsonTop':
+      // Alphabetical, as PostgreSQL gives the list back. The JSON null has the type 'null' and is refused.
+      return `pg_catalog.jsonb_typeof(${column}) IN ('array', 'object')`;
     case 'oneOf':
       return `${column} IN (${check.values.map((value) => escapeLiteral(value)).join(', ')})`;
     case 'range': {

@@ -75,6 +75,7 @@ describe('what the error is made of', () => {
   test.each([
     [{ rule: 'maxLength', column: 'a', max: 5 }, '"a" must be at most 5 characters'],
     [{ rule: 'notEmpty', column: 'a' }, '"a" must be never the empty text'],
+    [{ rule: 'jsonTop', column: 'a' }, '"a" must be a JSON object or a JSON list'],
     [{ rule: 'range', column: 'a', min: -1, max: 9 }, '"a" must be at least -1 and at most 9'],
     [{ rule: 'range', column: 'a', max: 9 }, '"a" must be at most 9'],
     [

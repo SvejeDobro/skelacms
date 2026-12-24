@@ -34,6 +34,7 @@ const TYPES: Readonly<Record<PlainColumnType, string>> = {
   bigint: 'bigint',
   boolean: 'boolean',
   'timestamptz(3)': 'timestamp(3) with time zone',
+  jsonb: 'jsonb',
 };
 
 /** A `numeric(10,2)` is written by format_type as the model writes it. */
@@ -119,6 +120,7 @@ function skip(text: string, at: number, ...oneOf: string[]): number | undefined 
  * - "c" IN ('a', 'b')                  is  CHECK ((c = ANY (ARRAY['a'::text, 'b'::text])))
  * - "c" IN ('a')                       is  CHECK ((c = 'a'::text))
  * - "c" <> ''                          is  CHECK ((c <> ''::text))
+ * - pg_catalog.jsonb_typeof("c") IN ('array', 'object')  is  CHECK ((jsonb_typeof(c) = ANY (ARRAY['array'::text, 'object'::text])))
  * - "c" >= 1 AND "c" <= 5              is  CHECK (((c >= 1) AND (c <= 5)))
  * - "c" >= -5                          is  CHECK ((c >= '-5'::integer))
  * - a limit of a bigint column past 32 bits is  '9007199254740991'::bigint
@@ -186,6 +188,18 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
     if (column === undefined) return undefined;
     return definition.slice(column.end) === " <> ''::text))"
       ? { rule: 'notEmpty', column: column.value }
+      : undefined;
+  };
+
+  // The two types in either order: PostgreSQL keeps the order they were written in.
+  const jsonTop = (): CheckRule | undefined => {
+    const open = skip(definition, 0, 'CHECK ((jsonb_typeof(', 'CHECK ((pg_catalog.jsonb_typeof(');
+    const column = open === undefined ? undefined : readIdentifier(definition, open);
+    if (column === undefined) return undefined;
+    const rest = definition.slice(column.end);
+    return rest === ") = ANY (ARRAY['array'::text, 'object'::text])))" ||
+      rest === ") = ANY (ARRAY['object'::text, 'array'::text])))"
+      ? { rule: 'jsonTop', column: column.value }
       : undefined;
   };
 
@@ -340,6 +354,7 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
     maxLength() ??
     slugFormat() ??
     notEmpty() ??
+    jsonTop() ??
     oneOf() ??
     range() ??
     instantRange() ??
@@ -379,6 +394,9 @@ function describeConstraint(table: StorageTable, constraint: StorageConstraint):
       if (check.rule === 'slugFormat') return 'a check that ' + check.column + ' is a slug';
       if (check.rule === 'notEmpty') {
         return 'a check that ' + check.column + ' is not the empty string';
+      }
+      if (check.rule === 'jsonTop') {
+        return 'a check that ' + check.column + ' is a JSON object or a JSON list';
       }
       if (check.rule === 'together') {
         return 'a check that ' + list(check.columns) + ' are all empty or all set';
