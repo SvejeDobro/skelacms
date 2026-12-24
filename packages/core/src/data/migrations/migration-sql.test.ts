@@ -10,6 +10,7 @@ import {
   modelOf,
   withDecimals,
   withInstants,
+  withJson,
   withMoney,
 } from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL, type StorageModel } from './storage-model.ts';
@@ -635,6 +636,40 @@ describe('the limits of an instant', () => {
   ])('a limit that is no instant never reaches SQL: %j', (limit) => {
     expect(() => at({ min: limit })).toThrow(TypeError);
     expect(() => at({ max: limit })).toThrow(TypeError);
+  });
+});
+
+// Plan repository, ADR 0174. No field type builds this yet: the model is
+// put together by hand.
+describe('a json column', () => {
+  const base = modelOf(ARTICLES);
+  const added = (name: string): string =>
+    sqlBetween(base, withJson(base, ARTICLES.id, { id: 'fld_aaaaaaaa', name }));
+
+  test('the column, and the constraint on the top of its value, in both schemas', () => {
+    const sql = added('settings');
+
+    expect(sql.split('ADD COLUMN "settings" jsonb')).toHaveLength(3);
+    expect(
+      sql.split(
+        `CONSTRAINT "${ARTICLES.id}_fld_aaaaaaaa_top_check" CHECK (pg_catalog.jsonb_typeof("settings") IN ('array', 'object'))`,
+      ),
+    ).toHaveLength(3);
+  });
+
+  test('the column has no default, no collation and no index', () => {
+    const sql = added('settings');
+
+    expect(sql).not.toMatch(/"settings" jsonb[^,;\n]*(DEFAULT|COLLATE)/);
+    expect(sql).not.toContain('INDEX');
+  });
+
+  test('a hostile name of the column stays a name, in the column and in the constraint', () => {
+    const name = 'x"); DROP SCHEMA content; --';
+    const sql = added(name);
+
+    expect(sql).toContain('pg_catalog.jsonb_typeof("x""); DROP SCHEMA content; --")');
+    expect(commands(sql)).not.toMatch(/drop/i);
   });
 });
 

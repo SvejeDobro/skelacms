@@ -28,6 +28,7 @@ const Column = Type.Object(
       Type.Literal('bigint'),
       Type.Literal('boolean'),
       Type.Literal('timestamptz(3)'),
+      Type.Literal('jsonb'),
       // `numeric(precision,scale)` (ADR 0150). The limits of the two numbers, the data layer checks.
       Type.Unsafe<`numeric(${number},${number})`>(
         Type.String({ pattern: '^numeric\\([1-9][0-9]?,(0|[1-9][0-9]?)\\)$' }),
@@ -51,6 +52,7 @@ const Check = Type.Union([
   ),
   Type.Object({ rule: Type.Literal('slugFormat'), column: Type.String() }, strict),
   Type.Object({ rule: Type.Literal('notEmpty'), column: Type.String() }, strict),
+  Type.Object({ rule: Type.Literal('jsonTop'), column: Type.String() }, strict),
   Type.Object({ rule: Type.Literal('oneOf'), column: Type.String(), values: names }, strict),
   Type.Object(
     {

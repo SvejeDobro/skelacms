@@ -118,6 +118,7 @@ describe('what the field types of today say of a change of a column type (ADR 01
       'bigint',
       'boolean',
       'timestamptz(3)',
+      'jsonb',
       'numeric(10,2)',
       'numeric(12,2)',
       'numeric(12,4)',

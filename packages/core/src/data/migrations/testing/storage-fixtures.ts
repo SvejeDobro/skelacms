@@ -189,6 +189,51 @@ export function withInstants(
   };
 }
 
+export interface JsonField {
+  readonly id: string;
+  readonly name: string;
+}
+
+/**
+ * A model with json columns added to the main table of a collection, built
+ * by hand (plan repository, ADR 0174): the column and the constraint on the
+ * top of its value, before a field type makes them.
+ */
+export function withJson(
+  model: StorageModel,
+  collectionId: string,
+  ...fields: JsonField[]
+): StorageModel {
+  return {
+    ...model,
+    tables: model.tables.map((table) => {
+      if (table.key !== collectionId) return table;
+      const columns: StorageColumn[] = fields.map((field) => ({
+        key: field.id,
+        name: field.name,
+        type: 'jsonb',
+        isNullable: true,
+        default: null,
+        collation: null,
+      }));
+      const constraints: StorageConstraint[] = fields.map((field) => ({
+        kind: 'check',
+        name: OBJECT_NAMES.jsonTop(collectionId, field.id),
+        check: { rule: 'jsonTop', column: field.name },
+      }));
+      return {
+        ...table,
+        columns: [...table.columns, ...columns].sort((left, right) =>
+          left.name === 'id' ? -1 : right.name === 'id' ? 1 : compareText(left.name, right.name),
+        ),
+        constraints: [...table.constraints, ...constraints].sort((left, right) =>
+          compareText(left.name, right.name),
+        ),
+      };
+    }),
+  };
+}
+
 export interface DecimalField {
   readonly id: string;
   readonly name: string;

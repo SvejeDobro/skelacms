@@ -11,6 +11,7 @@ import {
   modelOf,
   tableOf,
   withDecimals,
+  withJson,
   withMoney,
 } from './testing/storage-fixtures.ts';
 import { EMPTY_STORAGE_MODEL } from './storage-model.ts';
@@ -686,6 +687,16 @@ describe('a change of the type of a column', () => {
     expect(problems[0]?.message).toBe(
       'The column "weight" would change its type from numeric(10,2) to numeric(12,2). No field type says that this change keeps every stored value as it is, so no migration is written for it.',
     );
+  });
+
+  test('to or from jsonb is refused, whatever says what is safe for numbers (ADR 0174)', () => {
+    const json = withJson(before, ARTICLES.id, { id: 'fld_aaaaaaaa', name: 'weight' });
+
+    for (const [one, other] of [[from, json], [json, from]] as const) {
+      const { problems, operations } = diffStorageModels(one, other, SAFE);
+      expect(operations).toEqual([]);
+      expect(problems.map((problem) => problem.code)).toContain('DB_MIGRATION_NOT_SUPPORTED');
+    }
   });
 
   test.each([

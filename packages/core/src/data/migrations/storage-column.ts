@@ -12,7 +12,9 @@ export type PlainColumnType =
   | 'integer'
   | 'bigint'
   | 'boolean'
-  | 'timestamptz(3)';
+  | 'timestamptz(3)'
+  /** One JSON value, whole (ADR 0151, 0174). No index, no unique and no sort goes by it. */
+  | 'jsonb';
 
 /**
  * `numeric(precision,scale)`, written without a space: the one column type
@@ -94,6 +96,12 @@ export type CheckRule =
   /** The column never holds the empty string: an empty text is no value (ADR 0097). */
   | { readonly rule: 'notEmpty'; readonly column: string }
   | { readonly rule: 'oneOf'; readonly column: string; readonly values: readonly string[] }
+  /**
+   * The top of a JSON value is an object or a list, never a scalar and
+   * never the JSON `null` (ADR 0174): what every reader of the column may
+   * take for granted, also of a row written past the data layer.
+   */
+  | { readonly rule: 'jsonTop'; readonly column: string }
   /** The limits of a number, either or both: one constraint for the two (ADR 0154). */
   | { readonly rule: 'range'; readonly column: string; readonly min?: number; readonly max?: number }
   /**

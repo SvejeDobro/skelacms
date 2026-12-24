@@ -71,6 +71,8 @@ export const OBJECT_NAMES = {
     `${collectionId}_${fieldId}_not_empty_check`,
   enumOptions: (collectionId: string, fieldId: string) =>
     `${collectionId}_${fieldId}_options_check`,
+  /** The top of a JSON value is an object or a list (ADR 0174). */
+  jsonTop: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_top_check`,
   range: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_range_check`,
   /** A unique constraint over several fields, from the ids of its fields in any order (ADR 0157). */
   compositeUnique: (collectionId: string, fieldIds: readonly string[]) =>

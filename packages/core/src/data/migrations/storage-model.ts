@@ -226,6 +226,8 @@ function checkName(
       return OBJECT_NAMES.notEmpty(collectionId, fieldId);
     case 'slugFormat':
       return OBJECT_NAMES.slugFormat(collectionId, fieldId);
+    case 'jsonTop':
+      return OBJECT_NAMES.jsonTop(collectionId, fieldId);
     case 'oneOf':
       return OBJECT_NAMES.enumOptions(collectionId, fieldId);
     case 'range':
