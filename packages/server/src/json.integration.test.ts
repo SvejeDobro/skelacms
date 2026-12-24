@@ -262,6 +262,24 @@ describe('a key that is never accepted (ADR 0151, 0174, 0176)', () => {
     expect(({} as Record<string, unknown>)['admin']).toBeUndefined();
   });
 
+  test('under a list at the top too: the check goes by the kind of the field, not by the value being an object', async () => {
+    const before = await total();
+    for (const key of ['prototype', 'constructor']) {
+      const text = `[1, [{"${key}": "${MARK}"}]]`;
+      const rest = await createWith('payload', text);
+      expect(rest.status).toBe(400);
+      expect(problems(rest)).toEqual(['payload: forbiddenKey']);
+      const variable = await createByVariable('payload', JSON.parse(text) as unknown);
+      expect(graphqlProblems(variable)).toEqual(['payload: forbiddenKey']);
+      const literal = await createByLiteral('payload', `[1, [{ ${key}: "${MARK}" }]]`);
+      expect(literal.status).toBe(422);
+      for (const answer of [rest, variable, literal]) {
+        expect(JSON.stringify(answer.body)).not.toContain(MARK);
+      }
+    }
+    expect(await total()).toBe(before);
+  });
+
   test('in the private field too', async () => {
     expect(problems(await createWith('internal', '{"prototype": 1}'))).toEqual([
       'internal: forbiddenKey',
