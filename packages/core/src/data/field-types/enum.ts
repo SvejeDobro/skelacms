@@ -17,6 +17,7 @@ export const enumData: DataPart<'enum'> = {
     },
   ],
   isSafeTypeChange: () => false,
+  members: undefined,
   canBeIndexed: true,
   notStorable: (field) =>
     field.options.some((option) => option.value.includes('\0'))
@@ -58,5 +59,6 @@ export const enumData: DataPart<'enum'> = {
     comparedAs: 'bound',
     selectedAs: 'stored',
     canBeEmpty: true,
+    parts: undefined,
   },
 };

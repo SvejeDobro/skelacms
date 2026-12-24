@@ -6,6 +6,7 @@ export type {
   FieldDescription,
   FieldDescriptionByType,
   FieldType,
+  CurrencyDescription,
   OptionDescription,
   ProjectDescription,
 } from '@skelacms/core';

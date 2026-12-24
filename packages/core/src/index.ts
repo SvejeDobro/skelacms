@@ -155,6 +155,7 @@ export type {
   EveryFieldDescription,
   FieldDescription,
   FieldDescriptionByType,
+  CurrencyDescription,
   OptionDescription,
 } from './data/reads/field-description.ts';
 export { readableFields } from './data/reads/readable-fields.ts';

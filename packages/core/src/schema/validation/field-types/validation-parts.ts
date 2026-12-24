@@ -6,6 +6,7 @@ import { datetimeValidation } from './datetime.ts';
 import { decimalValidation } from './decimal.ts';
 import { enumValidation } from './enum.ts';
 import { integerValidation } from './integer.ts';
+import { moneyValidation } from './money.ts';
 import { slugValidation } from './slug.ts';
 import { textValidation } from './text.ts';
 import type { FieldAt, ValidationPart } from './validation-part.ts';
@@ -23,6 +24,7 @@ export const VALIDATION_PARTS = {
   integer: integerValidation,
   decimal: decimalValidation,
   boolean: booleanValidation,
+  money: moneyValidation,
 } satisfies { readonly [Type in FieldType]: ValidationPart<Type> };
 
 /**
@@ -57,6 +59,9 @@ export function checkByType(field: FieldDefinition, at: FieldAt): void {
       break;
     case 'boolean':
       VALIDATION_PARTS.boolean.check(field, at);
+      break;
+    case 'money':
+      VALIDATION_PARTS.money.check(field, at);
       break;
   }
 }

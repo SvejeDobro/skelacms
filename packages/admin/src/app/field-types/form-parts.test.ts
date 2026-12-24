@@ -1,4 +1,4 @@
-import type { FieldDescription, FieldType } from '@skelacms/sdk';
+import type { FieldDescription, FieldDescriptionByType, FieldType } from '@skelacms/sdk';
 import { describe, expect, test } from 'vitest';
 
 import { en } from '../texts/en.ts';
@@ -6,6 +6,42 @@ import { hr } from '../texts/hr.ts';
 
 import type { FormPart } from './form-part.ts';
 import { FORM_PARTS, withFormPart } from './form-parts.ts';
+
+const everyField = {
+  name: 'sample',
+  required: false,
+  localized: false,
+  private: false,
+  hasDefault: false,
+  filterable: true,
+  sortable: true,
+} as const;
+/** A field of every type, for what a part is asked about one. */
+const FIELDS = {
+  text: { ...everyField, type: 'text' },
+  slug: { ...everyField, type: 'slug', from: 'name', maxLength: 200 },
+  enum: { ...everyField, type: 'enum', options: [{ value: 'a' }] },
+  date: { ...everyField, type: 'date' },
+  datetime: { ...everyField, type: 'datetime' },
+  integer: { ...everyField, type: 'integer' },
+  decimal: { ...everyField, type: 'decimal', precision: 6, scale: 2 },
+  boolean: { ...everyField, type: 'boolean' },
+  money: {
+    ...everyField,
+    type: 'money',
+    currencies: [
+      { code: 'EUR', decimals: 2 },
+      { code: 'JPY', decimals: 0 },
+      { code: 'BHD', decimals: 3 },
+    ],
+  },
+} satisfies { readonly [Type in FieldType]: FieldDescriptionByType[Type] };
+/** The text a form keeps for a value of a field of a type. */
+const kept = (type: FieldType, value: unknown): string =>
+  withFormPart(FIELDS[type], (part, one) => part.asTyped(value, one));
+/** What a save sends for a text of the form. */
+const sentAs = (type: FieldType, text: string): unknown =>
+  withFormPart(FIELDS[type], (part, one) => part.asSent(text, one));
 
 /** A moment as a screen would write it: here, marked so that a test sees it was asked. */
 const moment = (instant: string): string => `moment of ${instant}`;
@@ -45,7 +81,8 @@ describe('the registry of the admin', () => {
   });
 
   test('a form keeps a number as the text an editor typed, and a save sends a number (ADR 0154)', () => {
-    const { asTyped, asSent } = FORM_PARTS.integer;
+    const asTyped = (value: unknown): string => kept('integer', value);
+    const asSent = (text: string): unknown => sentAs('integer', text);
     expect([asTyped(5), asTyped(0), asTyped(-10)]).toEqual(['5', '0', '-10']);
     expect([asSent('5'), asSent('0'), asSent('-10'), asSent(' 42 ')]).toEqual([5, 0, -10, 42]);
     // A number of the kind the server takes; whether it fits the field, the server says.
@@ -55,29 +92,30 @@ describe('the registry of the admin', () => {
   test.each(['5.5', '5,5', '1 000', '1e3', '0x10', '05', '+5', '--5', '5-', 'pet', '٥', ' '])(
     'what is no whole number ("%s") is sent as it was typed: nothing is guessed, the server refuses it',
     (typed) => {
-      expect(FORM_PARTS.integer.asSent(typed)).toBe(typed);
+      expect(sentAs('integer', typed)).toBe(typed);
     },
   );
 
   test('a text stays the text it is, in both directions', () => {
     for (const type of ['text', 'slug', 'enum', 'date'] as const) {
-      expect(FORM_PARTS[type].asSent('5')).toBe('5');
-      expect(FORM_PARTS[type].asTyped('5')).toBe('5');
+      expect(sentAs(type, '5')).toBe('5');
+      expect(kept(type, '5')).toBe('5');
       // What is no text is shown as no value, never as text made of it.
-      expect(FORM_PARTS[type].asTyped(5)).toBe('');
+      expect(kept(type, 5)).toBe('');
     }
-    expect(FORM_PARTS.integer.asTyped('5')).toBe('');
+    expect(kept('integer', '5')).toBe('');
   });
 
   test('a form keeps a boolean as one of two texts, and a save sends true or false (ADR 0147)', () => {
-    const { asTyped, asSent } = FORM_PARTS.boolean;
+    const asTyped = (value: unknown): string => kept('boolean', value);
+    const asSent = (text: string): unknown => sentAs('boolean', text);
     expect([asTyped(true), asTyped(false)]).toEqual(['true', 'false']);
     expect([asSent('true'), asSent('false')]).toEqual([true, false]);
     // What is no boolean is shown as no value, and what the form never holds goes as it is.
     expect([asTyped('true'), asTyped(1), asTyped(0)]).toEqual(['', '', '']);
     expect([asSent('1'), asSent('yes'), asSent('TRUE')]).toEqual(['1', 'yes', 'TRUE']);
     for (const type of ['text', 'slug', 'enum', 'date', 'integer'] as const) {
-      expect(FORM_PARTS[type].asTyped(true)).toBe('');
+      expect(kept(type, true)).toBe('');
     }
   });
 
@@ -113,11 +151,9 @@ describe('the registry of the admin', () => {
       FORM_PARTS.datetime.shown(field, '2026-12-14T21:30:00.000Z', label, en, moment, 'en'),
     ).toBe('moment of 2026-12-14T21:30:00.000Z');
     // The form keeps and sends the text of the API as it is: a value nobody touched keeps its milliseconds.
-    expect(FORM_PARTS.datetime.asTyped('2026-12-14T21:30:00.123Z')).toBe(
-      '2026-12-14T21:30:00.123Z',
-    );
-    expect(FORM_PARTS.datetime.asSent('2026-12-14T21:30:00.123Z')).toBe('2026-12-14T21:30:00.123Z');
-    expect(FORM_PARTS.datetime.asSent('2026-12-14T21::')).toBe('2026-12-14T21::');
+    expect(kept('datetime', '2026-12-14T21:30:00.123Z')).toBe('2026-12-14T21:30:00.123Z');
+    expect(sentAs('datetime', '2026-12-14T21:30:00.123Z')).toBe('2026-12-14T21:30:00.123Z');
+    expect(sentAs('datetime', '2026-12-14T21::')).toBe('2026-12-14T21::');
   });
 
   test('only a slug is made by the server from another field, and it names that field (ADR 0064, 0153)', () => {

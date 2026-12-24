@@ -7,7 +7,7 @@ import type { Tables } from '../database.ts';
 import { notFound, storedAs } from '../document-values.ts';
 import { hasInstantForm } from '../instant.ts';
 import { instantText } from '../instant-sql.ts';
-import { type FieldValue, hasKind } from '../value-kind.ts';
+import { type FieldValue, hasKind, type ScalarValue } from '../value-kind.ts';
 import { localeTableName, mainTableName } from '../migrations/database-names.ts';
 import { queryFailed } from '../query-failed.ts';
 import type { RequestContext } from '../request-context.ts';
@@ -194,7 +194,9 @@ export function buildSelect(
     fallsBack: fallbackLocale !== undefined,
   };
   let built = select.select([
-    ...fields.map((field) => selected(field, build).as(field.column)),
+    // A field in one column, or each part of a field in several, under the
+    // name of its column (ADR 0171).
+    ...fields.flatMap(columnsOf).map((column) => selected(column, build).as(column.column)),
     ...(query.perspective === 'working' ? [sql.ref(`${MAIN}._version`).as('_version')] : []),
     ...publishedColumns(collection, query.perspective),
   ]);
@@ -231,7 +233,7 @@ export function buildSelect(
 function beyond(
   expression: ExpressionBuilder<Tables, string>,
   sort: readonly SortKey[],
-  position: readonly (FieldValue | null)[],
+  position: readonly (ScalarValue | null)[],
   build: Build,
 ): Expression<SqlBool> {
   // When no key can be empty and all run the same way, the position is one
@@ -322,9 +324,7 @@ function cursorOf(
   row: Readonly<Record<string, unknown>>,
 ): string {
   // Each of the kind of its sort field: what the row holds goes into the cursor as it is.
-  const values = query.sort
-    .slice(0, -1)
-    .map((key) => storedAs(readPartOf(key.field).kind, row[key.field.column]));
+  const values = query.sort.slice(0, -1).map((key) => columnValue(key.field, row));
   const id = storedAs('text', row['id']);
   const cursor =
     id === null ? undefined : writeCursor({ values, id }, query.fingerprint, query.sort);
@@ -350,6 +350,45 @@ async function run(
   } catch (error) {
     throw queryFailed(error);
   }
+}
+
+/**
+ * What a statement selects for a field: the field, or each of its parts
+ * when its value is held in several columns (ADR 0171).
+ */
+function columnsOf(field: ReadableField): readonly ReadableField[] {
+  return field.parts === undefined ? [field] : [...field.parts.values()];
+}
+
+/**
+ * The value a row holds in the column of a field or of a part of one, of
+ * the kind the column has. A field whose value is an object has no column
+ * of its own that is read: it is asked through its parts.
+ */
+function columnValue(
+  field: ReadableField,
+  row: Readonly<Record<string, unknown>>,
+): ScalarValue | null {
+  const { kind } = readPartOf(field);
+  if (kind === 'object') {
+    throw new TypeError('A value that is an object is read through its parts.');
+  }
+  return storedAs(kind, row[field.column]);
+}
+
+/**
+ * The value of a field, from a row: of its column, or for a value of
+ * several columns what the part of its type makes of them (ADR 0171).
+ * With fallback each part was selected through the same `COALESCE`, and
+ * the table holds all parts of a value or none, so a value never has the
+ * amount of one locale and the currency of another.
+ */
+function valueOf(field: ReadableField, row: Readonly<Record<string, unknown>>): FieldValue | null {
+  const joined = readPartOf(field).parts?.joined;
+  if (field.parts === undefined || joined === undefined) return columnValue(field, row);
+  return joined(
+    Object.fromEntries([...field.parts].map(([name, part]) => [name, columnValue(part, row)])),
+  );
 }
 
 /** What the parts of one statement share. */
@@ -452,10 +491,14 @@ export function escapedForLike(value: string): string {
  * the statement casts it (ADR 0165); the value was checked against the
  * form and the digits of the column before it came here.
  */
-function bound(field: ReadableField, value: FieldValue) {
+function bound(field: ReadableField, value: ScalarValue) {
   switch (readPartOf(field).comparedAs) {
     case 'numeric':
       return sql`CAST(${value} AS numeric)`;
+    case 'wholeNumber':
+      // An amount of money: text that passed the form and the range of an
+      // amount, cast to the type of its column (ADR 0168).
+      return sql`CAST(${value} AS bigint)`;
     case 'bound':
       return sql`${value}`;
   }
@@ -466,7 +509,7 @@ function compared(
   field: ReadableField,
   build: Build,
   operator: Comparison,
-  sent: FieldValue,
+  sent: ScalarValue,
 ): Expression<SqlBool> {
   const column = columnOf(field, build);
   const value = bound(field, sent);
@@ -537,7 +580,7 @@ function documentOf(
 ): Record<string, unknown> {
   const document: Record<string, unknown> = {};
   for (const field of query.fields.values()) {
-    const value = storedAs(readPartOf(field).kind, row[field.column]);
+    const value = valueOf(field, row);
     if (
       (field.type === 'id' && (!hasKind('text', value) || !UUID_AS_STORED.test(value))) ||
       (field.type === 'time' && !hasInstantForm(value))

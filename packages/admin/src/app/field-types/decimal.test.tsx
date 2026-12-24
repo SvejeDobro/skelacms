@@ -101,7 +101,7 @@ describe('in Croatian', () => {
 
     expect(handed).toEqual(['2.5']);
     expect(stopped('2.5')).toBe(false);
-    expect(decimalForm.asSent('2.5')).toBe('2.5');
+    expect(decimalForm.asSent('2.5', field)).toBe('2.5');
   });
 
   test.each(['2.5', '1.234', '1.234,5'])(
@@ -126,8 +126,8 @@ describe('in Croatian', () => {
 
     expect(input().value).toBe('2,50');
     expect(handed).toEqual([]);
-    expect(decimalForm.asTyped('2.50')).toBe('2.50');
-    expect(decimalForm.asSent('2.50')).toBe('2.50');
+    expect(decimalForm.asTyped('2.50', field)).toBe('2.50');
+    expect(decimalForm.asSent('2.50', field)).toBe('2.50');
     expect(stopped('2.50')).toBe(false);
   });
 
@@ -209,18 +209,18 @@ describe('what the browser stops a save for', () => {
     '--1',
     '1.2.3',
   ])('"%s" is no decimal: nothing is guessed', (typed) => {
-    expect(decimalForm.notSendable(typed)).toBe('formatDecimal');
+    expect(decimalForm.notSendable(typed, field)).toBe('formatDecimal');
   });
 
   test.each(['0', '-0', '2', '2.5', '-2.50', '0.001', '12345678901234567890123456789012345678'])(
     '"%s" is one, and whether it fits the field the server says',
     (typed) => {
-      expect(decimalForm.notSendable(typed)).toBeUndefined();
+      expect(decimalForm.notSendable(typed, field)).toBeUndefined();
     },
   );
 
   test('a text longer than any decimal is not tried against the pattern', () => {
-    expect(decimalForm.notSendable('1'.repeat(42))).toBe('formatDecimal');
+    expect(decimalForm.notSendable('1'.repeat(42), field)).toBe('formatDecimal');
   });
 
   test('only a decimal is stopped: every other type leaves its values to the server', () => {

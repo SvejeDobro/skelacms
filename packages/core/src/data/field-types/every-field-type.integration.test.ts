@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { CmsError } from '../../errors/cms-error.ts';
@@ -19,7 +21,9 @@ import { parseConnectionString } from '../parse-connection-string.ts';
 import { publishDocument } from '../publishing/publish-document.ts';
 import type { FilterOperator } from '../reads/filter-operator.ts';
 import { listDocuments, readDocument } from '../reads/read-documents.ts';
-import { filterOperatorsOf } from '../reads/read-parts.ts';
+import { readableFields } from '../reads/readable-fields.ts';
+import { filterOperatorsOf, readPartOf } from '../reads/read-parts.ts';
+import { isSortable, sortedBy } from '../reads/sort-key.ts';
 import {
   type PublishedContext,
   publishedContext,
@@ -40,6 +44,11 @@ import { DATA_PARTS } from './data-parts.ts';
 // publish. **At every door a value of every other kind is sent too, and
 // must be refused**: nothing is converted, so the string "5" is no number
 // and the number 5 is no text.
+//
+// A type whose value is an object (ADR 0170) goes through the same doors.
+// Its filter has `null` alone and its sort goes by one of its parts
+// (ADR 0168); what its parts take is the test of the type itself
+// (money.integration.test.ts).
 //
 // The compiler names a registry that lacks a type. It does not name generic
 // code that assumes what a value is. This test does: a type that is added
@@ -103,6 +112,29 @@ const SAMPLES: Readonly<Record<FieldType, readonly Sample[]>> = {
     // With a default: the document that names no value gets one.
     { field: 'active', values: [false, false, true] },
   ],
+  money: [
+    // One currency, so a list is sorted by it (ADR 0168). As numbers the
+    // amounts sort 0, 999, 2150; as text they would sort "0", "2150", "999".
+    // The first is the lower limit of the field.
+    {
+      field: 'price',
+      values: [
+        { amount: '0', currency: 'EUR' },
+        { amount: '999', currency: 'EUR' },
+        { amount: '2150', currency: 'EUR' },
+      ],
+    },
+    // Three currencies, of none, two and three decimals, an amount below
+    // zero and the largest amount there is. No list is sorted by it.
+    {
+      field: 'fee',
+      values: [
+        { amount: '-5', currency: 'JPY' },
+        { amount: '1500', currency: 'EUR' },
+        { amount: '9007199254740991', currency: 'BHD' },
+      ],
+    },
+  ],
 };
 
 interface Case extends Sample {
@@ -119,17 +151,38 @@ const OF_KIND: Readonly<Record<ValueKind, FieldValue>> = {
   text: '5',
   number: 5,
   boolean: true,
+  object: { value: 5 },
 };
 /** What is of no kind at all. */
-const OF_NO_KIND: readonly unknown[] = [{ value: 5 }, ['5'], [5], [true]];
+const OF_NO_KIND: readonly unknown[] = [['5'], [5], [true], [{ value: 5 }]];
 
-/** Everything that is not a value of the field of a case. */
-const wrongFor = (one: Case): readonly unknown[] => [
+/** Everything that is not a value of a kind. */
+const notOfKind = (own: ValueKind): readonly unknown[] => [
   ...(Object.keys(OF_KIND) as ValueKind[])
-    .filter((kind) => kind !== one.kind)
+    .filter((kind) => kind !== own)
     .map((kind) => OF_KIND[kind]),
   ...OF_NO_KIND,
 ];
+/** Everything that is not a value of the field of a case. */
+const wrongFor = (one: Case): readonly unknown[] => notOfKind(one.kind);
+
+/** The field of a case as a query reads it, and what a list sorted by it is ordered by: itself, or a part of it. */
+const readable = (one: Case) => {
+  const field = readableFields(samples, 'working').get(one.field);
+  if (field === undefined) throw new Error(`"${one.field}" is no field a query reads.`);
+  return field;
+};
+const sortable = (one: Case): boolean => isSortable(readable(one));
+/** What a cursor carries for a value of a case: the value, or the part of it the sort goes by. */
+const keyOf = (one: Case, value: FieldValue): unknown => {
+  const part = readPartOf(readable(one)).parts?.sortedBy;
+  return part !== undefined && hasKind('object', value) ? value[part] : value;
+};
+/** Everything that is not a value of the sort key of a case. */
+const wrongKeyFor = (one: Case): readonly unknown[] =>
+  notOfKind(readPartOf(sortedBy(readable(one))).kind);
+
+const same = (one: unknown, other: unknown): boolean => isDeepStrictEqual(one, other);
 
 let installation: TestInstallation;
 let admin: Database<AdminHandle>;
@@ -217,15 +270,16 @@ const idsWhere = (one: Case, passes: (value: FieldValue | null) => boolean): str
  * JavaScript: as decimals "9.99" comes before "10.00", and as texts after.
  */
 const comesBefore = (values: Sample['values'], one: FieldValue, other: FieldValue): boolean => {
-  const [first, second] = [values.indexOf(one), values.indexOf(other)];
+  const at = (value: FieldValue): number => values.findIndex((candidate) => same(candidate, value));
+  const [first, second] = [at(one), at(other)];
   // A value from outside the sample (the name of the fourth document, a
   // time the clock gave) is of a type that JavaScript orders as the field does.
   return first === -1 || second === -1 ? one < other : first < second;
 };
 const below = (values: Sample['values'], value: FieldValue | null, limit: FieldValue): boolean =>
-  value !== null && value !== limit && comesBefore(values, value, limit);
+  value !== null && !same(value, limit) && comesBefore(values, value, limit);
 const above = (values: Sample['values'], value: FieldValue | null, limit: FieldValue): boolean =>
-  value !== null && value !== limit && comesBefore(values, limit, value);
+  value !== null && !same(value, limit) && comesBefore(values, limit, value);
 const lowered = (value: FieldValue | null): string | undefined =>
   typeof value === 'string' ? value.toLowerCase() : undefined;
 
@@ -243,29 +297,29 @@ const OPERATORS: Readonly<
     }
   >
 > = {
-  eq: ([, mid]) => ({ asked: mid, passes: (value) => value === mid }),
+  eq: ([, mid]) => ({ asked: mid, passes: (value) => same(value, mid) }),
   // Also a field without a value (ADR 0075).
-  ne: ([, mid]) => ({ asked: mid, passes: (value) => value !== mid }),
+  ne: ([, mid]) => ({ asked: mid, passes: (value) => !same(value, mid) }),
   in: ([low, , high]) => ({
     asked: [low, high],
-    passes: (value) => value === low || value === high,
+    passes: (value) => same(value, low) || same(value, high),
   }),
   lt: (values) => ({ asked: values[1], passes: (value) => below(values, value, values[1]) }),
   lte: (values) => ({
     asked: values[1],
-    passes: (value) => below(values, value, values[1]) || value === values[1],
+    passes: (value) => below(values, value, values[1]) || same(value, values[1]),
   }),
   gt: (values) => ({ asked: values[1], passes: (value) => above(values, value, values[1]) }),
   gte: (values) => ({
     asked: values[1],
-    passes: (value) => above(values, value, values[1]) || value === values[1],
+    passes: (value) => above(values, value, values[1]) || same(value, values[1]),
   }),
   contains: ([, mid]) => {
-    const part = String(mid).slice(1);
+    const part = typeof mid === 'string' ? mid.slice(1) : '';
     return { asked: part, passes: (value) => lowered(value)?.includes(part) === true };
   },
   startsWith: ([, mid]) => {
-    const start = String(mid).slice(0, 2);
+    const start = typeof mid === 'string' ? mid.slice(0, 2) : '';
     return { asked: start, passes: (value) => lowered(value)?.startsWith(start) === true };
   },
   null: () => ({ asked: true, passes: (value) => value === null }),
@@ -282,7 +336,7 @@ function sortedIds(one: Case, direction: 'asc' | 'desc'): string[] {
         if (a === null && b === null) return sign * (left.id < right.id ? -1 : 1);
         return a === null ? 1 : -1;
       }
-      if (a === b) return sign * (left.id < right.id ? -1 : 1);
+      if (same(a, b)) return sign * (left.id < right.id ? -1 : 1);
       return sign * (comesBefore(one.values, a, b) ? -1 : 1);
     })
     .map((document) => document.id);
@@ -327,6 +381,9 @@ describe('the samples cover the registry', () => {
 
   test('every kind of value has a type in the registry, so every field meets a value of another kind', () => {
     expect([...new Set(CASES.map((one) => one.kind))].sort()).toEqual(Object.keys(OF_KIND).sort());
+    // Of a type whose value is an object, one field a list is sorted by and one it is not.
+    const objects = CASES.filter((one) => one.kind === 'object');
+    expect([...new Set(objects.map(sortable))].sort()).toEqual([false, true]);
     for (const one of CASES) {
       for (const value of one.values) expect(hasKind(one.kind, value), one.field).toBe(true);
       expect(wrongFor(one).some((value) => hasKind(one.kind, value))).toBe(false);
@@ -338,7 +395,7 @@ describe.each(CASES)('$type: the field "$field"', (one) => {
   describe('a write', () => {
     test('what was written is what the create answers, of the same kind', () => {
       for (const index of [0, 1, 2] as const) {
-        expect(documents[index]?.[one.field]).toBe(one.values[index]);
+        expect(documents[index]?.[one.field]).toEqual(one.values[index]);
       }
     });
 
@@ -368,7 +425,7 @@ describe.each(CASES)('$type: the field "$field"', (one) => {
       }
       const now = await readDocument(working(), samples, first.id);
       expect(now._version).toBe(1);
-      expect(now[one.field]).toBe(one.values[0]);
+      expect(now[one.field]).toEqual(one.values[0]);
     });
   });
 
@@ -379,8 +436,8 @@ describe.each(CASES)('$type: the field "$field"', (one) => {
         const id = documents[index]?.id ?? '';
         const read = await readDocument(working(), samples, id);
         const listed = list.documents.find((document) => document.id === id);
-        expect(read[one.field]).toBe(one.values[index]);
-        expect(listed?.[one.field]).toBe(one.values[index]);
+        expect(read[one.field]).toEqual(one.values[index]);
+        expect(listed?.[one.field]).toEqual(one.values[index]);
         expect(hasKind(one.kind, read[one.field])).toBe(true);
       }
     });
@@ -414,6 +471,20 @@ describe.each(CASES)('$type: the field "$field"', (one) => {
     );
   });
 
+  // What a list cannot be ordered by is refused; what it can be, is paged.
+  if (!sortable(one)) {
+    describe('a sort', () => {
+      test('is refused: the definition says no list is ordered by this field, and nothing is read', async () => {
+        const error = await refusal(
+          listDocuments(working(), samples, { sort: [{ field: one.field, direction: 'asc' }] }),
+        );
+        expect(error.code).toBe('VALIDATION_FAILED');
+        expect(rulesOf(error)).toEqual(['notSortable']);
+      });
+    });
+    return;
+  }
+
   describe('a sort and a cursor', () => {
     test.each(['asc', 'desc'] as const)(
       '%s: the pages follow the order of the values, one document a page',
@@ -430,9 +501,9 @@ describe.each(CASES)('$type: the field "$field"', (one) => {
       const [first] = cursors;
       if (first === undefined) throw new Error('no cursor');
       // The cursor as it was handed out is read; so is one forged with its own value.
-      expect(forged(first, one.values[0])).toBe(first);
+      expect(forged(first, keyOf(one, one.values[0]))).toBe(first);
 
-      for (const wrong of wrongFor(one)) {
+      for (const wrong of wrongKeyFor(one)) {
         const error = await refusal(
           listDocuments(working(), samples, { sort, limit: 1, after: forged(first, wrong) }),
         );
@@ -455,33 +526,49 @@ describe('a publish', () => {
     async (one) => {
       for (const index of [0, 1, 2] as const) {
         const read = await readDocument(published(), samples, documents[index]?.id ?? '');
-        expect(read[one.field]).toBe(one.values[index]);
+        expect(read[one.field]).toEqual(one.values[index]);
         expect(hasKind(one.kind, read[one.field])).toBe(true);
       }
 
-      const { asked, passes } = OPERATORS.eq(one.values);
+      // By "eq" where the type has it, and by the first operator it has where it does not.
+      const operators = filterOperatorsOf(one.type);
+      const operator = operators.includes('eq') ? 'eq' : operators[0];
+      if (operator === undefined) throw new Error('a type without an operator');
+      const { asked, passes } = OPERATORS[operator](one.values);
       const found = await listDocuments(published(), samples, {
-        filter: { [one.field]: { eq: asked } },
+        filter: { [one.field]: { [operator]: asked } },
       });
       // In the order of the collection, which this test does not ask for: which, not in what order.
       expect(found.documents.map((document) => document.id).sort()).toEqual(
         idsWhere(one, passes).sort(),
       );
 
+      if (operator !== 'null') {
+        for (const wrong of wrongFor(one)) {
+          const error = await refusal(
+            listDocuments(published(), samples, { filter: { [one.field]: { [operator]: wrong } } }),
+          );
+          expect(rulesOf(error), JSON.stringify(wrong)).toEqual(['type']);
+        }
+      }
+
       const sort = [{ field: one.field, direction: 'desc' }];
+      if (!sortable(one)) {
+        expect(rulesOf(await refusal(listDocuments(published(), samples, { sort })))).toEqual([
+          'notSortable',
+        ]);
+        return;
+      }
       const { ids, cursors } = await everyPage(published(), { sort });
       expect(ids).toEqual(sortedIds(one, 'desc'));
 
       const [first] = cursors;
       if (first === undefined) throw new Error('no cursor');
-      for (const wrong of wrongFor(one)) {
-        const refusals = await Promise.all([
-          refusal(listDocuments(published(), samples, { filter: { [one.field]: { eq: wrong } } })),
-          refusal(
-            listDocuments(published(), samples, { sort, limit: 1, after: forged(first, wrong) }),
-          ),
-        ]);
-        expect(refusals.map(rulesOf), JSON.stringify(wrong)).toEqual([['type'], ['cursor']]);
+      for (const wrong of wrongKeyFor(one)) {
+        const error = await refusal(
+          listDocuments(published(), samples, { sort, limit: 1, after: forged(first, wrong) }),
+        );
+        expect(rulesOf(error), JSON.stringify(wrong)).toEqual(['cursor']);
       }
     },
   );

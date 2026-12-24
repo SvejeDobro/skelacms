@@ -20,6 +20,7 @@ export const idRead: ReadPart<'text'> = {
   comparedAs: 'bound',
   selectedAs: 'stored',
   canBeEmpty: false,
+  parts: undefined,
 };
 
 /**
@@ -41,4 +42,5 @@ export const timeRead: ReadPart<'text'> = {
   comparedAs: 'bound',
   selectedAs: 'asTime',
   canBeEmpty: false,
+  parts: undefined,
 };

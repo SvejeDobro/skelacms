@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { stored, storedAs } from './document-values.ts';
-import { hasKind, isFieldValue } from './value-kind.ts';
+import { hasKind, isScalarValue } from './value-kind.ts';
 
 describe('the kind of a value (ADR 0154)', () => {
   test('a value is of its kind as it stands: nothing is read as another kind', () => {
@@ -27,15 +27,31 @@ describe('the kind of a value (ADR 0154)', () => {
     }
   });
 
-  test.each([null, undefined, {}, [], ['5'], [true], 5n, Symbol('5'), () => 5])(
+  test.each([null, undefined, [], ['5'], [true], 5n, Symbol('5'), () => 5])(
     '%o is of no kind',
     (value) => {
       expect(hasKind('text', value)).toBe(false);
       expect(hasKind('number', value)).toBe(false);
       expect(hasKind('boolean', value)).toBe(false);
-      expect(isFieldValue(value)).toBe(false);
+      expect(hasKind('object', value)).toBe(false);
+      expect(isScalarValue(value)).toBe(false);
     },
   );
+
+  test('an object is a plain object, and of no kind a column holds (ADR 0170)', () => {
+    for (const value of [{}, { amount: '5', currency: 'EUR' }, Object.create(null) as object]) {
+      expect(hasKind('object', value)).toBe(true);
+      expect(hasKind('text', value)).toBe(false);
+      expect(isScalarValue(value)).toBe(false);
+    }
+    // What only looks like one: a list, a date, an instance of a class, a text.
+    class Price {
+      readonly amount = '5';
+    }
+    for (const value of [[], new Date(0), new Price(), new Map(), '{}', 5]) {
+      expect(hasKind('object', value)).toBe(false);
+    }
+  });
 });
 
 describe('what a row holds', () => {

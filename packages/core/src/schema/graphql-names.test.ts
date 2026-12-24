@@ -172,3 +172,28 @@ describe('a clash of names', () => {
     ).toHaveLength(1);
   });
 });
+
+describe('the types of a value that is an object (ADR 0149, 0168)', () => {
+  test('are taken names: of money, its type, its input and the filters of its parts', () => {
+    for (const name of [
+      'Money',
+      'MoneyInput',
+      'MoneyFilter',
+      'MoneyAmountFilter',
+      'MoneyCurrencyFilter',
+    ]) {
+      expect(TAKEN_GRAPHQL_TYPE_NAMES, name).toContain(name);
+    }
+    expect(SHARED_GRAPHQL_TYPES.values.money).toEqual({ output: 'Money', input: 'MoneyInput' });
+  });
+
+  test.each([
+    [{ name: 'money' }, 'name'],
+    [{ name: 'prices', graphql: { typeName: 'Money' } }, 'graphql.typeName'],
+    // "MoneyAmount" + "Filter" is the filter of the amount.
+    [{ name: 'moneyAmount' }, 'name'],
+    [{ name: 'fees', graphql: { typeName: 'MoneyCurrency' } }, 'graphql.typeName'],
+  ])('a collection whose types would have one of them is refused: %j', (collection, path) => {
+    expect(graphqlNameClashes([collection]).map((clash) => clash.path)).toEqual([path]);
+  });
+});

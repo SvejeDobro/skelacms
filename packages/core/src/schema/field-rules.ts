@@ -125,6 +125,12 @@ export interface FieldRulesByType {
     readonly max?: string;
   };
   readonly boolean: { readonly type: 'boolean' };
+  readonly money: {
+    readonly type: 'money';
+    readonly currencies: readonly string[];
+    readonly min?: string;
+    readonly max?: string;
+  };
 }
 
 export type FieldRules = FieldRulesByType[FieldType];

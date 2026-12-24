@@ -88,7 +88,7 @@ export const slugValidation: ValidationPart<'slug'> = {
     checkSlug(field, path, fields, fieldNames, report);
   },
   takesUnique: true,
-  takesIndex: true,
+  takesIndex: () => true,
   isSearchable: true,
   // Every slug has a limit, and none is above the longest sortable text (ADR 0071).
   isSortableAsWritten: () => true,

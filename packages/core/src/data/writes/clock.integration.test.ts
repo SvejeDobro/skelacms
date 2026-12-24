@@ -97,7 +97,7 @@ describe('"today" of a date that the clock fills', () => {
     expect([before[0], after[0]]).toContain(ahead['publishedOn']);
     expect([before[1], after[1]]).toContain(behind['publishedOn']);
     expect(ahead['publishedOn']).not.toBe(behind['publishedOn']);
-    expect(String(ahead['publishedOn']) > String(behind['publishedOn'])).toBe(true);
+    expect((ahead['publishedOn'] ?? '') > (behind['publishedOn'] ?? '')).toBe(true);
   });
 
   test('is what the database holds, and a date that was sent is kept as sent', async () => {

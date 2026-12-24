@@ -5,7 +5,7 @@ import { MAX_SORTABLE_TEXT_LENGTH } from '../../schema/field-rules.ts';
 import type { Perspective } from '../../schema/infer-document.ts';
 import { isPlainObject } from '../shown-key.ts';
 import { UUID_AS_STORED } from '../uuid.ts';
-import { type FieldValue, hasKind } from '../value-kind.ts';
+import { hasKind, type ScalarValue } from '../value-kind.ts';
 import { checkValue } from './check-value.ts';
 import { fitsASortKey, isSortable, MAX_SORT_KEYS, type SortKey } from './sort-key.ts';
 
@@ -65,7 +65,7 @@ export const MAX_CURSOR_LENGTH = Math.ceil(
 
 /** Where a page starts: after the row with these values of the sort keys, without the last key, and this id. */
 export interface CursorPosition {
-  readonly values: readonly (FieldValue | null)[];
+  readonly values: readonly (ScalarValue | null)[];
   readonly id: string;
 }
 
@@ -144,7 +144,7 @@ export function readCursor(
   const fields = sort.slice(0, -1);
   if (sort.at(-1)?.field.type !== 'id') return undefined;
   if (!Array.isArray(sent) || sent.length !== fields.length) return undefined;
-  const values: (FieldValue | null)[] = [];
+  const values: (ScalarValue | null)[] = [];
   for (const [index, key] of fields.entries()) {
     const value: unknown = sent[index];
     if (value === null) {

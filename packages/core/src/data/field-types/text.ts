@@ -19,6 +19,7 @@ export const textData: DataPart<'text'> = {
   ],
   // It would need one collation per locale.
   isSafeTypeChange: () => false,
+  members: undefined,
   canBeIndexed: false,
   notStorable: () => undefined,
   emptyStringIsNoValue: true,
@@ -61,5 +62,6 @@ export const textData: DataPart<'text'> = {
     comparedAs: 'bound',
     selectedAs: 'stored',
     canBeEmpty: true,
+    parts: undefined,
   },
 };

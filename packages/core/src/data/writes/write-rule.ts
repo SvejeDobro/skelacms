@@ -27,6 +27,10 @@ export type WriteRule =
   | 'scale'
   /** A decimal with more digits before the point than its field holds. */
   | 'precision'
+  /** An amount of money outside the range every amount has (plan repository, ADR 0149). */
+  | 'range'
+  /** A member that a value which is an object does not have (ADR 0170). */
+  | 'unknownMember'
   /** The locale of the write is not a locale of the project. */
   | 'locale'
   /** An update did not say which version it was based on, or what it said is no version. */
@@ -38,4 +42,11 @@ export type WriteRule =
 export interface Found {
   readonly rule: WriteRule;
   readonly message: string;
+  /**
+   * Where in the value, for a value that has members: the steps from the
+   * field to the place (plan repository, ADR 0170). **Each is a name the
+   * type has or a position, never a key a client wrote.** Absent for a
+   * problem of the value as a whole.
+   */
+  readonly at?: readonly (string | number)[];
 }

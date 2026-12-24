@@ -1,9 +1,14 @@
 import type { FieldDefinitionByType, FieldType } from '../../schema/field-definition.ts';
-import type { CheckRule, ColumnCollation, ColumnType } from '../migrations/storage-column.ts';
+import type {
+  CheckRule,
+  ColumnCollation,
+  ColumnSuffix,
+  ColumnType,
+} from '../migrations/storage-column.ts';
 import type { EveryFieldDescription, FieldDescriptionByType } from '../reads/field-description.ts';
-import type { ReadableField } from '../reads/readable-field.ts';
+import type { PartType, ReadableField } from '../reads/readable-field.ts';
 import type { ReadPart } from '../reads/read-part.ts';
-import type { ValueByKind } from '../value-kind.ts';
+import type { ScalarValue, ValueByKind } from '../value-kind.ts';
 import type { Clock } from '../writes/clock.ts';
 import type { Found } from '../writes/write-rule.ts';
 
@@ -20,6 +25,35 @@ export interface ValueKindByType {
   readonly integer: 'number';
   readonly decimal: 'text';
   readonly boolean: 'boolean';
+  readonly money: 'object';
+}
+
+/**
+ * One member of a value that is held in several columns (plan repository,
+ * ADR 0156, 0171). The first member is in the column of the field, whose
+ * type and collation the part says as for every type; a further one is in
+ * a column named by a suffix of the closed list.
+ */
+export type ValueMember = {
+  /** The name of the member in the value, and of the part in a filter. */
+  readonly name: string;
+  /** How a query reads, filters and binds it. */
+  readonly type: PartType;
+} & (
+  | { readonly suffix: null }
+  | {
+      readonly suffix: ColumnSuffix;
+      readonly columnType: ColumnType;
+      readonly collation: ColumnCollation | null;
+    }
+);
+
+/** How a value is held in several columns: its members, and the value as their values. */
+export interface ValueMembers<Value> {
+  /** In the order of the columns. Exactly one has no suffix. */
+  readonly list: readonly ValueMember[];
+  /** The value of each member, by its name. The value passed `checkWrite`. */
+  readonly split: (value: Value) => Readonly<Record<string, ScalarValue>>;
 }
 
 /** A value of a field of one type. */
@@ -41,8 +75,18 @@ export interface DataPart<Type extends FieldType> {
   readonly columnType: (field: FieldDefinitionByType[Type]) => ColumnType;
   /** The collation its column is declared with, or null for that of the database (ADR 0077). */
   readonly collation: ColumnCollation | null;
-  /** The CHECK constraints of its column, in the order they are named. */
+  /**
+   * The CHECK constraints of its columns, in the order they are named.
+   * `column` is the first column of the field; a type with further
+   * columns names them from it (`furtherColumnName`).
+   */
   readonly checks: (field: FieldDefinitionByType[Type], column: string) => readonly CheckRule[];
+  /**
+   * The members of a value that is held in several columns, or undefined
+   * for a type whose value is in one (ADR 0171). The storage model, a
+   * write, a read and a publish all take the columns of a field from here.
+   */
+  readonly members: ValueMembers<ValueOfType<Type>> | undefined;
   /**
    * Whether a column of the first type can become one of the second with
    * no row refusing and no stored value changing (ADR 0164). Asked with

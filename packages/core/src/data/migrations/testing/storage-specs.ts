@@ -11,7 +11,7 @@ import { buildStorageModel, EMPTY_STORAGE_MODEL, type StorageModel } from '../st
 export interface FieldSpec {
   readonly id: number;
   readonly name: string;
-  readonly type: 'text' | 'slug' | 'enum' | 'date' | 'datetime' | 'integer' | 'decimal' | 'boolean';
+  readonly type: 'text' | 'slug' | 'enum' | 'date' | 'datetime' | 'integer' | 'decimal' | 'boolean' | 'money';
   readonly isLocalized: boolean;
   readonly isPrivate: boolean;
   readonly unique: 'no' | 'yes' | 'locale';
@@ -146,6 +146,33 @@ function definitionOf(spec: CollectionSpec, noise: Noise): CollectionDefinition 
           Object.entries(shared).filter(([option]) => option !== 'index' && option !== 'unique'),
         );
         return [field.name, { ...allowed, type: 'boolean', default: field.isIndexed }];
+      }
+      case 'money': {
+        // Two columns for one field (ADR 0149, 0156). As many currencies
+        // as the specification has options: one, which is the case that
+        // takes an index; several of the same decimals, which take limits;
+        // and three of three decimals, which take none (ADR 0169). Never unique.
+        const currencies = (
+          [['EUR'], ['EUR', 'USD'], ['EUR', 'JPY', 'BHD'], ['CHF', 'EUR', 'GBP', 'USD']] as const
+        )[field.options.length - 1] ?? ['EUR'];
+        const allowed = Object.fromEntries(
+          Object.entries(shared).filter(
+            ([option]) => option !== 'unique' && (option !== 'index' || currencies.length === 1),
+          ),
+        );
+        const [first, second] = currencies.length === 3 ? [] : field.limits;
+        const limits =
+          first === undefined
+            ? {}
+            : second === undefined
+              ? field.hasUpperLimitOnly
+                ? { max: String(first) }
+                : { min: String(first) }
+              : {
+                  min: String(Math.min(first, second)),
+                  max: String(Math.max(first, second)),
+                };
+        return [field.name, { ...allowed, type: 'money', currencies, ...limits }];
       }
     }
   });

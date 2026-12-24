@@ -2,14 +2,14 @@ import { sql } from 'kysely';
 
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { DatabaseHandle } from '../database.ts';
-import { columnName, localeTableName, mainTableName } from '../migrations/database-names.ts';
+import { localeTableName, mainTableName } from '../migrations/database-names.ts';
 import {
   buildStorageModel,
   collectionIdOf,
   isLocaleTable,
   type StorageTable,
 } from '../migrations/storage-model.ts';
-import { readColumn, WORKING } from '../writes/written-document.ts';
+import { columnsOfField, readColumn, WORKING } from '../writes/written-document.ts';
 
 /**
  * The schema of the published snapshot (plan repository, ADR 0026).
@@ -63,7 +63,8 @@ export function lockWorkingRow(
       expression.ref('_version').as('_version'),
       ...Object.entries(collection.fields)
         .filter(([, field]) => field.localized !== true)
-        .map(([name, field]) => readColumn(expression, field, columnNameOf(name))),
+        .flatMap(([name, field]) => columnsOfField(name, field))
+        .map((column) => readColumn(expression, column)),
     ])
     .where('id', '=', id)
     .forUpdate();
@@ -83,7 +84,8 @@ export function selectWorkingLocales(
       expression.ref('_locale').as('_locale'),
       ...Object.entries(collection.fields)
         .filter(([, field]) => field.localized === true)
-        .map(([name, field]) => readColumn(expression, field, columnNameOf(name))),
+        .flatMap(([name, field]) => columnsOfField(name, field))
+        .map((column) => readColumn(expression, column)),
     ])
     .where('_document_id', '=', id)
     .where('_locale', 'in', locales);
@@ -212,8 +214,6 @@ export function recordPublished(
     )
     .where('id', '=', id);
 }
-
-const columnNameOf = (name: string): string => columnName(name);
 
 /**
  * The order in which the rows of the locales are written: by locale code,

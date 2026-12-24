@@ -85,6 +85,14 @@ export const ERROR_CODES = {
   CONFIG_ENUM_WITHOUT_OPTIONS: 'CONFIG_ENUM_WITHOUT_OPTIONS',
   /** Two options of an enum have the same value. */
   CONFIG_DUPLICATE_ENUM_VALUE: 'CONFIG_DUPLICATE_ENUM_VALUE',
+  /** A money field has no currency. */
+  CONFIG_MONEY_WITHOUT_CURRENCIES: 'CONFIG_MONEY_WITHOUT_CURRENCIES',
+  /** A currency of a money field is no code of the table of currencies (plan repository, ADR 0169). */
+  CONFIG_UNKNOWN_CURRENCY: 'CONFIG_UNKNOWN_CURRENCY',
+  /** A money field names a currency twice. */
+  CONFIG_DUPLICATE_CURRENCY: 'CONFIG_DUPLICATE_CURRENCY',
+  /** A money field has `min` or `max` and currencies that differ in decimals: a limit in the smallest unit would be another sum in each. */
+  CONFIG_MONEY_LIMIT_MIXED_DECIMALS: 'CONFIG_MONEY_LIMIT_MIXED_DECIMALS',
 
   // --- The project configuration (the value check) ---
 

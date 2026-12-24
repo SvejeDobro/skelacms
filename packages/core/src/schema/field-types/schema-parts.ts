@@ -1,3 +1,4 @@
+import type { PartType } from '../../data/reads/readable-field.ts';
 import type { FieldDefinition, FieldDefinitionByType, FieldType } from '../field-definition.ts';
 
 import { booleanSchema } from './boolean.ts';
@@ -6,6 +7,7 @@ import { datetimeSchema } from './datetime.ts';
 import { decimalSchema } from './decimal.ts';
 import { enumSchema } from './enum.ts';
 import { integerSchema } from './integer.ts';
+import { MONEY_GRAPHQL_NAMES, moneySchema } from './money.ts';
 import type { SchemaPart } from './schema-part.ts';
 import { slugSchema } from './slug.ts';
 import { textSchema } from './text.ts';
@@ -23,6 +25,7 @@ export const SCHEMA_PARTS = {
   integer: integerSchema,
   decimal: decimalSchema,
   boolean: booleanSchema,
+  money: moneySchema,
 } satisfies { readonly [Type in FieldType]: SchemaPart<Type> };
 
 /**
@@ -38,6 +41,24 @@ export const GRAPHQL_FILTER_NAMES: Readonly<Record<FieldType, string>> = {
   integer: integerSchema.graphqlFilter,
   decimal: decimalSchema.graphqlFilter,
   boolean: booleanSchema.graphqlFilter,
+  money: moneySchema.graphqlFilter,
+};
+
+/**
+ * For a type whose value is an object: the name of the type a GraphQL
+ * schema gives the value in a document, and of its input (ADR 0149). One
+ * of each for the whole schema.
+ */
+export const GRAPHQL_VALUE_NAMES: Readonly<
+  Partial<Record<FieldType, { readonly output: string; readonly input: string }>>
+> = {
+  money: { output: MONEY_GRAPHQL_NAMES.value, input: MONEY_GRAPHQL_NAMES.input },
+};
+
+/** The name of the GraphQL filter of every part of a value of several columns (ADR 0168). */
+export const GRAPHQL_PART_FILTER_NAMES: Readonly<Record<PartType, string>> = {
+  amountPart: MONEY_GRAPHQL_NAMES.amountFilter,
+  currencyPart: MONEY_GRAPHQL_NAMES.currencyFilter,
 };
 
 /** What is done with a field and the part of its type. */
@@ -74,5 +95,7 @@ export function withSchemaPart<Result>(
       return use(SCHEMA_PARTS.decimal, field);
     case 'boolean':
       return use(SCHEMA_PARTS.boolean, field);
+    case 'money':
+      return use(SCHEMA_PARTS.money, field);
   }
 }

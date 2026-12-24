@@ -4,6 +4,7 @@ import type {
   FieldType,
 } from '../../schema/field-definition.ts';
 import type { ColumnType } from '../migrations/storage-column.ts';
+import type { PartType } from '../reads/readable-field.ts';
 import type { AnyReadPart } from '../reads/read-part.ts';
 
 import { booleanData } from './boolean.ts';
@@ -13,6 +14,7 @@ import { datetimeData } from './datetime.ts';
 import { decimalData } from './decimal.ts';
 import { enumData } from './enum.ts';
 import { integerData } from './integer.ts';
+import { amountRead, currencyRead, moneyData } from './money.ts';
 import { slugData } from './slug.ts';
 import { textData } from './text.ts';
 
@@ -29,6 +31,7 @@ export const DATA_PARTS = {
   integer: integerData,
   decimal: decimalData,
   boolean: booleanData,
+  money: moneyData,
 } satisfies { readonly [Type in FieldType]: DataPart<Type> };
 
 /**
@@ -51,7 +54,26 @@ export const FIELD_READ_PARTS = {
   integer: integerData.read,
   decimal: decimalData.read,
   boolean: booleanData.read,
+  money: moneyData.read,
 } satisfies Readonly<Record<FieldType, AnyReadPart>>;
+
+/** How a query reads each part of a value of several columns (ADR 0168). */
+export const PART_READ_PARTS = {
+  amountPart: amountRead,
+  currencyPart: currencyRead,
+} satisfies Readonly<Record<PartType, AnyReadPart>>;
+
+/**
+ * The members of a value of a type that is held in several columns, each
+ * with the type a query reads it by, or undefined for a type whose value
+ * is in one column (ADR 0171). For a layer that builds something for each
+ * type and has no field at hand: a GraphQL schema.
+ */
+export function valueMembersOf(
+  type: FieldType,
+): readonly { readonly name: string; readonly type: PartType }[] | undefined {
+  return DATA_PARTS[type].members?.list;
+}
 
 /** What is done with a field and the part of its type. */
 export type WithDataPart<Result> = <Type extends FieldType>(
@@ -84,5 +106,7 @@ export function withDataPart<Result>(field: FieldDefinition, use: WithDataPart<R
       return use(DATA_PARTS.decimal, field);
     case 'boolean':
       return use(DATA_PARTS.boolean, field);
+    case 'money':
+      return use(DATA_PARTS.money, field);
   }
 }

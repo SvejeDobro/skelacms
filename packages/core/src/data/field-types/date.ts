@@ -13,6 +13,7 @@ export const dateData: DataPart<'date'> = {
   // The type of the column is the rule: PostgreSQL holds no day that does not exist.
   checks: () => [],
   isSafeTypeChange: () => false,
+  members: undefined,
   canBeIndexed: true,
   notStorable: () => undefined,
   emptyStringIsNoValue: false,
@@ -48,5 +49,6 @@ export const dateData: DataPart<'date'> = {
     comparedAs: 'bound',
     selectedAs: 'asDate',
     canBeEmpty: true,
+    parts: undefined,
   },
 };

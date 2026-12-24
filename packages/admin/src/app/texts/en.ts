@@ -95,6 +95,9 @@ export const en: Texts<'en'> = {
     'This browser does not know the time zone {zone}. Times are shown and typed in UTC.',
   decimalHint: 'A number with a point, for example {example}. Decimals at most: {count}.',
   decimalWholeHint: 'A whole number, without decimals.',
+  moneyAmount: 'Amount',
+  moneyAmountIn: 'Amount in {currency}',
+  moneyCurrency: 'Currency',
   slugHint:
     'Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the field "{source}".',
   problems: {
@@ -115,6 +118,9 @@ export const en: Texts<'en'> = {
     formatDecimal: 'Use a point for decimals (2.5); do not group thousands.',
     scale: 'This has more decimals than the field keeps.',
     precision: 'This has more digits before the point than the field takes.',
+    moneyDecimals: 'This has more decimals than the currency has.',
+    range: 'This amount is larger than an amount can be.',
+    unknownMember: 'The server could not read what was sent.',
     min: 'This is below what the field allows.',
     max: 'This is above what the field allows.',
     generated: 'No slug could be made from the field "{source}". Type one.',

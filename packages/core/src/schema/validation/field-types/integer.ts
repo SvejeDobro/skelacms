@@ -74,7 +74,7 @@ export const integerValidation: ValidationPart<'integer'> = {
     checkInteger(field, path, report);
   },
   takesUnique: true,
-  takesIndex: true,
+  takesIndex: () => true,
   isSearchable: false,
   isSortableAsWritten: () => true,
 };

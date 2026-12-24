@@ -81,6 +81,9 @@ export const OBJECT_NAMES = {
   /** The columns of a field that are empty together or set together (ADR 0156). */
   together: (collectionId: string, fieldId: string) =>
     `${collectionId}_${fieldId}_together_check`,
+  /** A rule of a further column of a field, named by the suffix of the column (ADR 0156). */
+  furtherColumn: (collectionId: string, fieldId: string, suffix: ColumnSuffix) =>
+    `${collectionId}_${fieldId}_${suffix}_check`,
   unique: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_key`,
   /** The two indexes of `index: true` (ADR 0100). */
   ascending: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_asc_idx`,

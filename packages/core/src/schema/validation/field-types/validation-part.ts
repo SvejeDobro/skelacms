@@ -36,8 +36,12 @@ export interface ValidationPart<Type extends FieldType> {
    * of the fields of a `unique` of the collection (ADR 0157).
    */
   readonly takesUnique: boolean;
-  /** The same for `index` and the `indexes` of the collection. */
-  readonly takesIndex: boolean;
+  /**
+   * The same for `index` and the `indexes` of the collection, of a field
+   * written like this: for one type it depends on an option of the field
+   * (ADR 0149). The argument has passed the shape check.
+   */
+  readonly takesIndex: (field: object) => boolean;
   /** Whether full-text search can index a field of this type. */
   readonly isSearchable: boolean;
   /**

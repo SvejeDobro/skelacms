@@ -110,6 +110,26 @@ export const samples = defineCollection({
       label: { en: 'Seen', hr: 'Viđeno' },
       defaultFrom: 'now',
     },
+    // Money in one currency, with both limits (plan repository, ADR 0149):
+    // amounts in cents. With one currency a list can be sorted by it and an
+    // index is allowed (ADR 0168, 0171).
+    price: {
+      id: 'fld_wavnfaij',
+      type: 'money',
+      label: { en: 'Price', hr: 'Cijena' },
+      currencies: ['EUR'],
+      min: '0',
+      max: '99999999',
+      index: true,
+    },
+    // Money in currencies of none, two and three decimals: an amount is
+    // compared only where the currency is one, and no list is sorted by it.
+    fee: {
+      id: 'fld_9xbushjf',
+      type: 'money',
+      label: { en: 'Fee', hr: 'Naknada' },
+      currencies: ['EUR', 'JPY', 'BHD'],
+    },
     // Three states: yes, no and nobody said.
     done: {
       id: 'fld_zjyje5wm',

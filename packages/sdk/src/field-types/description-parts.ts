@@ -9,6 +9,7 @@ import { decimalDescription } from './decimal.ts';
 import type { DescriptionPart } from './description-part.ts';
 import { enumDescription } from './enum.ts';
 import { integerDescription } from './integer.ts';
+import { moneyDescription } from './money.ts';
 import { slugDescription } from './slug.ts';
 import { textDescription } from './text.ts';
 
@@ -25,6 +26,7 @@ export const DESCRIPTION_PARTS = {
   integer: integerDescription,
   decimal: decimalDescription,
   boolean: booleanDescription,
+  money: moneyDescription,
 } satisfies { readonly [Type in FieldType]: DescriptionPart<Type> };
 
 /** Whether a value of a response names a field type this SDK knows. */

@@ -16,17 +16,41 @@ export interface ValueByKind {
   readonly text: string;
   readonly number: number;
   readonly boolean: boolean;
+  /**
+   * A JSON object (ADR 0170): not null, not a list, not a text that holds
+   * JSON. What its members are, the part of the type says. **A value of
+   * this kind is never compared whole and never bound:** a column holds a
+   * member of it (ADR 0171), and a filter, a sort and a cursor go by a
+   * member.
+   */
+  readonly object: ObjectValue;
 }
 
+/** A value that is an object: its members by name. */
+export type ObjectValue = Readonly<Record<string, unknown>>;
+
 export type ValueKind = keyof ValueByKind;
+
+/** The kinds a column holds, a statement binds, and a cursor carries: every kind but an object. */
+export type ScalarKind = Exclude<ValueKind, 'object'>;
 
 /** A value of a field, of any kind. */
 export type FieldValue = ValueByKind[ValueKind];
 
-const TYPE_OF: Readonly<Record<ValueKind, string>> = {
-  text: 'string',
-  number: 'number',
-  boolean: 'boolean',
+/** A value of one column, and of one member of an object. */
+export type ScalarValue = ValueByKind[ScalarKind];
+
+const IS_OF: { readonly [Kind in ValueKind]: (value: unknown) => value is ValueByKind[Kind] } = {
+  text: (value) => typeof value === 'string',
+  number: (value) => typeof value === 'number',
+  boolean: (value) => typeof value === 'boolean',
+  // A plain object: one that JSON made, or a literal of the program. Not a
+  // list, not a date, not an instance of a class.
+  object: (value): value is ObjectValue => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+    const prototype: unknown = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+  },
 };
 
 /** How a message names a value of each kind. */
@@ -34,15 +58,16 @@ export const KIND_IN_WORDS: Readonly<Record<ValueKind, string>> = {
   text: 'a string',
   number: 'a number',
   boolean: 'true or false',
+  object: 'an object',
 };
 
 /**
- * Whether a value is of one of the kinds, whichever. For the one place
- * that carries a value without knowing its field; a kind that is added is
- * known here without a change.
+ * Whether a value is one a column holds, of whichever kind. For the one
+ * place that carries the value of a column without knowing its field; a
+ * kind that is added is known here without a change.
  */
-export function isFieldValue(value: unknown): value is FieldValue {
-  return Object.values(TYPE_OF).includes(typeof value);
+export function isScalarValue(value: unknown): value is ScalarValue {
+  return IS_OF.text(value) || IS_OF.number(value) || IS_OF.boolean(value);
 }
 
 /** Whether a value is of a kind, as it stands. */
@@ -50,5 +75,5 @@ export function hasKind<Kind extends ValueKind>(
   kind: Kind,
   value: unknown,
 ): value is ValueByKind[Kind] {
-  return typeof value === TYPE_OF[kind];
+  return IS_OF[kind](value);
 }

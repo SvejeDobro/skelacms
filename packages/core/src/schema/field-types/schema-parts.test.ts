@@ -73,6 +73,7 @@ describe('the pairing of a field with the part of its type', () => {
     { id: 'fld_aaaaaaae', type: 'integer', min: 1 },
     { id: 'fld_aaaaaaah', type: 'decimal', precision: 6, scale: 2, min: '0.5' },
     { id: 'fld_aaaaaaaf', type: 'boolean' },
+    { id: 'fld_aaaaaaai', type: 'money', currencies: ['EUR'], min: '0' },
   ];
 
   test('hands each field the part of its own type', () => {
