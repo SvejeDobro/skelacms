@@ -50,6 +50,7 @@ readonly EXCEPTIONS="$REPO_ROOT/.github/zap/exceptions.json"
 readonly NAME='skelascan'
 readonly PASSWORD='skelascan'
 readonly POSTGRES_CONTAINER='skelacms-scan-postgres'
+readonly ZAP_CONTAINER='skelacms-scan-zap'
 readonly POSTGRES_PORT='5434'
 readonly DELIVERY_PORT='3210'
 readonly ADMIN_PORT='3211'
@@ -79,6 +80,10 @@ stop_server() {
 }
 cleanup() {
   stop_server
+  if [[ -n "$WITH_ZAP" ]]; then
+    # A run that was cut short leaves its container.
+    docker ps --all --quiet --filter "name=^$ZAP_CONTAINER-" | xargs --no-run-if-empty docker rm --force >/dev/null 2>&1 || true
+  fi
   if [[ -z "${SCAN_POSTGRES_URL:-}" ]]; then
     docker rm --force "$POSTGRES_CONTAINER" >/dev/null 2>&1 || true
   fi
@@ -220,24 +225,28 @@ readonly ZAP_SILENT=''
 
 # run_zap <name of the run> <port> <script of the image> <its options ...>
 #
-# One run of ZAP in a container: on a port of its own, with a home
-# directory of its own that stays after the container, so that its log can
-# be read.
+# One run of ZAP in a container, on a port of its own. The container is
+# kept until the log of ZAP is copied out of it: the home directory of ZAP
+# is the one of the image, which holds the scan policies, so it is not a
+# directory of ours.
 run_zap() {
   local name="$1" port="$2"
   shift 2
   port_is_free "$port"
-  local home="$DIR/zap-home-$name"
-  rm -rf "$home"
-  mkdir -p "$home"
-  # The container of ZAP writes as a user of its own.
-  chmod 0777 "$home"
-  docker run --rm --network host \
+  local container="$ZAP_CONTAINER-$name" status=0
+  docker rm --force "$container" >/dev/null 2>&1 || true
+  docker run --name "$container" --network host \
     --volume "$DIR:/zap/wrk:rw" \
-    --volume "$home:/home/zap/.ZAP:rw" \
     "$ZAP_IMAGE" \
-    "$@" -P "$port"
-  downloaded_nothing "$name" "$home/zap.log"
+    "$@" -P "$port" || status="$?"
+  rm -f "$DIR/zap-$name.log"
+  docker cp "$container:/home/zap/.ZAP/zap.log" "$DIR/zap-$name.log" >/dev/null 2>&1 || true
+  docker rm --force "$container" >/dev/null 2>&1 || true
+  if [[ "$status" -ne 0 ]]; then
+    printf 'The run "%s" of ZAP ended with status %s.\n' "$name" "$status" >&2
+    exit "$status"
+  fi
+  downloaded_nothing "$name" "$DIR/zap-$name.log"
 }
 
 # port_is_free <port>: nothing listens on the port of the next run. A port
@@ -277,7 +286,7 @@ scan() {
     return 0
   fi
   run_zap "$api" "$2" \
-    zap-api-scan.py -t "openapi-$api.json" -f openapi -z "$ZAP_SILENT" \
+    zap-api-scan.py -z "$ZAP_SILENT" -t "openapi-$api.json" -f openapi \
     -J "report-$api.json" -r "report-$api.html" -I
 }
 
@@ -292,7 +301,7 @@ scan_pages() {
     return 0
   fi
   run_zap pages "$ZAP_PORT_PAGES" \
-    zap-baseline.py -t "$1" -z "$ZAP_SILENT" -J report-admin-pages.json -r report-admin-pages.html -I
+    zap-baseline.py -z "$ZAP_SILENT" -t "$1" -J report-admin-pages.json -r report-admin-pages.html -I
 }
 
 # How ZAP makes operations from the schema, said here and not left to its
@@ -324,8 +333,8 @@ scan_graphql() {
     return 0
   fi
   run_zap "$api-graphql" "$3" \
-    zap-api-scan.py -t "$url" -f graphql --schema "schema-$api.graphql" \
-    -z "$ZAP_SILENT $GRAPHQL_OPTIONS" --hook=/zap/wrk/sample-requests.py \
+    zap-api-scan.py -z "$ZAP_SILENT $GRAPHQL_OPTIONS" -t "$url" -f graphql \
+    --schema "schema-$api.graphql" --hook=/zap/wrk/sample-requests.py \
     -J "report-$api-graphql.json" -r "report-$api-graphql.html" -I
 }
 
