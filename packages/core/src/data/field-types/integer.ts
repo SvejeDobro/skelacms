@@ -27,6 +27,7 @@ export const integerData: DataPart<'integer'> = {
           },
         ],
   isSafeTypeChange: () => false,
+  members: undefined,
   canBeIndexed: true,
   notStorable: () => undefined,
   emptyStringIsNoValue: false,
@@ -62,5 +63,6 @@ export const integerData: DataPart<'integer'> = {
     comparedAs: 'bound',
     selectedAs: 'stored',
     canBeEmpty: true,
+    parts: undefined,
   },
 };

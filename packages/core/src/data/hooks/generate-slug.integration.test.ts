@@ -121,6 +121,8 @@ describe('on a create', () => {
         problems: [
           {
             field: 'slug',
+            // A problem at a field says where it is, whoever found it (ADR 0170).
+            fieldPath: ['slug'],
             locale: 'hr',
             rule: 'generated',
             message: expect.stringContaining('Send a slug') as unknown,

@@ -29,6 +29,7 @@ export const datetimeData: DataPart<'datetime'> = {
           },
         ],
   isSafeTypeChange: () => false,
+  members: undefined,
   canBeIndexed: true,
   notStorable: () => undefined,
   emptyStringIsNoValue: false,
@@ -63,5 +64,6 @@ export const datetimeData: DataPart<'datetime'> = {
     comparedAs: 'bound',
     selectedAs: 'asTime',
     canBeEmpty: true,
+    parts: undefined,
   },
 };

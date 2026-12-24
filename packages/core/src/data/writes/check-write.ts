@@ -6,7 +6,7 @@ import { MAX_TEXT_BYTES } from '../../schema/field-rules.ts';
 import { fieldRules } from '../../schema/writable-fields.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
 import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
-import { type FieldValue, hasKind, KIND_IN_WORDS } from '../value-kind.ts';
+import { type FieldValue, hasKind, KIND_IN_WORDS, type ObjectValue } from '../value-kind.ts';
 import type { Found, WriteRule } from './write-rule.ts';
 
 /**
@@ -163,7 +163,9 @@ export function checkWrite(write: WriteToCheck): CheckedWrite {
       } else {
         const result = checkValue(name, field, raw);
         if ('rule' in result) {
-          problem(result.rule, result.message);
+          problems.push(
+            problemAt(name, result, field.localized === true ? { locale: write.locale } : {}),
+          );
           continue;
         }
         value = result.value;
@@ -181,6 +183,19 @@ export function checkWrite(write: WriteToCheck): CheckedWrite {
   }
 
   return problems.length > 0 ? { ok: false, problems } : { ok: true, values };
+}
+
+/**
+ * The problem of a value of a field, from what a check of it found: at the
+ * field, or at the place in the value the check named (ADR 0170).
+ */
+export function problemAt(
+  name: string,
+  found: Found,
+  where: { readonly locale?: string } = {},
+): WriteProblem {
+  const { at = [], rule, message } = found;
+  return { field: name, fieldPath: [name, ...at], ...where, rule, message };
 }
 
 /** The error a refused write fails with. Its details hold the problems, and no value. */
@@ -272,8 +287,36 @@ function checkValue(
       const found = checkText(name, raw);
       if (found !== undefined) return found;
     }
+    if (hasKind('object', raw) && holdsForbiddenKey(raw)) {
+      return { rule: 'forbiddenKey', message: `"${name}" holds a key that is never accepted.` };
+    }
     return part.checkWrite(name, one, raw) ?? { value: raw };
   });
+}
+
+/**
+ * Whether a value that is an object holds `__proto__`, `constructor` or
+ * `prototype` as a key, at any depth (ADR 0170). The parser of a request
+ * refuses the first of them already; this does not lean on it, since a
+ * hook or a script calls the data layer with no parser in front.
+ *
+ * Without recursion: what a caller sent may be nested as deep as its size
+ * allows, and the depth of a value must not be the depth of the stack.
+ */
+function holdsForbiddenKey(value: ObjectValue): boolean {
+  const pending: unknown[] = [value];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    if (typeof next !== 'object' || next === null) continue;
+    if (Array.isArray(next)) {
+      for (const item of next as unknown[]) pending.push(item);
+      continue;
+    }
+    for (const key of Object.keys(next)) {
+      if (FORBIDDEN_KEYS.includes(key)) return true;
+      pending.push((next as Record<string, unknown>)[key]);
+    }
+  }
+  return false;
 }
 
 /** What every text is held to before the part of its type sees it. */

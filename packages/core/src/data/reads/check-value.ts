@@ -30,6 +30,12 @@ export function checkValue(field: ReadableField, input: unknown): ValueCheck {
       ? part.checkValue(field, input)
       : refused('type', 'A value is true or false, as the field is written.');
   }
+  // No operator takes a value that is an object, and no cursor carries
+  // one (ADR 0170): a field of that kind is asked through its parts, each
+  // a field of a kind of its own. The part of the type is not consulted.
+  if (part.kind === 'object') {
+    return refused('type', 'A field whose value is an object is compared by its parts.');
+  }
   // Every kind has a branch above or is this one: with a kind that has
   // neither, this line does not compile.
   const ofText: ReadPart<'text'> = part;

@@ -1,4 +1,4 @@
-import type { FieldValue } from '../value-kind.ts';
+import type { ScalarValue } from '../value-kind.ts';
 
 export type ValueRule =
   | 'type'
@@ -8,10 +8,12 @@ export type ValueRule =
   | 'format'
   /** A decimal with more digits after the point, or before it, than the field it is compared with holds. */
   | 'scale'
-  | 'precision';
+  | 'precision'
+  /** An amount outside the range every amount has (ADR 0149). */
+  | 'range';
 
 export type ValueCheck =
-  | { readonly ok: true; readonly value: FieldValue }
+  | { readonly ok: true; readonly value: ScalarValue }
   | { readonly ok: false; readonly rule: ValueRule; readonly message: string };
 
 export const refused = (rule: ValueRule, message: string): ValueCheck => ({

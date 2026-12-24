@@ -1,4 +1,4 @@
-import { FIELD_READ_PARTS } from '../field-types/data-parts.ts';
+import { FIELD_READ_PARTS, PART_READ_PARTS } from '../field-types/data-parts.ts';
 import type { FilterOperator } from './filter-operator.ts';
 import type { ReadableField, ReadableType } from './readable-field.ts';
 import type { AnyReadPart } from './read-part.ts';
@@ -11,6 +11,7 @@ import { idRead, timeRead } from './system-read-parts.ts';
  */
 export const READ_PARTS = {
   ...FIELD_READ_PARTS,
+  ...PART_READ_PARTS,
   id: idRead,
   time: timeRead,
 } satisfies Readonly<Record<ReadableType, AnyReadPart>>;

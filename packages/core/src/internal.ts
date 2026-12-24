@@ -9,6 +9,7 @@
 // index.ts. `pnpm boundaries` lets only the packages under `packages/`
 // import this file, and nothing inside the core.
 
+export { valueMembersOf } from './data/field-types/data-parts.ts';
 export { filterOperatorsOf } from './data/reads/read-parts.ts';
 export { UsageError } from './errors/usage-error.ts';
 export { quoteList } from './schema/validation/quote-list.ts';

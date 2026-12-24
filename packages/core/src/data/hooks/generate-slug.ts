@@ -40,6 +40,7 @@ export const generateSlug: BeforeWriteHook = async (context, write) => {
       throw writeRefused(context.collection, [
         {
           field: name,
+          fieldPath: [name],
           ...(field.localized === true ? { locale: context.locale } : {}),
           rule: 'generated',
           message: `"${name}" could not be generated from "${field.from}": nothing of it can be in a slug. Send a slug.`,

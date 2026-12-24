@@ -9,7 +9,7 @@ import type { FieldValue } from '../value-kind.ts';
 import { runBeforeWrite } from '../hooks/before-write.ts';
 import { localeTableName, mainTableName } from '../migrations/database-names.ts';
 import type { WorkingContext } from '../request-context.ts';
-import { checkStored, checkWrite, writeRefused } from './check-write.ts';
+import { checkStored, checkWrite, problemAt, writeRefused } from './check-write.ts';
 import { type Clock, readClock } from './clock.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
 import {
@@ -90,7 +90,7 @@ export async function createDocument<Collection extends CollectionDefinition>(
           // of the write like one that was sent: the same rules.
           const value = now(clock);
           const found = checkStored(name, field, value);
-          if (found !== undefined) throw writeRefused(collection, [{ field: name, ...found }]);
+          if (found !== undefined) throw writeRefused(collection, [problemAt(name, found)]);
           sent.set(name, value);
         }
       }

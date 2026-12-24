@@ -2,33 +2,36 @@ import { CmsError } from '../errors/cms-error.ts';
 import { ERROR_CODES } from '../errors/error-codes.ts';
 import type { CollectionDefinition } from '../schema/collection-definition.ts';
 import {
-  type FieldValue,
   hasKind,
-  isFieldValue,
+  isScalarValue,
+  type ScalarKind,
+  type ScalarValue,
   type ValueByKind,
-  type ValueKind,
 } from './value-kind.ts';
 
 /**
  * The value of a column as a row holds it, where the field it belongs to
- * is not at hand: of one of the kinds (plan repository, ADR 0154), or
- * nothing. Whoever knows the field holds the value to its kind
+ * is not at hand: of one of the kinds a column holds (plan repository,
+ * ADR 0154), or nothing. Whoever knows the field holds the value to its kind
  * (`storedAs`, `checkStored`).
  */
-export function stored(value: unknown): FieldValue | null {
+export function stored(value: unknown): ScalarValue | null {
   if (value === undefined || value === null) return null;
-  if (isFieldValue(value)) return value;
-  throw new TypeError('The database returned a value of a field that is of no kind a field has.');
+  if (isScalarValue(value)) return value;
+  throw new TypeError(
+    'The database returned a value of a column that is of no kind a column holds.',
+  );
 }
 
 /**
- * The value of a field as a row holds it, of the kind the field has. The
+ * The value of a column as a row holds it, of the kind the column has: of
+ * its field, or of the member of the field that the column holds. The
  * statement asks for it in a form that needs no conversion here: a date is
  * formatted by the database (see CONTRIBUTING.md), a number comes as one.
  *
  * @throws TypeError when the row holds another kind: a fault of the program, never passed on
  */
-export function storedAs<Kind extends ValueKind>(
+export function storedAs<Kind extends ScalarKind>(
   kind: Kind,
   value: unknown,
 ): ValueByKind[Kind] | null {

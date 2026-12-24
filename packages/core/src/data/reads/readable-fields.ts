@@ -4,6 +4,7 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import type { Perspective } from '../../schema/infer-document.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
 import type { ReadableField, ReadableType } from './readable-field.ts';
+import { furtherColumnName } from '../migrations/database-names.ts';
 import {
   buildStorageModel,
   collectionIdOf,
@@ -87,12 +88,29 @@ export function readableFields(
         const name = names.get(column.key as `fld_${string}`);
         const field = name === undefined ? undefined : collection.fields[name];
         if (name === undefined || field === undefined) continue;
+        const readable = withDataPart(field, (part, one) => part.readable(one));
+        // The parts of a value of several columns, each a field of its own
+        // for a filter, a sort and the selection (ADR 0168, 0171). A field
+        // has all its columns in a table or none (ADR 0156).
+        const members = withDataPart(field, (part) => part.members?.list);
+        const parts = members?.map((member): [string, ReadableField] => [
+          member.name,
+          {
+            name: `${name}.${member.name}`,
+            column:
+              member.suffix === null ? column.name : furtherColumnName(column.name, member.suffix),
+            type: member.type,
+            localized,
+            ...readable,
+          },
+        ]);
         fields.set(name, {
           name,
           column: column.name,
           type: field.type,
           localized,
-          ...withDataPart(field, (part, one) => part.readable(one)),
+          ...readable,
+          ...(parts === undefined ? {} : { parts: new Map(parts) }),
         });
       } else if (!localized) {
         const system = SYSTEM_FIELDS.find(

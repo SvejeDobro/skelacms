@@ -74,6 +74,23 @@ export interface BooleanDescription extends EveryFieldDescription {
   readonly type: 'boolean';
 }
 
+/** A currency a money field takes, as a client is told of it (plan repository, ADR 0169). */
+export interface CurrencyDescription {
+  /** The code of ISO 4217. */
+  readonly code: string;
+  /** How many decimals of the main unit the smallest unit is: 2 for EUR, 0 for JPY. It never changes for a code. */
+  readonly decimals: number;
+}
+
+export interface MoneyDescription extends EveryFieldDescription {
+  readonly type: 'money';
+  /** The currencies a value may be in, in the order of the definition. */
+  readonly currencies: readonly CurrencyDescription[];
+  /** The limits of the amount, in the smallest unit, as text (ADR 0149). */
+  readonly min?: string;
+  readonly max?: string;
+}
+
 /**
  * The description of a field, by its type: what belongs to a type is
  * required there and exists nowhere else, so the compiler ties a member to
@@ -89,6 +106,7 @@ export interface FieldDescriptionByType {
   integer: IntegerDescription;
   decimal: DecimalDescription;
   boolean: BooleanDescription;
+  money: MoneyDescription;
 }
 
 export type FieldDescription = FieldDescriptionByType[FieldType];

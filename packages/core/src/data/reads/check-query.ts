@@ -4,14 +4,14 @@ import { MAX_SORTABLE_TEXT_LENGTH } from '../../schema/field-rules.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { Perspective } from '../../schema/infer-document.ts';
 import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
-import { type FieldValue, hasKind } from '../value-kind.ts';
+import { hasKind, type ScalarValue } from '../value-kind.ts';
 import { checkValue } from './check-value.ts';
 import { type CursorPosition, fingerprintOf, readCursor } from './cursor.ts';
 import type { Comparison, FilterOperator, TextMatch } from './filter-operator.ts';
 import type { ReadableField } from './readable-field.ts';
 import { readableFields } from './readable-fields.ts';
-import { filterOperatorsOf } from './read-parts.ts';
-import { isSortable, MAX_SORT_KEYS, type SortKey } from './sort-key.ts';
+import { filterOperatorsOf, readPartOf } from './read-parts.ts';
+import { isSortable, MAX_SORT_KEYS, sortedBy, type SortKey } from './sort-key.ts';
 
 /**
  * What a query may ask for (plan repository, ADR 0074, 0075, 0076, 0078).
@@ -67,9 +67,9 @@ type ConditionShape =
       readonly kind: 'compare';
       readonly field: ReadableField;
       readonly operator: Comparison;
-      readonly value: FieldValue;
+      readonly value: ScalarValue;
     }
-  | { readonly kind: 'in'; readonly field: ReadableField; readonly values: readonly FieldValue[] }
+  | { readonly kind: 'in'; readonly field: ReadableField; readonly values: readonly ScalarValue[] }
   | {
       readonly kind: 'match';
       readonly field: ReadableField;
@@ -120,6 +120,10 @@ export type QueryRule =
   /** A decimal with more digits after the point, or before it, than its field holds. */
   | 'scale'
   | 'precision'
+  /** An amount outside the range every amount has (ADR 0149). */
+  | 'range'
+  /** An amount of money compared where the currency is not one (ADR 0168). */
+  | 'currency'
   /** A list or a group with nothing in it. */
   | 'empty'
   | 'tooDeep'
@@ -397,8 +401,77 @@ class FilterChecker {
     this.report(path, 'tooManyConditions', `A filter has at most ${MAX_CONDITIONS} conditions.`);
   }
 
+  /**
+   * The parts of a field whose value is held in several columns, joined by
+   * "and" (ADR 0168): each part with operators of its own, and `null` for
+   * the field itself. **The names of the parts and the names of the
+   * operators are two closed lists, and which one is read here is known
+   * from the type of the field:** an object that is a value never stands
+   * in a filter.
+   */
+  private parts(
+    field: ReadableField,
+    parts: ReadonlyMap<string, ReadableField>,
+    input: unknown,
+    path: string,
+  ): Condition | undefined {
+    const words = [...parts.keys(), 'null'].map((name) => `"${name}"`).join(', ');
+    if (!isPlainObject(input)) {
+      this.report(path, 'notAnObject', `This field takes an object of its parts: ${words}.`);
+      return undefined;
+    }
+    const keys = Object.keys(input);
+    if (keys.length === 0) {
+      this.report(path, 'empty', `This field takes at least one of ${words}.`);
+      return undefined;
+    }
+    const conditions: Condition[] = [];
+    const named = new Map<string, readonly FilterOperator[]>();
+    let failed = false;
+    for (const key of keys) {
+      const at = `${path}.${shownKey(key)}`;
+      const value: unknown = input[key];
+      // `Map.get` and not a property read: a key like "toString" names nothing.
+      const part = parts.get(key);
+      if (key === 'null') {
+        this.conditions += 1;
+        if (this.conditions > MAX_CONDITIONS) {
+          this.manyConditions(at);
+          return undefined;
+        }
+        const condition = this.operator(field, 'null', value, at);
+        if (condition === undefined) failed = true;
+        else conditions.push(condition);
+      } else if (part === undefined) {
+        this.report(at, 'unknownOperator', `This field is filtered by ${words}.`);
+        failed = true;
+      } else {
+        const condition = this.field(part, value, at);
+        if (condition === undefined) failed = true;
+        else conditions.push(condition);
+        // What was asked of the part, for the rule its type has on the
+        // parts together. Only names of operators the part has are kept.
+        const allowed = filterOperatorsOf(part.type);
+        named.set(
+          key,
+          isPlainObject(value) ? allowed.filter((operator) => Object.hasOwn(value, operator)) : [],
+        );
+      }
+    }
+    const refusal = readPartOf(field).parts?.refusal(field, named);
+    if (refusal !== undefined) {
+      this.report(`${path}.${refusal.part}`, refusal.rule, refusal.message);
+      failed = true;
+    }
+    if (failed) return undefined;
+    return conditions.length === 1 && conditions[0] !== undefined
+      ? conditions[0]
+      : checked({ kind: 'and', conditions });
+  }
+
   /** The operators on one field, joined by "and". */
   private field(field: ReadableField, input: unknown, path: string): Condition | undefined {
+    if (field.parts !== undefined) return this.parts(field, field.parts, input, path);
     if (!isPlainObject(input)) {
       this.report(
         path,
@@ -468,7 +541,7 @@ class FilterChecker {
         this.report(path, 'tooManyValues', `"in" takes at most ${MAX_VALUES_IN_A_LIST} values.`);
         return undefined;
       }
-      const values: FieldValue[] = [];
+      const values: ScalarValue[] = [];
       let failed = false;
       for (const [index, item] of (input as unknown[]).entries()) {
         const value = this.value(field, item, `${path}[${index}]`);
@@ -491,7 +564,7 @@ class FilterChecker {
   }
 
   /** A value of the type of the field, as it will be bound. */
-  private value(field: ReadableField, input: unknown, path: string): FieldValue | undefined {
+  private value(field: ReadableField, input: unknown, path: string): ScalarValue | undefined {
     const result = checkValue(field, input);
     if (result.ok) return result.value;
     this.report(path, result.rule, result.message);
@@ -524,7 +597,7 @@ function checkSort(
           `The default sort of "${collection.name}" names a text a list cannot be sorted by. This definition did not pass the config validator.`,
         );
       }
-      keys.push({ field, direction: rule.direction });
+      keys.push({ field: sortedBy(field), direction: rule.direction });
     }
     const created = fields.get('_createdAt');
     if (keys.length === 0 && created !== undefined)
@@ -553,7 +626,11 @@ function checkSort(
       }
       const name: unknown = item['field'];
       const direction: unknown = item['direction'];
-      const field = typeof name === 'string' ? fields.get(name) : undefined;
+      const named = typeof name === 'string' ? fields.get(name) : undefined;
+      // What the list is ordered by: the field, or the part of it that its
+      // type sorts by (ADR 0168). Whether it can be sorted is asked of the
+      // field as it was named.
+      const field = named !== undefined && isSortable(named) ? sortedBy(named) : named;
       if (field === undefined) {
         report(
           `${path}.field`,
@@ -570,7 +647,7 @@ function checkSort(
         report(
           `${path}.field`,
           'notSortable',
-          `A list is sorted by a text only when the field limits it to at most ${MAX_SORTABLE_TEXT_LENGTH} characters.`,
+          `A list cannot be sorted by this field. A text orders a list only when its field limits it to at most ${MAX_SORTABLE_TEXT_LENGTH} characters, and money only when its field has one currency.`,
         );
       }
       if (direction !== 'asc' && direction !== 'desc') {

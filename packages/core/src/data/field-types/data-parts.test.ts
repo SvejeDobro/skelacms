@@ -7,7 +7,7 @@ import type { AnyReadPart } from '../reads/read-part.ts';
 import { READ_PARTS } from '../reads/read-parts.ts';
 
 import type { DataPart } from './data-part.ts';
-import { DATA_PARTS, FIELD_READ_PARTS, withDataPart } from './data-parts.ts';
+import { DATA_PARTS, FIELD_READ_PARTS, PART_READ_PARTS, withDataPart } from './data-parts.ts';
 import { dateData } from './date.ts';
 import { enumData } from './enum.ts';
 import { integerData } from './integer.ts';
@@ -77,13 +77,24 @@ describe('how a query reads a type', () => {
       expect(READ_PARTS[type]).toBe(DATA_PARTS[type].read);
       expect(FIELD_READ_PARTS[type]).toBe(DATA_PARTS[type].read);
     }
-    expect(Object.keys(READ_PARTS)).toEqual([...Object.keys(DATA_PARTS), 'id', 'time']);
+    // Then the parts of a value of several columns (ADR 0168), then the system types.
+    expect(Object.keys(READ_PARTS)).toEqual([
+      ...Object.keys(DATA_PARTS),
+      ...Object.keys(PART_READ_PARTS),
+      'id',
+      'time',
+    ]);
   });
 });
 
 describe('the kind of a value (ADR 0154)', () => {
   test('a type says its kind once: the part that reads and the shape that is run say the same', () => {
-    const jsonType = { text: 'string', number: 'number', boolean: 'boolean' } as const;
+    const jsonType = {
+      text: 'string',
+      number: 'number',
+      boolean: 'boolean',
+      object: 'object',
+    } as const;
     for (const type of Object.keys(DATA_PARTS) as FieldType[]) {
       const { kind } = DATA_PARTS[type];
       expect(DATA_PARTS[type].read.kind, type).toBe(kind);

@@ -23,6 +23,20 @@ export function isSortable(field: ReadableField): boolean {
   return readPartOf(field).isSortable(field);
 }
 
+/**
+ * What a list is ordered by when it is sorted by a field: the field, or
+ * for a value of several columns the part its type names (plan repository,
+ * ADR 0168). The key of every sort, the value of every cursor and the
+ * fingerprint of a list go by what this returns.
+ */
+export function sortedBy(field: ReadableField): ReadableField {
+  const part = readPartOf(field).parts?.sortedBy;
+  if (part === undefined) return field;
+  const key = field.parts?.get(part);
+  if (key === undefined) throw new TypeError('A field with parts has the part its sort goes by.');
+  return key;
+}
+
 /** Whether a value could be the value of a sort key of this type, by its length. */
 export function fitsASortKey(value: string): boolean {
   return (

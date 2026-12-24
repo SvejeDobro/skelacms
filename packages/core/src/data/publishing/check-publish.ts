@@ -1,10 +1,10 @@
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import { columnName } from '../migrations/database-names.ts';
-import type { FieldValue } from '../value-kind.ts';
-import { checkStored, type WriteProblem } from '../writes/check-write.ts';
+import type { FieldValue, ScalarValue } from '../value-kind.ts';
+import { checkStored, problemAt, type WriteProblem } from '../writes/check-write.ts';
+import { fieldValue } from '../writes/written-document.ts';
 
-/** The values of one row, by column, each of one of the kinds or nothing. */
-export type StoredRow = Readonly<Record<string, FieldValue | null>>;
+/** The values of one row, by column, each of one of the kinds a column holds or nothing. */
+export type StoredRow = Readonly<Record<string, ScalarValue | null>>;
 
 export interface PublishToCheck {
   readonly collection: CollectionDefinition;
@@ -61,8 +61,9 @@ export function checkPublish(publish: PublishToCheck): CheckedPublish {
     const row = publish.localized.get(locale);
     if (row === undefined) return false;
     // A private field has no column in "published": its value alone publishes nothing.
+    // The value of a field, from all its columns (ADR 0171).
     return localizedFields.some(
-      ([name, field]) => field.private !== true && !isEmpty(row[columnName(name)]),
+      ([name, field]) => field.private !== true && !isEmpty(fieldValue(name, field, row)),
     );
   });
 
@@ -88,16 +89,18 @@ export function checkPublish(publish: PublishToCheck): CheckedPublish {
       return;
     }
     const found = checkStored(name, field, value);
-    if (found !== undefined) problems.push({ field: name, fieldPath: [name], ...where, ...found });
+    if (found !== undefined) problems.push(problemAt(name, found, where));
   };
 
+  // What is checked is the value of a field, joined from its columns as a
+  // read joins it, and never a column by itself (ADR 0171).
   for (const [name, field] of fields) {
     if (field.localized === true) continue;
-    check(name, publish.main[columnName(name)]);
+    check(name, fieldValue(name, field, publish.main));
   }
   for (const locale of locales) {
     const row = publish.localized.get(locale) ?? {};
-    for (const [name] of localizedFields) check(name, row[columnName(name)], locale);
+    for (const [name, field] of localizedFields) check(name, fieldValue(name, field, row), locale);
   }
   return { locales, problems };
 }
