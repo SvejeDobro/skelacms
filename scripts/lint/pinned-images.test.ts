@@ -71,6 +71,34 @@ describe('the ZAP image of the scan', () => {
   test('Dependabot watches the Dockerfile', () => {
     expect(read('.github/dependabot.yml')).toContain('directory: /.github/zap');
   });
+
+  // The add-ons of ZAP are those of the pinned image: a run downloads
+  // none. `-silent` is the option of ZAP, and with it among the options of
+  // `-z` the scan scripts of the image leave out `-addonupdate` and
+  // `-addoninstall`.
+  test('every run of ZAP is silent, has a port of its own, and its log is read for a download', () => {
+    const script = read('scripts/ci/zap-scan.sh');
+    const calls = script.split('\n').filter((line) => /^\s+zap-[a-z-]+\.py /.test(line));
+
+    expect(script).toContain("readonly ZAP_SILENT='-silent'");
+    expect(calls).toHaveLength(3);
+    for (const call of calls) expect(call).toMatch(/^\s+zap-[a-z-]+\.py -z "\$ZAP_SILENT[ "]/);
+    // ZAP is started in one place only, and that place checks the port and the log.
+    expect(script.match(/^\s+docker run --name "\$container" --network host/gm)).toHaveLength(1);
+    expect(script).toMatch(
+      /run_zap\(\) \{[^}]*port_is_free "\$port"[^}]*-P "\$port" [^}]*\n\s+downloaded_nothing /,
+    );
+
+    const ports = [...script.matchAll(/^readonly ZAP_PORT_[A-Z_]+='(\d+)'$/gm)].map(
+      (found) => found[1],
+    );
+    expect(ports).toHaveLength(5);
+    expect(new Set(ports).size).toBe(5);
+    for (const name of script.match(/ZAP_PORT_[A-Z_]+/g) ?? []) {
+      // Each port is used by one run.
+      expect(script.split('"$' + name + '"')).toHaveLength(2);
+    }
+  });
 });
 
 describe('the exceptions of the scan', () => {

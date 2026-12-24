@@ -221,7 +221,7 @@ printf 'Wrote three documents and published two.\n'
 # scripts of the image look for it among the options of -z: with it,
 # zap-api-scan.py and zap-baseline.py leave out the -addonupdate and
 # -addoninstall pscanrulesBeta that they otherwise start ZAP with.
-readonly ZAP_SILENT=''
+readonly ZAP_SILENT='-silent'
 
 # run_zap <name of the run> <port> <script of the image> <its options ...>
 #
