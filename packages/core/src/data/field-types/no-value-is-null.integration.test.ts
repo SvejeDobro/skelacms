@@ -15,8 +15,10 @@ import { parseConnectionString } from '../parse-connection-string.ts';
 import { publishDocument } from '../publishing/publish-document.ts';
 import { workingContext, type WorkingContext } from '../request-context.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
+import type { FieldValue } from '../value-kind.ts';
 import { createDocument } from '../writes/create-document.ts';
 import { updateDocument } from '../writes/update-document.ts';
+import { columnsOfField } from '../writes/written-document.ts';
 
 import { DATA_PARTS } from './data-parts.ts';
 
@@ -49,9 +51,11 @@ const EMPTY_FIELDS: { readonly [Type in FieldType]: FieldDefinitionByType[Type] 
   integer: { id: 'fld_emptyint', type: 'integer', unique: true },
   decimal: { id: 'fld_emptydec', type: 'decimal', precision: 6, scale: 2, unique: true },
   boolean: { id: 'fld_emptybww', type: 'boolean' },
+  // Two columns, and both are NULL without a value (ADR 0149).
+  money: { id: 'fld_emptymny', type: 'money', currencies: ['EUR', 'JPY'] },
 };
 /** A value of each, to empty the field again after it had one. */
-const VALUES: Readonly<Record<FieldType, string | number | boolean>> = {
+const VALUES: Readonly<Record<FieldType, FieldValue>> = {
   text: 'a text',
   slug: 'a-slug',
   enum: 'one',
@@ -60,6 +64,7 @@ const VALUES: Readonly<Record<FieldType, string | number | boolean>> = {
   integer: 7,
   decimal: '7.25',
   boolean: false,
+  money: { amount: '725', currency: 'EUR' },
 };
 
 /** The one type for which the empty string means "no value" (ADR 0097). */
@@ -94,9 +99,11 @@ async function stored(
   schema: 'content' | 'published',
   id: string,
 ): Promise<Record<string, string>> {
-  const columns = TYPES.map(
-    (type) =>
-      `coalesce(quote_literal(${columnName(fieldOf(type))}::text), 'NULL') as "${fieldOf(type)}"`,
+  const columns = TYPES.flatMap((type) =>
+    columnsOfField(fieldOf(type), EMPTY_FIELDS[type]).map(
+      ({ column }, index) =>
+        `coalesce(quote_literal(${column}::text), 'NULL') as "${keyOf(type, column, index)}"`,
+    ),
   );
   const rows = await installation.asSuperuser<Record<string, string>>(
     `select ${columns.join(', ')} from ${schema}.empties where id = '${id}'`,
@@ -106,7 +113,17 @@ async function stored(
   return row;
 }
 
-const ALL_NULL = Object.fromEntries(TYPES.map((type) => [fieldOf(type), 'NULL']));
+/** What a column is read as: the name of the field for its first column, and the name of the column for a further one. */
+function keyOf(type: FieldType, column: string, index: number): string {
+  return index === 0 ? fieldOf(type) : `${fieldOf(type)}: ${column}`;
+}
+/** Every column of every field: a type of several columns has each of them here. */
+const KEYS = TYPES.flatMap((type) =>
+  columnsOfField(fieldOf(type), EMPTY_FIELDS[type]).map(({ column }, index) =>
+    keyOf(type, column, index),
+  ),
+);
+const ALL_NULL = Object.fromEntries(KEYS.map((key) => [key, 'NULL']));
 
 beforeAll(async () => {
   installation = await createTestInstallation(NAME);
@@ -180,7 +197,12 @@ describe('a field without a value is NULL in the database', () => {
   test.each(TYPES)('a field of type "%s" that had a value and is emptied again', async (type) => {
     const field = fieldOf(type);
     const created = await createDocument(working(), empties, { [field]: VALUES[type] });
-    expect((await stored('content', created.id))[field]).not.toBe('NULL');
+    // Every column of the field holds something, and after it is emptied none does.
+    const ofField = (row: Record<string, string>): string[] =>
+      KEYS.filter((key) => key === field || key.startsWith(`${field}: `)).map(
+        (key) => row[key] ?? '',
+      );
+    expect(ofField(await stored('content', created.id))).not.toContain('NULL');
 
     let version = created._version;
     for (const empty of type === EMPTY_STRING_IS_NO_VALUE ? [null, ''] : [null]) {
@@ -197,7 +219,10 @@ describe('a field without a value is NULL in the database', () => {
         { [field]: empty },
       );
       version = emptied._version;
-      expect((await stored('content', created.id))[field], JSON.stringify(empty)).toBe('NULL');
+      expect(
+        [...new Set(ofField(await stored('content', created.id)))],
+        JSON.stringify(empty),
+      ).toEqual(['NULL']);
     }
   });
 });

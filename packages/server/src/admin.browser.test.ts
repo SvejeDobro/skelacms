@@ -259,7 +259,23 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
           - spinbutton "hour, Seen": ––
           - spinbutton "minute, Seen": ––
           - spinbutton "second, Seen": ––
-        - text: "Time zone: Europe/Zagreb. Done"
+        - text: "Time zone: Europe/Zagreb."
+        - group "Price":
+          - text: Price
+          - paragraph: "A number with a point, for example 2.5. Decimals at most: 2."
+          - text: Amount in EUR
+          - textbox "Amount in EUR"
+        - group "Fee":
+          - text: Fee
+          - paragraph: "A number with a point, for example 2.5. Decimals at most: 2."
+          - text: Amount
+          - textbox "Amount"
+          - text: Currency
+          - combobox "Currency":
+            - option "EUR" [selected]
+            - option "JPY"
+            - option "BHD"
+        - text: Done
         - combobox "Done":
           - option "Not set" [selected]
           - option "Yes"
@@ -325,7 +341,23 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
           - spinbutton "hour, Seen": "10"
           - spinbutton "minute, Seen": "30"
           - spinbutton "second, Seen": "05"
-        - text: "Time zone: Europe/Zagreb. Done"
+        - text: "Time zone: Europe/Zagreb."
+        - group "Price":
+          - text: Price
+          - paragraph: "A number with a point, for example 2.5. Decimals at most: 2."
+          - text: Amount in EUR
+          - textbox "Amount in EUR"
+        - group "Fee":
+          - text: Fee
+          - paragraph: "A number with a point, for example 2.5. Decimals at most: 2."
+          - text: Amount
+          - textbox "Amount"
+          - text: Currency
+          - combobox "Currency":
+            - option "EUR" [selected]
+            - option "JPY"
+            - option "BHD"
+        - text: Done
         - combobox "Done":
           - option "Not set"
           - option "Yes"
@@ -562,6 +594,65 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         _version: 1,
       });
       await done(english);
+    });
+
+    test('money is typed in main units with the comma of Croatian and saved in the smallest unit; a point is said at the amount and nothing is sent (ADR 0172)', async () => {
+      const admin = await open('/admin/collections/samples/new?locale=hr', { locale: 'hr-HR' });
+      const { page } = admin;
+      const form = page.locator('form');
+      const price = form.getByRole('group', { name: 'Cijena' });
+      const fee = form.getByRole('group', { name: 'Naknada' });
+      const amount = price.getByRole('textbox', { name: 'Iznos u EUR' });
+      await amount.waitFor();
+      await form.getByRole('textbox').first().fill('Cijena iz preglednika');
+
+      // One currency: the code is in the label and there is nothing to choose.
+      expect(await price.getByRole('combobox').count()).toBe(0);
+      expect(await amount.getAttribute('inputmode')).toBe('decimal');
+
+      // "1.234" is not guessed to be a thousand and more, nor one and a
+      // bit; three decimals are not rounded to two. Each is said at the
+      // amount, and no request is made.
+      const sentBefore = admin.requests.length;
+      for (const typed of ['1.234', '21.50', '21,505']) {
+        await amount.fill(typed);
+        await form.getByRole('button', { name: 'Spremi' }).click();
+        await form.getByRole('alert').first().waitFor();
+        expect(await isFocused(amount), typed).toBe(true);
+        expect(await amount.inputValue()).toBe(typed);
+      }
+      expect(await descriptionOf(amount)).toMatchInlineSnapshot(
+        `"Ovo ima više decimala nego što valuta ima."`,
+      );
+      expect(new URL(page.url()).pathname).toBe('/admin/collections/samples/new');
+      expect(admin.requests.length).toBe(sentBefore);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await amount.fill('21,5');
+      // Yen have no decimals: 1500 is 1500 of the smallest unit.
+      await fee.getByRole('combobox', { name: 'Valuta' }).selectOption('JPY');
+      await fee.getByRole('textbox', { name: 'Iznos' }).fill('1500');
+      await form.getByRole('button', { name: 'Spremi' }).click();
+      await form.getByRole('button', { name: 'Objavi' }).waitFor();
+
+      const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+      expect(valueOf(await client.read('samples', id, { locale: 'hr' }))).toMatchObject({
+        name: 'Cijena iz preglednika',
+        price: { amount: '2150', currency: 'EUR' },
+        fee: { amount: '1500', currency: 'JPY' },
+        _version: 1,
+      });
+      // The form shows what is stored, with exactly the decimals of the currency.
+      expect(
+        await form.getByRole('group', { name: 'Cijena' }).getByRole('textbox').inputValue(),
+      ).toBe('21,50');
+      expect(
+        await form.getByRole('group', { name: 'Naknada' }).getByRole('textbox').inputValue(),
+      ).toBe('1500');
+      expect(
+        await form.getByRole('group', { name: 'Naknada' }).getByRole('combobox').inputValue(),
+      ).toBe('JPY');
+      await done(admin);
     });
 
     test('a browser that asks for Croatian gets the form, its refused save and the dialog in Croatian', async () => {

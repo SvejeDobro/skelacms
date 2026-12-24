@@ -339,6 +339,11 @@ describe('introspection of the delivery schema (ADR 0123)', () => {
         'IdFilter',
         'Int',
         'IntegerFilter',
+        // No input of money: the delivery schema writes nothing.
+        'Money',
+        'MoneyAmountFilter',
+        'MoneyCurrencyFilter',
+        'MoneyFilter',
         'Query',
         'Sample',
         'SampleFilter',

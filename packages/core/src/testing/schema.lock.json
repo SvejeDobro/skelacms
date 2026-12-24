@@ -28,7 +28,7 @@
     },
     "col_m67jtviq": {
       "name": "samples",
-      "hash": "v1:sha256:cd14f0834b08e672062e60bb361fa55efde72ed464657bdef20ae9e9e701130f",
+      "hash": "v1:sha256:23dbd22c140c6c33f1cbc64808db3e932898431402fa8e026056a9a0d2b9f7f6",
       "fields": {
         "fld_5bs44hx6": {
           "name": "weight"
@@ -38,6 +38,9 @@
         },
         "fld_9rxy9n55": {
           "name": "seen"
+        },
+        "fld_9xbushjf": {
+          "name": "fee"
         },
         "fld_a4jqez3g": {
           "name": "kind"
@@ -56,6 +59,9 @@
         },
         "fld_u5gevden": {
           "name": "code"
+        },
+        "fld_wavnfaij": {
+          "name": "price"
         },
         "fld_wgv5mx2s": {
           "name": "starts"
