@@ -9,6 +9,7 @@ import {
   buildStorageModel,
   type StorageColumn,
   type StorageConstraint,
+  type StorageIndex,
   type StorageModel,
   type StorageSchema,
   type StorageTable,
@@ -227,6 +228,79 @@ export function withJson(
           left.name === 'id' ? -1 : right.name === 'id' ? 1 : compareText(left.name, right.name),
         ),
         constraints: [...table.constraints, ...constraints].sort((left, right) =>
+          compareText(left.name, right.name),
+        ),
+      };
+    }),
+  };
+}
+
+export interface TextListField {
+  readonly id: string;
+  readonly name: string;
+  /** The values an element may be. */
+  readonly options: readonly string[];
+  /** A GIN index over the elements (ADR 0182). */
+  readonly index?: boolean;
+}
+
+/**
+ * A model with columns that hold a list of texts added to the main table
+ * of a collection, in both schemas, built by hand (plan repository, ADR
+ * 0181, 0182): the column, its two constraints and its GIN index, before a
+ * field type makes them.
+ */
+export function withTextLists(
+  model: StorageModel,
+  collectionId: string,
+  ...fields: TextListField[]
+): StorageModel {
+  return {
+    ...model,
+    tables: model.tables.map((table) => {
+      if (table.key !== collectionId) return table;
+      const columns: StorageColumn[] = fields.map((field) => ({
+        key: field.id,
+        name: field.name,
+        type: 'text[]',
+        isNullable: true,
+        default: null,
+        collation: 'C',
+      }));
+      const constraints: StorageConstraint[] = fields.flatMap((field) => [
+        {
+          kind: 'check',
+          name: OBJECT_NAMES.listShape(collectionId, field.id),
+          check: { rule: 'listShape', column: field.name },
+        },
+        {
+          kind: 'check',
+          name: OBJECT_NAMES.enumOptions(collectionId, field.id),
+          check: {
+            rule: 'listOf',
+            column: field.name,
+            values: [...field.options].sort(compareText),
+          },
+        },
+      ]);
+      const indexes: StorageIndex[] = fields
+        .filter((field) => field.index === true)
+        .map((field) => ({
+          name: OBJECT_NAMES.gin(collectionId, field.id),
+          isUnique: false,
+          columns: [field.name],
+          order: 'ascending',
+          method: 'gin',
+        }));
+      return {
+        ...table,
+        columns: [...table.columns, ...columns].sort((left, right) =>
+          left.name === 'id' ? -1 : right.name === 'id' ? 1 : compareText(left.name, right.name),
+        ),
+        constraints: [...table.constraints, ...constraints].sort((left, right) =>
+          compareText(left.name, right.name),
+        ),
+        indexes: [...table.indexes, ...indexes].sort((left, right) =>
           compareText(left.name, right.name),
         ),
       };

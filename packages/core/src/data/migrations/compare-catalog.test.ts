@@ -461,6 +461,7 @@ const index = (
   name,
   isUnique: false,
   isPlain: true,
+  method: 'btree',
   order,
   columns,
   definition:
@@ -624,6 +625,7 @@ function articlesIn(schema: string): CatalogRelation[] {
           name: 'col_7d5ycgx6_fld_tifuuzpi_key',
           isUnique: true,
           isPlain: true,
+          method: 'btree',
           order: 'ascending',
           columns: ['_locale', 'slug'],
           definition:
@@ -787,6 +789,7 @@ describe('what is there and should not be', () => {
           name: 'by_status',
           isUnique: false,
           isPlain: true,
+          method: 'btree',
           order: 'ascending',
           columns: ['status'],
           definition: 'CREATE INDEX by_status ON content.articles USING btree (status)',

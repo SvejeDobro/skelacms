@@ -84,6 +84,10 @@ function inWords(check: CheckRule): string {
       return 'a JSON object or a JSON list';
     case 'oneOf':
       return `one of ${quoteList(check.values)}`;
+    case 'listOf':
+      return `a list made only of ${quoteList(check.values)}`;
+    case 'listShape':
+      return 'a list of one dimension, counted from 1, with at least one element';
     case 'range':
       return [
         check.min === undefined ? undefined : `at least ${check.min}`,

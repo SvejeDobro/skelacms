@@ -35,6 +35,7 @@ const TYPES: Readonly<Record<PlainColumnType, string>> = {
   boolean: 'boolean',
   'timestamptz(3)': 'timestamp(3) with time zone',
   jsonb: 'jsonb',
+  'text[]': 'text[]',
 };
 
 /** A `numeric(10,2)` is written by format_type as the model writes it. */
@@ -121,6 +122,9 @@ function skip(text: string, at: number, ...oneOf: string[]): number | undefined 
  * - "c" IN ('a')                       is  CHECK ((c = 'a'::text))
  * - "c" <> ''                          is  CHECK ((c <> ''::text))
  * - pg_catalog.jsonb_typeof("c") IN ('array', 'object')  is  CHECK ((jsonb_typeof(c) = ANY (ARRAY['array'::text, 'object'::text])))
+ * - "c" <@ ARRAY['a', 'b']::text[]     is  CHECK ((c <@ ARRAY['a'::text, 'b'::text]))
+ * - cardinality("c") > 0 AND array_ndims("c") = 1 AND array_lower("c", 1) = 1
+ *                                      is  CHECK (((cardinality(c) > 0) AND (array_ndims(c) = 1) AND (array_lower(c, 1) = 1)))
  * - "c" >= 1 AND "c" <= 5              is  CHECK (((c >= 1) AND (c <= 5)))
  * - "c" >= -5                          is  CHECK ((c >= '-5'::integer))
  * - a limit of a bigint column past 32 bits is  '9007199254740991'::bigint
@@ -180,6 +184,47 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
       at = skip(definition, cast, ', ');
     }
     return undefined;
+  };
+
+  const listOf = (): CheckRule | undefined => {
+    const open = skip(definition, 0, 'CHECK ((');
+    const column = open === undefined ? undefined : readIdentifier(definition, open);
+    let at = column === undefined ? undefined : skip(definition, column.end, ' <@ ARRAY[');
+    const values: string[] = [];
+    while (column !== undefined && at !== undefined) {
+      const value = readString(definition, at);
+      const cast = value === undefined ? undefined : skip(definition, value.end, '::text');
+      if (value === undefined || cast === undefined) return undefined;
+      values.push(value.value);
+      if (definition.slice(cast) === ']))') return { rule: 'listOf', column: column.value, values };
+      at = skip(definition, cast, ', ');
+    }
+    return undefined;
+  };
+
+  // The three terms, each on the same column, in the order they are written in:
+  // a constraint that lacks one, or has one on another column, is not this rule.
+  const listShape = (): CheckRule | undefined => {
+    const term = (at: number | undefined, ...opens: string[]) => {
+      const open = at === undefined ? undefined : skip(definition, at, ...opens);
+      return open === undefined ? undefined : readIdentifier(definition, open);
+    };
+    const first = term(0, 'CHECK (((cardinality(', 'CHECK (((pg_catalog.cardinality(');
+    const second = term(
+      first === undefined ? undefined : skip(definition, first.end, ') > 0) AND ('),
+      'array_ndims(',
+      'pg_catalog.array_ndims(',
+    );
+    const third = term(
+      second === undefined ? undefined : skip(definition, second.end, ') = 1) AND ('),
+      'array_lower(',
+      'pg_catalog.array_lower(',
+    );
+    if (first === undefined || second === undefined || third === undefined) return undefined;
+    if (second.value !== first.value || third.value !== first.value) return undefined;
+    return definition.slice(third.end) === ', 1) = 1)))'
+      ? { rule: 'listShape', column: first.value }
+      : undefined;
   };
 
   const notEmpty = (): CheckRule | undefined => {
@@ -355,6 +400,8 @@ export function readCheckDefinition(definition: string): CheckRule | undefined {
     slugFormat() ??
     notEmpty() ??
     jsonTop() ??
+    listOf() ??
+    listShape() ??
     oneOf() ??
     range() ??
     instantRange() ??
@@ -397,6 +444,18 @@ function describeConstraint(table: StorageTable, constraint: StorageConstraint):
       }
       if (check.rule === 'jsonTop') {
         return 'a check that ' + check.column + ' is a JSON object or a JSON list';
+      }
+      if (check.rule === 'listShape') {
+        return (
+          'a check that ' +
+          check.column +
+          ' is a list of one dimension, counted from 1, with at least one element'
+        );
+      }
+      if (check.rule === 'listOf') {
+        return (
+          'a check that ' + check.column + ' is a list made only of ' + JSON.stringify(check.values)
+        );
       }
       if (check.rule === 'together') {
         return 'a check that ' + list(check.columns) + ' are all empty or all set';
@@ -468,6 +527,13 @@ function sameRule(found: CheckRule | undefined, expected: CheckRule): boolean {
       sameLimit(found.max, expected.max)
     );
   }
+  if (expected.rule === 'listOf') {
+    // Contained-in is a question of a set: no order of the values means anything.
+    return (
+      found.rule === 'listOf' &&
+      sameList([...found.values].sort(compareText), [...expected.values].sort(compareText))
+    );
+  }
   if (expected.rule === 'oneOf') {
     // IN is a set: PostgreSQL keeps the order it was written in, and no order means anything.
     return (
@@ -522,6 +588,9 @@ function sameConstraint(
 function sameIndex(expected: StorageIndex, found: CatalogIndex): boolean {
   return (
     found.isPlain &&
+    // A B-tree where the model has a GIN index serves no filter of a list,
+    // and the other way round no sort: the method is part of what an index is.
+    found.method === (expected.method ?? 'btree') &&
     found.isUnique === expected.isUnique &&
     found.order === expected.order &&
     sameList(found.columns, expected.columns)
@@ -751,7 +820,7 @@ function compareTable(table: StorageTable, relation: CatalogRelation): string[] 
 
   const indexes = matchByName(table.indexes, relation.indexes);
   const describeIndex = (index: StorageIndex): string =>
-    (index.isUnique ? 'a unique index' : 'an index') +
+    (index.isUnique ? 'a unique index' : index.method === 'gin' ? 'a GIN index' : 'an index') +
     ' on (' +
     list(index.columns) +
     ')' +
