@@ -17,6 +17,48 @@ export function isDecimal(text: string): boolean {
   return text.length <= MAX_DECIMAL_LENGTH && FORM.test(text);
 }
 
+/** Why a text is no value of a `numeric(precision, scale)` column. */
+export type DecimalFault = 'format' | 'scale' | 'precision';
+
+/**
+ * What keeps a text from being a value of a `numeric(precision, scale)`
+ * column **as it is written**, or undefined when nothing does (ADR 0150).
+ *
+ * The digits that are written are counted, not the digits of the value:
+ * `2.500` has three after the point and is no value where `scale` is 2,
+ * although the number fits. Nothing is converted (ADR 0154), and a value
+ * does not promise a precision its column does not keep. A zero that stands
+ * alone before the point is no digit of the number: `0.5` is a value of
+ * `numeric(2,2)`.
+ */
+export function decimalFault(
+  text: string,
+  numeric: { readonly precision: number; readonly scale: number },
+): DecimalFault | undefined {
+  if (!isDecimal(text)) return 'format';
+  const unsigned = text.startsWith('-') ? text.slice(1) : text;
+  const [whole = '', fraction = ''] = unsigned.split('.');
+  if (fraction.length > numeric.scale) return 'scale';
+  if ((whole === '0' ? 0 : whole.length) > numeric.precision - numeric.scale) return 'precision';
+  return undefined;
+}
+
+/**
+ * The pattern of exactly the texts that are values of a
+ * `numeric(precision, scale)` column: what `decimalFault` lets through,
+ * written for a reader of the description of an API (JSON Schema, OpenAPI).
+ * The check itself does not go by it.
+ */
+export function decimalPatternOf(numeric: { precision: number; scale: number }): string {
+  const before = numeric.precision - numeric.scale;
+  const whole = before === 0 ? '0' : `(0|[1-9][0-9]{0,${String(before - 1)}})`;
+  const fraction = numeric.scale === 0 ? '' : `(\\.[0-9]{1,${String(numeric.scale)}})?`;
+  return `^-?${whole}${fraction}$`;
+}
+
+/** A decimal in words, for a message. */
+export const DECIMAL_IN_WORDS = 'digits with a point where it has decimals, as "2.50"';
+
 interface Digits {
   readonly isNegative: boolean;
   /** The digits before the point, without zeros at their start: empty for zero. */

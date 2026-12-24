@@ -80,6 +80,22 @@ const SAMPLES: Readonly<Record<FieldType, readonly Sample[]>> = {
     // The ends of 32 bits, and zero, which is a value.
     { field: 'rank', values: [MIN_INTEGER, 0, MAX_INTEGER] },
   ],
+  decimal: [
+    // The lower limit of the field, and two that sort 9.99, 10.00 as numbers
+    // and "10.00", "9.99" as text. Each as the database returns it: with
+    // the decimals of its column.
+    { field: 'weight', values: ['-1.50', '9.99', '10.00'] },
+    // 38 digits: no JavaScript number holds one of these, and the two ends
+    // differ from their neighbours in the last digit.
+    {
+      field: 'ratio',
+      values: [
+        '-9999999999999999999999999999.9999999999',
+        '0.0000000000',
+        '9999999999999999999999999999.9999999998',
+      ],
+    },
+  ],
   boolean: [
     // Two values for three documents: `false` sorts before `true`, and
     // `false` is a value, not an empty field.
@@ -195,10 +211,21 @@ const valueOf = (document: Stored, one: Case): FieldValue | null => {
 const idsWhere = (one: Case, passes: (value: FieldValue | null) => boolean): string[] =>
   documents.filter((document) => passes(valueOf(document, one))).map((document) => document.id);
 
-const below = (value: FieldValue | null, limit: FieldValue): boolean =>
-  value !== null && value < limit;
-const above = (value: FieldValue | null, limit: FieldValue): boolean =>
-  value !== null && value > limit;
+/**
+ * Where a value stands among the three of its sample, which are written in
+ * the order the field sorts them. The order of the field, not of
+ * JavaScript: as decimals "9.99" comes before "10.00", and as texts after.
+ */
+const comesBefore = (values: Sample['values'], one: FieldValue, other: FieldValue): boolean => {
+  const [first, second] = [values.indexOf(one), values.indexOf(other)];
+  // A value from outside the sample (the name of the fourth document, a
+  // time the clock gave) is of a type that JavaScript orders as the field does.
+  return first === -1 || second === -1 ? one < other : first < second;
+};
+const below = (values: Sample['values'], value: FieldValue | null, limit: FieldValue): boolean =>
+  value !== null && value !== limit && comesBefore(values, value, limit);
+const above = (values: Sample['values'], value: FieldValue | null, limit: FieldValue): boolean =>
+  value !== null && value !== limit && comesBefore(values, limit, value);
 const lowered = (value: FieldValue | null): string | undefined =>
   typeof value === 'string' ? value.toLowerCase() : undefined;
 
@@ -223,10 +250,16 @@ const OPERATORS: Readonly<
     asked: [low, high],
     passes: (value) => value === low || value === high,
   }),
-  lt: ([, mid]) => ({ asked: mid, passes: (value) => below(value, mid) }),
-  lte: ([, mid]) => ({ asked: mid, passes: (value) => below(value, mid) || value === mid }),
-  gt: ([, mid]) => ({ asked: mid, passes: (value) => above(value, mid) }),
-  gte: ([, mid]) => ({ asked: mid, passes: (value) => above(value, mid) || value === mid }),
+  lt: (values) => ({ asked: values[1], passes: (value) => below(values, value, values[1]) }),
+  lte: (values) => ({
+    asked: values[1],
+    passes: (value) => below(values, value, values[1]) || value === values[1],
+  }),
+  gt: (values) => ({ asked: values[1], passes: (value) => above(values, value, values[1]) }),
+  gte: (values) => ({
+    asked: values[1],
+    passes: (value) => above(values, value, values[1]) || value === values[1],
+  }),
   contains: ([, mid]) => {
     const part = String(mid).slice(1);
     return { asked: part, passes: (value) => lowered(value)?.includes(part) === true };
@@ -250,7 +283,7 @@ function sortedIds(one: Case, direction: 'asc' | 'desc'): string[] {
         return a === null ? 1 : -1;
       }
       if (a === b) return sign * (left.id < right.id ? -1 : 1);
-      return sign * (a < b ? -1 : 1);
+      return sign * (comesBefore(one.values, a, b) ? -1 : 1);
     })
     .map((document) => document.id);
 }

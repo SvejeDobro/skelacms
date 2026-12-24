@@ -6,6 +6,7 @@ import type {
 } from '@skelacms/sdk';
 
 import { withFormPart } from '../field-types/form-parts.ts';
+import type { KnownRule } from '../texts/texts.ts';
 
 // What a form knows, as plain functions (plan repository, ADR 0058, 0097,
 // 0135, 0136, 0154). A form holds every value as text, as the editor typed
@@ -92,6 +93,24 @@ export function emptyRequired(
         !(field.hasDefault || withFormPart(field, (part, one) => part.madeFrom(one) !== undefined)),
     )
     .map((field) => field.name);
+}
+
+/**
+ * What of the typed values the browser stops a save for besides an empty
+ * required field (0166): by the name of the field, the rule its text
+ * breaks. Only a value the editor changed is asked about: one that was not
+ * touched is not sent at all.
+ */
+export function notSendable(
+  changes: Readonly<Record<string, string | null>>,
+  fields: readonly FieldDescription[],
+): { readonly field: string; readonly rule: KnownRule }[] {
+  return fields.flatMap((field) => {
+    const typed = changes[field.name];
+    if (typed === undefined || typed === null) return [];
+    const rule = withFormPart(field, (part) => part.notSendable(typed));
+    return rule === undefined ? [] : [{ field: field.name, rule }];
+  });
 }
 
 /** Whether the server refuses a save without this field: `'always'`, or `true` in a collection without drafts (0059). */

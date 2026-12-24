@@ -115,6 +115,10 @@ export interface Texts<Language extends UiLanguage> {
   readonly timeMissing: string;
   /** Under a time, in a browser that does not know the zone of the project, `{zone}`. */
   readonly timeZoneUnknown: string;
+  /** Under a decimal: how it is typed. `{count}` (`COUNT`) is how many decimals it may have, `{example}` (`EXAMPLE`) one written out. */
+  readonly decimalHint: string;
+  /** Under a decimal that has no decimals. */
+  readonly decimalWholeHint: string;
   /** Under a slug. `{source}` (`SOURCE`) is the label of the field the slug is made from. */
   readonly slugHint: string;
   /**
@@ -135,6 +139,9 @@ export const ZONE = '{zone}';
 export const OFFSET = '{offset}';
 export const TYPED = '{typed}';
 export const SAVED = '{saved}';
+/** The places, in the sentence under a decimal, of a count and of an example. */
+export const COUNT = '{count}';
+export const EXAMPLE = '{example}';
 
 export type KnownRule =
   | 'required'
@@ -150,6 +157,9 @@ export type KnownRule =
   | 'formatDate'
   | 'formatDatetime'
   | 'typeInteger'
+  | 'formatDecimal'
+  | 'scale'
+  | 'precision'
   | 'min'
   | 'max'
   | 'generated'

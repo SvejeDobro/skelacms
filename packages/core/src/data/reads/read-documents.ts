@@ -253,7 +253,15 @@ function beyond(
       throw new TypeError('A position has a value for every key of the sort.');
     }
     const keys = sql.join(sort.map((key) => ordered(key.field, build)));
-    const at = sql.join(values);
+    // Each value as its key takes one; the id is the last key of every sort.
+    const at = sql.join(
+      values.map((value, index) => {
+        const key = sort[index];
+        if (key === undefined)
+          throw new TypeError('A position has a value for every key of the sort.');
+        return bound(key.field, value);
+      }),
+    );
     return first.direction === 'asc'
       ? sql<SqlBool>`(${keys}) > (${at})`
       : sql<SqlBool>`(${keys}) < (${at})`;
@@ -269,15 +277,15 @@ function beyond(
     const ordering = ordered(key.field, build);
     const further =
       key.direction === 'asc'
-        ? sql<SqlBool>`${ordering} > ${value}`
-        : sql<SqlBool>`${ordering} < ${value}`;
+        ? sql<SqlBool>`${ordering} > ${bound(key.field, value)}`
+        : sql<SqlBool>`${ordering} < ${bound(key.field, value)}`;
     alternatives.push(
       expression.and([
         ...sort.slice(0, index).map((earlier, at) => {
           const same = position[at];
           return same === null || same === undefined
             ? sql<SqlBool>`${columnOf(earlier.field, build)} IS NULL`
-            : sql<SqlBool>`${ordered(earlier.field, build)} = ${same}`;
+            : sql<SqlBool>`${ordered(earlier.field, build)} = ${bound(earlier.field, same)}`;
         }),
         canBeEmpty(key.field)
           ? sql<SqlBool>`(${further} OR ${columnOf(key.field, build)} IS NULL)`
@@ -385,6 +393,9 @@ function selected(field: ReadableField, build: Build) {
       return sql<string | null>`pg_catalog.to_char(${column}, 'YYYY-MM-DD')`;
     case 'asTime':
       return instantText(column);
+    case 'asText':
+      // A cast of `numeric` to text follows no setting of the session.
+      return sql<string | null>`CAST(${column} AS text)`;
     case 'stored':
       return sql<string | null>`${column}`;
   }
@@ -435,12 +446,30 @@ export function escapedForLike(value: string): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
+/**
+ * A value a column of the field is compared with, as it stands in a
+ * statement: always a parameter. For a decimal the parameter is text and
+ * the statement casts it (ADR 0165); the value was checked against the
+ * form and the digits of the column before it came here.
+ */
+function bound(field: ReadableField, value: FieldValue) {
+  switch (readPartOf(field).comparedAs) {
+    case 'numeric':
+      return sql`CAST(${value} AS numeric)`;
+    case 'bound':
+      return sql`${value}`;
+  }
+}
+
 /** One comparison of a column with a bound value. */
 function compared(
-  column: ReturnType<typeof columnOf>,
+  field: ReadableField,
+  build: Build,
   operator: Comparison,
-  value: FieldValue,
+  sent: FieldValue,
 ): Expression<SqlBool> {
+  const column = columnOf(field, build);
+  const value = bound(field, sent);
   switch (operator) {
     case 'eq':
       return sql<SqlBool>`${column} = ${value}`;
@@ -473,9 +502,9 @@ function translated(
     case 'not':
       return expression.not(translated(expression, condition.condition, build));
     case 'compare':
-      return compared(columnOf(condition.field, build), condition.operator, condition.value);
+      return compared(condition.field, build, condition.operator, condition.value);
     case 'in':
-      return sql<SqlBool>`${columnOf(condition.field, build)} IN (${sql.join(condition.values)})`;
+      return sql<SqlBool>`${columnOf(condition.field, build)} IN (${sql.join(condition.values.map((value) => bound(condition.field, value)))})`;
     case 'match': {
       const escaped = escapedForLike(condition.value);
       const pattern = condition.operator === 'contains' ? `%${escaped}%` : `${escaped}%`;

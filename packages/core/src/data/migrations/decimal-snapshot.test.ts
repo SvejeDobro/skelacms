@@ -107,11 +107,36 @@ describe('rows that break the limits of a decimal (ADR 0158)', () => {
 });
 
 describe('what the field types of today say of a change of a column type (ADR 0164)', () => {
-  test('none calls any change safe, also not one of a numeric column: no type has such a column yet', () => {
-    const types = ['uuid', 'text', 'date', 'integer', 'bigint', 'boolean', 'timestamptz(3)', 'numeric(10,2)', 'numeric(12,2)'] as const;
-    for (const from of types) {
-      for (const to of types) expect(isSafeColumnTypeChange(from, to)).toBe(false);
-    }
+  // The one type whose column type has a parameter is `decimal`. Its part
+  // answers for two `numeric` types and for nothing else.
+  test('only a numeric column that holds every value of the one before it is a safe change', () => {
+    const types = [
+      'uuid',
+      'text',
+      'date',
+      'integer',
+      'bigint',
+      'boolean',
+      'timestamptz(3)',
+      'numeric(10,2)',
+      'numeric(12,2)',
+      'numeric(12,4)',
+      'numeric(10,3)',
+    ] as const;
+    const safe = types.flatMap((from) =>
+      types.filter((to) => isSafeColumnTypeChange(from, to)).map((to) => `${from} to ${to}`),
+    );
+
+    expect(safe).toEqual([
+      // More digits before the point.
+      'numeric(10,2) to numeric(12,2)',
+      // More after it, and as many before.
+      'numeric(10,2) to numeric(12,4)',
+      'numeric(10,3) to numeric(12,4)',
+    ]);
+    // Not among them: fewer digits on either side ('numeric(12,2) to
+    // numeric(12,4)' leaves 8 before the point where there were 10), the
+    // same type, and every type that is no `numeric`.
   });
 
   test('an empty model is still the empty model', () => {

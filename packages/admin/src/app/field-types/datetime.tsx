@@ -36,6 +36,7 @@ export const datetimeForm: FormPart<'datetime'> = {
   // The instant as the form holds it. What is typed in part is sent as it
   // stands, and the server says that it is no time.
   asSent: (typed) => typed,
+  notSendable: () => undefined,
   ruleOf: (rule) => (rule === 'format' ? 'formatDatetime' : rule),
   isLanguage: false,
   madeFrom: () => undefined,

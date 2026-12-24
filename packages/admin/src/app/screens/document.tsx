@@ -31,6 +31,7 @@ import {
   changesOf,
   sentOf,
   emptyRequired,
+  notSendable,
   type FormValues,
   isRequiredOnSave,
   sortProblems,
@@ -359,6 +360,16 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
       );
       return;
     }
+    // A text that is no value of its field, where a guess of what was meant
+    // would be saved as another value (ADR 0166): said at the field, and nothing is sent.
+    const unsendable = notSendable(changes, fields);
+    if (unsendable.length > 0) {
+      answer(
+        'notSaved',
+        unsendable.map(({ field, rule }) => ({ field, rule, message: texts.problems[rule] })),
+      );
+      return;
+    }
     const outcome = await run(
       () =>
         from === undefined
@@ -624,6 +635,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
                   locale,
                   timeZone: project.timeZone,
                   texts,
+                  language,
                   label,
                   labelOfField,
                 }),

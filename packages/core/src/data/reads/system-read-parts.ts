@@ -17,6 +17,7 @@ export const idRead: ReadPart<'text'> = {
   isSortable: () => true,
   emptyStringIsNoValue: false,
   ordersByLocale: false,
+  comparedAs: 'bound',
   selectedAs: 'stored',
   canBeEmpty: false,
 };
@@ -37,6 +38,7 @@ export const timeRead: ReadPart<'text'> = {
   isSortable: () => true,
   emptyStringIsNoValue: false,
   ordersByLocale: false,
+  comparedAs: 'bound',
   selectedAs: 'asTime',
   canBeEmpty: false,
 };

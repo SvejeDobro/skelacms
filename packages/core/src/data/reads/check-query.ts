@@ -117,6 +117,9 @@ export type QueryRule =
   | 'tooLong'
   | 'option'
   | 'format'
+  /** A decimal with more digits after the point, or before it, than its field holds. */
+  | 'scale'
+  | 'precision'
   /** A list or a group with nothing in it. */
   | 'empty'
   | 'tooDeep'

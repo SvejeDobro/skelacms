@@ -31,6 +31,7 @@ function describedBy(isPrivate: boolean): string | undefined {
         locale: 'en',
         timeZone: 'Europe/Zagreb',
         texts: en,
+        language: 'en',
         label: (_text, name) => name,
         labelOfField: (name) => name,
       })}

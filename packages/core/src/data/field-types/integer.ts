@@ -11,7 +11,7 @@ const WHOLE = `a whole number from ${MIN_INTEGER} to ${MAX_INTEGER}`;
 // here runs; that the number is whole and fits 32 bits is this part's.
 export const integerData: DataPart<'integer'> = {
   kind: 'number',
-  columnType: 'integer',
+  columnType: () => 'integer',
   collation: null,
   // The type of the column holds the 32 bits. A limit of the field is one
   // constraint for both ends.
@@ -59,6 +59,7 @@ export const integerData: DataPart<'integer'> = {
     emptyStringIsNoValue: false,
     ordersByLocale: false,
     // The driver returns a 32-bit integer as a number: nothing to convert.
+    comparedAs: 'bound',
     selectedAs: 'stored',
     canBeEmpty: true,
   },

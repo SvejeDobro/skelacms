@@ -423,7 +423,7 @@ describe('options every field type shares', () => {
         path: 'fields.variants.type',
         code: 'CONFIG_UNKNOWN_FIELD_TYPE',
         message:
-          '"combinations" is not a field type. Field types: "text", "slug", "enum", "date", "datetime", "integer", "boolean".',
+          '"combinations" is not a field type. Field types: "text", "slug", "enum", "date", "datetime", "integer", "decimal", "boolean".',
       },
     ]);
   });
@@ -1012,6 +1012,93 @@ describe('integer fields (ADR 0148)', () => {
     const sorted = collection({
       fields: { count: { id: 'fld_aaaaaaab', type: 'integer' } },
       defaultSort: [{ field: 'count', direction: 'desc' }],
+    });
+    expect(found(sorted)).toEqual([]);
+  });
+});
+
+describe('decimal fields (ADR 0150)', () => {
+  const decimal = (fieldOptions: Record<string, unknown>) =>
+    withFields({
+      weight: untyped({
+        id: 'fld_aaaaaaab',
+        type: 'decimal',
+        precision: 6,
+        scale: 2,
+        ...fieldOptions,
+      }),
+    });
+
+  test.each([
+    {},
+    { precision: 1, scale: 0 },
+    { precision: 38, scale: 38 },
+    { precision: 38, scale: 0 },
+    { min: '0' },
+    { min: '-1.5', max: '9999.99' },
+    { min: '0.5', max: '0.50', default: '0.5' },
+    { default: '-0' },
+    { index: true },
+    { unique: true },
+    { required: 'always', default: '0.00' },
+  ])('%j is accepted', (fieldOptions) => {
+    expect(found(decimal(fieldOptions))).toEqual([]);
+  });
+
+  test.each([
+    [{ precision: 0 }, ['fields.weight.precision: CONFIG_INVALID_LIMIT']],
+    [{ precision: 39 }, ['fields.weight.precision: CONFIG_INVALID_LIMIT']],
+    [{ scale: -1 }, ['fields.weight.scale: CONFIG_INVALID_LIMIT']],
+    [{ scale: 7 }, ['fields.weight.scale: CONFIG_INVALID_LIMIT']],
+    [{ min: '2,5' }, ['fields.weight.min: CONFIG_INVALID_LIMIT']],
+    [{ max: '1e3' }, ['fields.weight.max: CONFIG_INVALID_LIMIT']],
+    // As a value is: what is written is judged, so three decimals are no limit of a field with two.
+    [{ min: '0.500' }, ['fields.weight.min: CONFIG_INVALID_LIMIT']],
+    [{ max: '10000' }, ['fields.weight.max: CONFIG_INVALID_LIMIT']],
+    [{ min: '10', max: '9.99' }, ['fields.weight.min: CONFIG_MIN_ABOVE_MAX']],
+    [{ default: '2.555' }, ['fields.weight.default: CONFIG_INVALID_DEFAULT']],
+    [{ default: 'two' }, ['fields.weight.default: CONFIG_INVALID_DEFAULT']],
+    [{ default: '0', min: '0.01' }, ['fields.weight.default: CONFIG_INVALID_DEFAULT']],
+    [{ default: '10', max: '9.99' }, ['fields.weight.default: CONFIG_INVALID_DEFAULT']],
+  ])('%j', (fieldOptions, expected) => {
+    expect(found(decimal(fieldOptions))).toEqual(expected);
+  });
+
+  test('the limits are compared as numbers: as texts "9.99" would be above "10"', () => {
+    expect(found(decimal({ min: '9.99', max: '10' }))).toEqual([]);
+    expect(found(decimal({ min: '9.99', max: '10', default: '9.995' }))).toEqual([
+      'fields.weight.default: CONFIG_INVALID_DEFAULT',
+    ]);
+  });
+
+  test('a limit of a column that cannot exist is not judged: one problem, of the column', () => {
+    expect(found(decimal({ precision: 99, min: 'x', default: 'y' }))).toEqual([
+      'fields.weight.precision: CONFIG_INVALID_LIMIT',
+    ]);
+  });
+
+  test.each([
+    { precision: undefined },
+    { scale: undefined },
+    { precision: '6' },
+    { scale: 2.5 },
+    { min: 0.5 },
+    { max: 10 },
+    { default: 2.5 },
+    { default: true },
+    { maxLength: 5 },
+    { defaultFrom: 'now' },
+  ])(
+    '%j is not the shape of a decimal field: nothing is converted, and both digits are required',
+    (fieldOptions) => {
+      expect(found(decimal(fieldOptions))).not.toEqual([]);
+    },
+  );
+
+  test('a list can be sorted by it, and it is no field of a search', () => {
+    const sorted = collection({
+      fields: { weight: { id: 'fld_aaaaaaab', type: 'decimal', precision: 6, scale: 2 } },
+      defaultSort: [{ field: 'weight', direction: 'desc' }],
     });
     expect(found(sorted)).toEqual([]);
   });

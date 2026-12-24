@@ -44,7 +44,7 @@ export function MergeScreen({
   onConfirm,
   onBack,
 }: MergeScreenProps) {
-  const { texts, label, moment } = useSpeech();
+  const { texts, label, moment, language } = useSpeech();
   const [choices, setChoices] = useState<Choices>({});
   const [missing, setMissing] = useState<readonly string[]>([]);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -70,6 +70,7 @@ export function MergeScreen({
             label,
             texts,
             (instant) => `${moment(instant, timeZone)} (${shownZone(timeZone)})`,
+            language,
           ),
         );
 

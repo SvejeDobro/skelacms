@@ -24,6 +24,7 @@ export const enumForm: FormPart<'enum'> = {
   },
   asTyped: textAsTyped,
   asSent: (typed) => typed,
+  notSendable: () => undefined,
   ruleOf: (rule) => rule,
   isLanguage: false,
   madeFrom: () => undefined,
