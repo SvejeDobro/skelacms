@@ -62,6 +62,18 @@ const SAMPLES: Readonly<Record<FieldType, readonly Sample[]>> = {
   // The options sort as text does: by the value, not by the order of the definition.
   enum: [{ field: 'kind', values: ['large', 'medium', 'small'] }],
   date: [{ field: 'day', values: ['2026-01-31', '2026-02-01', '2026-12-01'] }],
+  datetime: [
+    // The two limits of the field, and a moment with milliseconds between them.
+    {
+      field: 'starts',
+      values: ['2000-01-01T00:00:00.000Z', '2026-12-14T21:30:00.123Z', '2099-12-31T23:59:59.999Z'],
+    },
+    // The first and the last moment an instant can be.
+    {
+      field: 'seen',
+      values: ['0001-01-01T00:00:00.000Z', '2026-03-29T01:00:00.000Z', '9999-12-31T23:59:59.999Z'],
+    },
+  ],
   integer: [
     // As numbers they sort -10, 5, 1000; as text they would sort "-10", "1000", "5".
     { field: 'count', values: [-10, 5, 1000] },

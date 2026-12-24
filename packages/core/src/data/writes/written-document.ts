@@ -169,17 +169,25 @@ export function publishedState(
  * How the column of a field is read, so that the value comes back as the
  * text a write takes.
  *
- * A date is formatted by the database. The driver would make it a
- * JavaScript date at local midnight, and a cast to text follows the
- * `DateStyle` of the session, which a role or a database can change.
+ * A date and a time are formatted by the database (#32). The driver would
+ * make a date a JavaScript date at local midnight, and a cast to text
+ * follows the `DateStyle` of the session; the pool refuses both.
  */
 export function readColumn(
   expression: ExpressionBuilder<Tables, string>,
   field: FieldDefinition,
   column: string,
 ) {
-  // Keyed by the type of the column, not of the field: whatever is stored as a date is read so.
-  return withDataPart(field, (part) => part.columnType) === 'date'
-    ? sql<string | null>`pg_catalog.to_char(${expression.ref(column)}, 'YYYY-MM-DD')`.as(column)
-    : expression.ref(column).as(column);
+  // The same word a read goes by (`selectedAs` of the part of the type),
+  // so a write and a read return one text for one value.
+  switch (withDataPart(field, (part) => part.read.selectedAs)) {
+    case 'asDate':
+      return sql<string | null>`pg_catalog.to_char(${expression.ref(column)}, 'YYYY-MM-DD')`.as(
+        column,
+      );
+    case 'asTime':
+      return instantText<string | null>(expression.ref(column)).as(column);
+    case 'stored':
+      return expression.ref(column).as(column);
+  }
 }

@@ -2,6 +2,7 @@ import type { FieldDefinition, FieldDefinitionByType, FieldType } from '../field
 
 import { booleanSchema } from './boolean.ts';
 import { dateSchema } from './date.ts';
+import { datetimeSchema } from './datetime.ts';
 import { enumSchema } from './enum.ts';
 import { integerSchema } from './integer.ts';
 import type { SchemaPart } from './schema-part.ts';
@@ -17,6 +18,7 @@ export const SCHEMA_PARTS = {
   slug: slugSchema,
   enum: enumSchema,
   date: dateSchema,
+  datetime: datetimeSchema,
   integer: integerSchema,
   boolean: booleanSchema,
 } satisfies { readonly [Type in FieldType]: SchemaPart<Type> };
@@ -30,6 +32,7 @@ export const GRAPHQL_FILTER_NAMES: Readonly<Record<FieldType, string>> = {
   slug: slugSchema.graphqlFilter,
   enum: enumSchema.graphqlFilter,
   date: dateSchema.graphqlFilter,
+  datetime: datetimeSchema.graphqlFilter,
   integer: integerSchema.graphqlFilter,
   boolean: booleanSchema.graphqlFilter,
 };
@@ -60,6 +63,8 @@ export function withSchemaPart<Result>(
       return use(SCHEMA_PARTS.enum, field);
     case 'date':
       return use(SCHEMA_PARTS.date, field);
+    case 'datetime':
+      return use(SCHEMA_PARTS.datetime, field);
     case 'integer':
       return use(SCHEMA_PARTS.integer, field);
     case 'boolean':

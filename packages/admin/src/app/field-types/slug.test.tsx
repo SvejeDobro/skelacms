@@ -30,6 +30,7 @@ function show(texts: typeof en, labelOfField: (name: string) => string): HTMLEle
         field,
         shared: { label: 'Code', value: '', saved: '', onChange: () => undefined, problems: [] },
         locale: 'en',
+        timeZone: 'Europe/Zagreb',
         texts,
         label: (_text, name) => name,
         labelOfField,

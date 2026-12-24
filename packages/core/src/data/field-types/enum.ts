@@ -29,6 +29,7 @@ export const enumData: DataPart<'enum'> = {
     field.options.some((option) => option.value === value)
       ? undefined
       : { rule: 'option', message: `"${name}" is not one of the options of the field.` },
+  now: undefined,
   describe: (field, every) =>
     describedAs('enum', every, {
       options: field.options.map((option) => ({

@@ -18,6 +18,7 @@ const field = (name: string, type: FieldDescription['type'] = 'text'): FieldDesc
     slug: { ...every, type: 'slug', from: 'title', maxLength: 200 },
     enum: { ...every, type: 'enum', options: [{ value: 'a' }, { value: 'b' }, { value: 'c' }] },
     date: { ...every, type: 'date' },
+    datetime: { ...every, type: 'datetime' },
     integer: { ...every, type: 'integer' },
     boolean: { ...every, type: 'boolean' },
   };

@@ -1,8 +1,7 @@
 import { type CalendarDate, parseDate } from '@internationalized/date';
-import { useContext, useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   DateField as AriaDateField,
-  DateFieldStateContext,
   DateInput,
   DateSegment,
   FieldError,
@@ -11,6 +10,7 @@ import {
 } from 'react-aria-components';
 
 import styles from './field.module.css';
+import { Gaps } from './typed-parts.tsx';
 
 export interface DateFieldProps {
   readonly label: string;
@@ -39,34 +39,6 @@ function dateOf(value: string): CalendarDate | null {
 }
 
 const PARTS = ['year', 'month', 'day'] as const;
-
-/**
- * Tells when the parts on the screen are no whole date. The library
- * reports a whole date or an empty field and nothing in between: while a
- * part is missing it goes on holding the date it had, or none. A form
- * would then save a date the screen does not show.
- */
-function Gaps({
-  value,
-  onGaps,
-}: {
-  readonly value: string;
-  readonly onGaps: (typed: string) => void;
-}) {
-  const state = useContext(DateFieldStateContext);
-  const parts = PARTS.map((type) => state?.segments.find((segment) => segment.type === type));
-  const typed = parts.map((part) =>
-    part === undefined || part.isPlaceholder ? '' : part.text.padStart(2, '0'),
-  );
-  const gaps = typed.some((part) => part === '') && typed.some((part) => part !== '');
-  const text = gaps ? typed.join('-') : undefined;
-  const report = useEffectEvent(onGaps);
-  // Also when the value was changed under the parts, as the library does when focus leaves them.
-  useEffect(() => {
-    if (text !== undefined && text !== value) report(text);
-  }, [text, value]);
-  return null;
-}
 
 /**
  * A calendar date, typed part by part in the order the language of the
@@ -108,7 +80,7 @@ export function DateField({
       <DateInput className={`${styles['input'] ?? ''} ${styles['date'] ?? ''}`}>
         {(segment) => <DateSegment className={styles['segment'] ?? ''} segment={segment} />}
       </DateInput>
-      <Gaps value={value} onGaps={onChange} />
+      <Gaps parts={PARTS} write={(typed) => typed.join('-')} value={value} onGaps={onChange} />
       {description === undefined ? null : (
         <Text slot="description" className={styles['description'] ?? ''}>
           {description}

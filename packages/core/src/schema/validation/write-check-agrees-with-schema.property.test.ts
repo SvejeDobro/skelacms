@@ -69,6 +69,7 @@ const field: fc.Arbitrary<Omit<FieldDefinition, 'id'>> = fc.oneof(
     .uniqueArray(fc.constantFrom(...OPTIONS), { minLength: 1, maxLength: 4 })
     .map((values) => ({ type: 'enum' as const, options: values.map((value) => ({ value })) })),
   fc.constant({ type: 'date' as const }),
+  fc.constant({ type: 'datetime' as const }),
   fc.constant({ type: 'boolean' as const }),
   // Limits around zero, so that a small number falls on both sides of them.
   fc
@@ -131,6 +132,19 @@ const text = fc.oneof(
   fc.constantFrom(...SAMPLES),
   // Real dates, and strings that are not written as a date at all.
   fc.constantFrom('2026-12-11', '2024-02-29', '1999-01-01', '2026-1-1', '11.12.2026.', '2026'),
+  // Real instants, and the forms of a time that are not the one form: an
+  // offset, no decimals, six of them, no zone, a small "z", a space.
+  fc.constantFrom(
+    '2026-12-14T21:30:00.000Z',
+    '2024-02-29T23:59:59.999Z',
+    '0001-01-01T00:00:00.000Z',
+    '2026-12-14T22:30:00.000+01:00',
+    '2026-12-14T21:30:00Z',
+    '2026-12-14T21:30:00.000000Z',
+    '2026-12-14T21:30:00.000',
+    '2026-12-14t21:30:00.000z',
+    '2026-12-14 21:30:00.000Z',
+  ),
 );
 
 const value = fc.oneof(
@@ -164,7 +178,7 @@ const input = fc.dictionary(
 
 // "int32" is a word of OpenAPI that says nothing Ajv checks: the range of
 // 32 bits is in "minimum" and "maximum", which the description always has.
-const ajv = new Ajv({ allErrors: false, formats: { date: true, int32: true } });
+const ajv = new Ajv({ allErrors: false, formats: { date: true, 'date-time': true, int32: true } });
 
 function accepts(given: CollectionDefinition, sent: unknown): boolean {
   // An update, so that "required" and defaults play no part.

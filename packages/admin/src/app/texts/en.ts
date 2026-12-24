@@ -88,6 +88,11 @@ export const en: Texts<'en'> = {
   yes: 'Yes',
   no: 'No',
   privateField: 'For editors only. It is never published.',
+  timeZoneHint: 'Time zone: {zone}.',
+  timeZoneWithOffset: 'Time zone: {zone}, {offset}.',
+  timeMissing: '{typed} does not exist on that day; {saved} will be saved.',
+  timeZoneUnknown:
+    'This browser does not know the time zone {zone}. Times are shown and typed in UTC.',
   slugHint:
     'Lowercase letters, digits and hyphens. Left empty in a new document, it is made from the field "{source}".',
   problems: {
@@ -103,6 +108,7 @@ export const en: Texts<'en'> = {
     formatSlug:
       'A slug has lowercase letters, digits and single hyphens between them, and nothing else.',
     formatDate: 'This is not a date of the calendar.',
+    formatDatetime: 'This is not a whole date and time.',
     typeInteger: 'This is not a whole number.',
     min: 'This is below what the field allows.',
     max: 'This is above what the field allows.',

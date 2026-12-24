@@ -3,6 +3,7 @@ import type { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { bootstrapDatabase } from '../bootstrap-database.ts';
+import { parseConnectionString } from '../parse-connection-string.ts';
 import type { InstallationRoles } from '../role-names.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { compareCatalog } from './compare-catalog.ts';
@@ -83,7 +84,11 @@ async function onItsOwn(
   prefix: string,
   run: (own: Own) => Promise<void>,
 ): Promise<void> {
-  const client = await installation.connect(installation.deployUrl);
+  // A connection as ours are opened, in UTC and with ISO dates (ADR 0160):
+  // the reader of the catalog depends on it, since PostgreSQL prints the
+  // time of a CHECK in the zone of the session that asks. A plain
+  // connection of this machine reads '2000-01-01 01:00:00+01'.
+  const client = await parseConnectionString(installation.deployUrl, 'the test').connect();
   const own: Own = {
     client,
     named: (model) => withOwnNames(model, prefix),

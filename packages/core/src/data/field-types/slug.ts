@@ -37,6 +37,7 @@ export const slugData: DataPart<'slug'> = {
           message: `"${name}" is a slug: lowercase letters a to z and digits, in groups joined by single hyphens.`,
         };
   },
+  now: undefined,
   describe: (field, every) =>
     describedAs('slug', every, { maxLength: slugLimit(field), from: field.from }),
   readable: (field) => ({ maxLength: slugLimit(field) }),

@@ -3,11 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'kysely';
 
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
+import type { FieldDefinition } from '../../schema/field-definition.ts';
+import { withDataPart } from '../field-types/data-parts.ts';
+import type { FieldValue } from '../value-kind.ts';
 import { runBeforeWrite } from '../hooks/before-write.ts';
 import { localeTableName, mainTableName } from '../migrations/database-names.ts';
 import type { WorkingContext } from '../request-context.ts';
 import { checkStored, checkWrite, writeRefused, type WriteValue } from './check-write.ts';
-import { readClock } from './clock.ts';
+import { type Clock, readClock } from './clock.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
 import {
   columnsOf,
@@ -55,11 +58,22 @@ export async function createDocument<Collection extends CollectionDefinition>(
   const sent = new Map(checked.values);
   // The fields "now" is to fill: the clock is the database's, asked inside
   // the transaction (ADR 0162).
-  const fromTheClock: string[] = [];
+  const fromTheClock: {
+    name: string;
+    field: FieldDefinition;
+    now: (clock: Clock) => FieldValue;
+  }[] = [];
   for (const [name, field] of Object.entries(collection.fields)) {
     if (sent.has(name) || !('defaultFrom' in field)) continue;
-    if (field.defaultFrom === 'now') fromTheClock.push(name);
-    else sent.set(name, randomUUID());
+    if (field.defaultFrom === 'now') {
+      const now = withDataPart(field, (part) => part.now);
+      if (now === undefined) {
+        throw new TypeError(
+          `The type of "${name}" has no "now". The config validator refuses such a definition.`,
+        );
+      }
+      fromTheClock.push({ name, field, now });
+    } else sent.set(name, randomUUID());
   }
   const actor = context.actor.kind === 'user' ? context.actor.id : null;
 
@@ -69,13 +83,13 @@ export async function createDocument<Collection extends CollectionDefinition>(
       if (fromTheClock.length > 0) {
         // One question for the whole write, and none when no field asks.
         const clock = await readClock(transaction, context.timeZone);
-        for (const name of fromTheClock) {
-          const field = collection.fields[name];
-          if (field === undefined) continue;
-          // A value of the write like one that was sent: the same rules.
-          const found = checkStored(name, field, clock.today);
+        for (const { name, field, now } of fromTheClock) {
+          // The date or the instant, as the type of the field says. A value
+          // of the write like one that was sent: the same rules.
+          const value = now(clock);
+          const found = checkStored(name, field, value);
           if (found !== undefined) throw writeRefused(collection, [{ field: name, ...found }]);
-          sent.set(name, clock.today);
+          sent.set(name, value);
         }
       }
       // The hooks run in the transaction of the write (ADR 0011), and what

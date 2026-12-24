@@ -28,6 +28,8 @@ export const dateData: DataPart<'date'> = {
     }
     return undefined;
   },
+  // "Today" in the time zone of the project (ADR 0152).
+  now: (clock) => clock.today,
   describe: (_field, every) => describedAs('date', every, {}),
   readable: () => ({}),
   read: {

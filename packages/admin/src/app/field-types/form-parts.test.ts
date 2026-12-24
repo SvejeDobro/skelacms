@@ -7,6 +7,9 @@ import { hr } from '../texts/hr.ts';
 import type { FormPart } from './form-part.ts';
 import { FORM_PARTS, withFormPart } from './form-parts.ts';
 
+/** A moment as a screen would write it: here, marked so that a test sees it was asked. */
+const moment = (instant: string): string => `moment of ${instant}`;
+
 describe('the registry of the admin', () => {
   test('does not compile without one field type, nor with a part that lacks a member', () => {
     const withoutDate = { text: FORM_PARTS.text, slug: FORM_PARTS.slug, enum: FORM_PARTS.enum };
@@ -28,6 +31,8 @@ describe('the registry of the admin', () => {
 
   test('a format that is wrong reads by the type; every other rule keeps its name', () => {
     expect(FORM_PARTS.slug.ruleOf('format')).toBe('formatSlug');
+    expect(FORM_PARTS.datetime.ruleOf('format')).toBe('formatDatetime');
+    expect(FORM_PARTS.datetime.ruleOf('min')).toBe('min');
     expect(FORM_PARTS.date.ruleOf('format')).toBe('formatDate');
     expect(FORM_PARTS.text.ruleOf('format')).toBe('format');
     for (const part of Object.values(FORM_PARTS)) expect(part.ruleOf('required')).toBe('required');
@@ -88,8 +93,31 @@ describe('the registry of the admin', () => {
       sortable: true,
     } as const;
     const label = (_text: unknown, name: string): string => name;
-    expect(FORM_PARTS.boolean.shown(field, 'true', label, en)).toBe('Yes');
-    expect(FORM_PARTS.boolean.shown(field, 'false', label, hr)).toBe('Ne');
+    expect(FORM_PARTS.boolean.shown(field, 'true', label, en, moment)).toBe('Yes');
+    expect(FORM_PARTS.boolean.shown(field, 'false', label, hr, moment)).toBe('Ne');
+  });
+
+  test('a datetime is shown as the screen writes a moment, never as the text of the API', () => {
+    const field = {
+      name: 'starts',
+      type: 'datetime',
+      required: false,
+      localized: false,
+      private: false,
+      hasDefault: false,
+      filterable: true,
+      sortable: true,
+    } as const;
+    const label = (_text: unknown, name: string): string => name;
+    expect(FORM_PARTS.datetime.shown(field, '2026-12-14T21:30:00.000Z', label, en, moment)).toBe(
+      'moment of 2026-12-14T21:30:00.000Z',
+    );
+    // The form keeps and sends the text of the API as it is: a value nobody touched keeps its milliseconds.
+    expect(FORM_PARTS.datetime.asTyped('2026-12-14T21:30:00.123Z')).toBe(
+      '2026-12-14T21:30:00.123Z',
+    );
+    expect(FORM_PARTS.datetime.asSent('2026-12-14T21:30:00.123Z')).toBe('2026-12-14T21:30:00.123Z');
+    expect(FORM_PARTS.datetime.asSent('2026-12-14T21::')).toBe('2026-12-14T21::');
   });
 
   test('only a slug is made by the server from another field, and it names that field (ADR 0064, 0153)', () => {
@@ -121,7 +149,7 @@ describe('the registry of the admin', () => {
     const label = (text: Readonly<Record<string, string>> | undefined, name: string): string =>
       text?.['en'] ?? name;
     const shown = (field: FieldDescription, value: string): string =>
-      withFormPart(field, (part, one) => part.shown(one, value, label, en));
+      withFormPart(field, (part, one) => part.shown(one, value, label, en, moment));
     const status: FieldDescription = {
       ...every,
       type: 'enum',
