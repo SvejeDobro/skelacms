@@ -493,6 +493,72 @@ describe('the validator and the builder agree on names (ADR 0120)', () => {
   });
 });
 
+describe('a json field (ADR 0151, 0176)', () => {
+  const events = defineCollection({
+    schemaVersion: 1,
+    id: 'col_dddddddd',
+    name: 'events',
+    labels: { singular: { en: 'Event' }, plural: { en: 'Events' } },
+    drafts: true,
+    graphql: { typeName: 'Event' },
+    fields: {
+      name: { id: 'fld_ddddddde', type: 'text', maxLength: 100 },
+      payload: { id: 'fld_dddddddf', type: 'json', required: true },
+      extra: { id: 'fld_dddddddg', type: 'json', maxBytes: 100 },
+      secret: { id: 'fld_dddddddh', type: 'json', private: true },
+    },
+  });
+  const of = (api: GraphqlApi) => buildSchema({ api, collections: [events], resolvers: nothing });
+  const typeOf = (schema: typeof delivery, type: string, field: string): string =>
+    String(
+      (schema.getType(type) as GraphQLObjectType | GraphQLInputObjectType).getFields()[field]?.type,
+    );
+
+  test('the definitions are valid, and both schemas are', () => {
+    expect(validateCollections([events], { locales: ['en'] })).toEqual([]);
+    expect(validateSchema(of('delivery'))).toEqual([]);
+    expect(validateSchema(of('admin'))).toEqual([]);
+  });
+
+  test('is the one scalar JSON where it is read and where it is written: a scalar has no input of its own', () => {
+    const schema = of('admin');
+    // Never non-null in what is read: a draft may lack what a publish requires.
+    expect(typeOf(schema, 'Event', 'payload')).toBe('JSON');
+    expect(typeOf(schema, 'Event', 'extra')).toBe('JSON');
+    expect(typeOf(schema, 'EventCreateInput', 'payload')).toBe('JSON');
+    expect(typeOf(schema, 'EventUpdateInput', 'secret')).toBe('JSON');
+    expect(printSchema(schema).match(/^scalar JSON$/gm)).toHaveLength(1);
+    expect(printSchema(schema)).not.toContain('JSONInput');
+  });
+
+  test('its filter asks whether the field has a value, and nothing else', () => {
+    const schema = of('delivery');
+    expect(typeOf(schema, 'EventFilter', 'payload')).toBe('JsonFilter');
+    expect(fieldsOf(schema, 'JsonFilter')).toEqual(['null']);
+    expect(typeOf(schema, 'JsonFilter', 'null')).toBe('Boolean');
+    // No operator takes a value of the scalar.
+    expect(printSchema(schema)).not.toMatch(/(eq|ne|in|contains): \[?JSON/);
+  });
+
+  test('no list is sorted by it', () => {
+    for (const api of ['delivery', 'admin'] as const) {
+      expect(valuesOf(of(api), 'EventSortField')).toContain('name');
+      expect(valuesOf(of(api), 'EventSortField')).not.toContain('payload');
+      expect(valuesOf(of(api), 'EventSortField')).not.toContain('extra');
+    }
+  });
+
+  test('a private json field is nowhere in the delivery schema', () => {
+    expect(printSchema(of('delivery'))).not.toContain('secret');
+    expect(printSchema(of('admin'))).toContain('secret: JSON');
+  });
+
+  test('a schema without a json field has neither the scalar nor its filter', () => {
+    expect(printSchema(delivery)).not.toContain('JSON');
+    expect(printSchema(delivery)).not.toContain('JsonFilter');
+  });
+});
+
 describe('a field whose value is an object (ADR 0149, 0168)', () => {
   const offers = defineCollection({
     schemaVersion: 1,

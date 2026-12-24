@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@internationalized/date": "3.12.4",
+    "@skelacms/json-text": "workspace:*",
     "@skelacms/sdk": "workspace:*",
     "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.171.0",

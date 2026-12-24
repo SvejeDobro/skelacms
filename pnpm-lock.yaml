@@ -224,6 +224,9 @@ importers:
       '@internationalized/date':
         specifier: 3.12.4
         version: 3.12.4
+      '@skelacms/json-text':
+        specifier: workspace:*
+        version: link:../json-text
       '@skelacms/sdk':
         specifier: workspace:*
         version: link:../sdk
@@ -297,6 +300,9 @@ importers:
       '@skelacms/core':
         specifier: workspace:*
         version: link:../core
+      '@skelacms/json-text':
+        specifier: workspace:*
+        version: link:../json-text
       graphql:
         specifier: 16.15.0
         version: 16.15.0

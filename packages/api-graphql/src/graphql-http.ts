@@ -32,6 +32,7 @@ import {
   rowsOf,
   RULE_OF_AN_ERROR,
 } from './engine.ts';
+import { JSON_LITERAL_FAULTS, jsonLiteralFaultOf } from './field-types/json.ts';
 
 // GraphQL over HTTP, as ADR 0124 and 0126 of the plan repository have it:
 // the media type, the reading of a request, the statuses and the shape of
@@ -257,6 +258,16 @@ function documentRefusals(
     const where = place?.argument === undefined ? '' : ` for the argument "${place.argument}"`;
     const expected =
       place?.type === undefined ? 'the type its place takes' : `the type "${place.type}"`;
+    // A refusal of the scalar JSON says why, in one of its fixed sentences
+    // (ADR 0176); its own message is not passed on either.
+    const fault = jsonLiteralFaultOf(error);
+    if (fault !== undefined) {
+      return {
+        message: `A value written in the document${where} is not a value of ${expected}: ${JSON_LITERAL_FAULTS[fault]}.`,
+        ...located(error),
+        rule,
+      };
+    }
     return {
       message:
         value.kind === Kind.OBJECT_FIELD
