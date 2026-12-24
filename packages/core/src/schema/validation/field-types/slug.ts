@@ -92,4 +92,5 @@ export const slugValidation: ValidationPart<'slug'> = {
   isSearchable: true,
   // Every slug has a limit, and none is above the longest sortable text (ADR 0071).
   isSortableAsWritten: () => true,
+  canBeTitle: true,
 };

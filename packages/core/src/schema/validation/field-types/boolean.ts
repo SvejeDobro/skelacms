@@ -40,4 +40,5 @@ export const booleanValidation: ValidationPart<'boolean'> = {
   takesIndex: () => false,
   isSearchable: false,
   isSortableAsWritten: () => true,
+  canBeTitle: true,
 };

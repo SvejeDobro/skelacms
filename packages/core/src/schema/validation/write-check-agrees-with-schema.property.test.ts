@@ -19,8 +19,10 @@ import { writeDescriptionSchema } from '../write-description-schema.ts';
 // Left out, because JSON Schema does not express it and only the data layer
 // checks it: the size in bytes, NUL characters and lone surrogates,
 // `required`, read-only fields, dates that do not exist or are outside
-// their limits, the limits of a decimal, and the range and the limits of an
-// amount of money. The generators below stay clear of all of them.
+// their limits, the limits of a decimal, the range and the limits of an
+// amount of money, and of a json value everything below its top: the keys
+// that are never accepted, the depth, the numbers and the size. The
+// generators below stay clear of all of them.
 
 /**
  * Patterns that cannot backtrack. Never a generated one.
@@ -78,6 +80,8 @@ const field: fc.Arbitrary<Omit<FieldDefinition, 'id'>> = fc.oneof(
     .integer({ min: 1, max: 4 })
     .chain((precision) => fc.tuple(fc.constant(precision), fc.integer({ min: 0, max: precision })))
     .map(([precision, scale]) => ({ type: 'decimal' as const, precision, scale })),
+  // Of a json value the schema states the top: an object or a list.
+  fc.constant({ type: 'json' as const }),
   // One currency or several, and no limits: JSON Schema states none.
   fc
     .uniqueArray(fc.constantFrom('EUR', 'JPY', 'BHD'), { minLength: 1, maxLength: 3 })
@@ -230,6 +234,8 @@ const money = fc.record(
   { requiredKeys: [] },
 );
 
+const NEVER_KEYS = ['__proto__', 'constructor', 'prototype'] as const;
+
 const value = fc.oneof(
   { weight: 6, arbitrary: text },
   { weight: 3, arbitrary: money },
@@ -246,7 +252,12 @@ const value = fc.oneof(
       fc.constantFrom('5', '-1', '0', '5.0'),
       fc.boolean(),
       fc.array(fc.string(), { maxLength: 2 }),
-      fc.dictionary(fc.string(), fc.string(), { maxKeys: 2 }),
+      // Without the three keys a json value never has: the schema does not state them.
+      fc
+        .dictionary(fc.string(), fc.string(), { maxKeys: 2 })
+        .filter((object) => NEVER_KEYS.every((key) => !Object.hasOwn(object, key))),
+      // What a json field takes and no other does: empty, nested, and mixed.
+      fc.constantFrom<unknown>({}, [], [[]], { a: [1, { b: null }], c: true }, [1.5, 'x', null]),
     ),
   },
 );

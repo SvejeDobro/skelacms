@@ -76,4 +76,5 @@ export const enumValidation: ValidationPart<'enum'> = {
   isSearchable: false,
   // No value of an enum is longer than a sortable text (`MAX_ENUM_VALUE_LENGTH`).
   isSortableAsWritten: () => true,
+  canBeTitle: true,
 };

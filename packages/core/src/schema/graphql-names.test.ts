@@ -173,6 +173,24 @@ describe('a clash of names', () => {
   });
 });
 
+describe('the scalar of a json value and its filter (ADR 0176)', () => {
+  test('are taken names', () => {
+    for (const name of ['JSON', 'JsonFilter']) {
+      expect(TAKEN_GRAPHQL_TYPE_NAMES, name).toContain(name);
+    }
+    expect(SHARED_GRAPHQL_TYPES.scalars).toEqual({ json: 'JSON' });
+  });
+
+  test.each([
+    [{ name: 'events', graphql: { typeName: 'JSON' } }, 'graphql.typeName'],
+    // "Json" + "Filter" is the filter of the scalar.
+    [{ name: 'json' }, 'name'],
+    [{ name: 'events', graphql: { typeName: 'Json' } }, 'graphql.typeName'],
+  ])('a collection whose types would have one of them is refused: %j', (collection, path) => {
+    expect(graphqlNameClashes([collection]).map((clash) => clash.path)).toEqual([path]);
+  });
+});
+
 describe('the types of a value that is an object (ADR 0149, 0168)', () => {
   test('are taken names: of money, its type, its input and the filters of its parts', () => {
     for (const name of [

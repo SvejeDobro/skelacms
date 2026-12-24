@@ -50,4 +50,10 @@ export interface ValidationPart<Type extends FieldType> {
    * is assumed.
    */
   readonly isSortableAsWritten: (field: Readonly<Record<string, unknown>>) => boolean;
+  /**
+   * Whether a field of this type can be the `titleField` of its
+   * collection: whether its value is a line an editor reads a document by
+   * (ADR 0151).
+   */
+  readonly canBeTitle: boolean;
 }

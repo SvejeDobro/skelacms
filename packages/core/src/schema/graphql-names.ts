@@ -1,6 +1,7 @@
 import {
   GRAPHQL_FILTER_NAMES,
   GRAPHQL_PART_FILTER_NAMES,
+  GRAPHQL_SCALAR_NAMES,
   GRAPHQL_VALUE_NAMES,
 } from './field-types/schema-parts.ts';
 
@@ -52,6 +53,8 @@ export const SHARED_GRAPHQL_TYPES = {
   },
   /** For a field type whose value is an object: its type in a document, and its input (ADR 0149). */
   values: GRAPHQL_VALUE_NAMES,
+  /** For a field type whose value is a scalar of our own (ADR 0176). */
+  scalars: GRAPHQL_SCALAR_NAMES,
 } as const;
 
 /** Names of types a collection may not produce: GraphQL's own, the roots, and ours. */
@@ -68,6 +71,7 @@ export const TAKEN_GRAPHQL_TYPE_NAMES: readonly string[] = [
   SHARED_GRAPHQL_TYPES.documentStatus,
   ...Object.values(SHARED_GRAPHQL_TYPES.filters),
   ...Object.values(SHARED_GRAPHQL_TYPES.values).flatMap(({ output, input }) => [output, input]),
+  ...Object.values(SHARED_GRAPHQL_TYPES.scalars),
 ];
 
 export const MAX_GRAPHQL_TYPE_NAME_LENGTH = 60;

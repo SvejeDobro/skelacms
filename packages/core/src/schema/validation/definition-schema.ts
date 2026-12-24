@@ -21,6 +21,7 @@ import { DecimalFieldSchema } from './field-types/decimal.ts';
 import { EnumFieldSchema } from './field-types/enum.ts';
 import { SlugFieldSchema } from './field-types/slug.ts';
 import { IntegerFieldSchema } from './field-types/integer.ts';
+import { JsonFieldSchema } from './field-types/json.ts';
 import { MoneyFieldSchema } from './field-types/money.ts';
 import { TextFieldSchema } from './field-types/text.ts';
 
@@ -38,6 +39,7 @@ export const FieldDefinitionSchema = Type.Union([
   DecimalFieldSchema,
   BooleanFieldSchema,
   MoneyFieldSchema,
+  JsonFieldSchema,
 ]);
 
 const fieldName = Type.String({ description: 'the name of a field' });

@@ -161,6 +161,25 @@ export interface MoneyField extends FieldBase {
 }
 
 /**
+ * A value of a json field, as it travels in both APIs (plan repository,
+ * ADR 0151, 0174): a JSON object or a JSON list, with anything of JSON
+ * inside. Nothing says what is in it.
+ */
+export type JsonValue = Readonly<Record<string, unknown>> | readonly unknown[];
+
+export interface JsonField extends FieldBase {
+  readonly type: 'json';
+  /**
+   * The largest value, in UTF-8 bytes of its JSON text without spaces: a
+   * whole number from 1 to 65 536, and 65 536 without it (plan repository,
+   * ADR 0174). **The whole value is public or private, never a part of it**
+   * (ADR 0151). `index` and `unique` are refused for this type, and it
+   * takes no `default`.
+   */
+  readonly maxBytes?: number;
+}
+
+/**
  * Every field type the core knows, by name (plan repository, ADR 0146).
  *
  * **This is the one list.** A new type gets a line here, and the compiler
@@ -179,6 +198,7 @@ export interface FieldDefinitionByType {
   readonly decimal: DecimalField;
   readonly boolean: BooleanField;
   readonly money: MoneyField;
+  readonly json: JsonField;
 }
 
 export type FieldType = keyof FieldDefinitionByType;

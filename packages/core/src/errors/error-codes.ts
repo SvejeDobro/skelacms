@@ -81,6 +81,8 @@ export const ERROR_CODES = {
   CONFIG_DEFAULT_SORT_NOT_SORTABLE: 'CONFIG_DEFAULT_SORT_NOT_SORTABLE',
   /** `titleField` names a private field, and the title of a document is shown wherever the document is. */
   CONFIG_PRIVATE_TITLE_FIELD: 'CONFIG_PRIVATE_TITLE_FIELD',
+  /** `titleField` names a field of a type whose value is no line of text to read a document by: a json field. */
+  CONFIG_TITLE_FIELD_TYPE: 'CONFIG_TITLE_FIELD_TYPE',
   /** An enum has no options. */
   CONFIG_ENUM_WITHOUT_OPTIONS: 'CONFIG_ENUM_WITHOUT_OPTIONS',
   /** Two options of an enum have the same value. */
