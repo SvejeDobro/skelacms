@@ -138,17 +138,18 @@ CI runs the command twice on every pull request (`.github/workflows/dev-scripts.
 
 A pnpm workspace.
 
-| Path                     | Package                   | Contains                                                                                                                | May depend on                              |
-| ------------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `packages/core`          | `@skelacms/core`          | Schema and its validation, data layer, hooks, publishing, migrations, the startup checks, the error catalogue           | no workspace package                       |
-| `packages/schema-source` | `@skelacms/schema-source` | Source check of definition files, for the CLI and the schema builder                                                    | `core`                                     |
-| `packages/cli`           | `@skelacms/cli`           | The `skelacms` command line tool                                                                                        | `core`, `schema-source`                    |
-| `packages/api-rest`      | `@skelacms/api-rest`      | REST API                                                                                                                | `core`                                     |
-| `packages/server`        | `@skelacms/server`        | The HTTP server: the one Fastify instance, logging, errors as responses, the built admin, the command `skelacms-server` | `core`, `api-rest`, `api-graphql`, `admin` |
-| `packages/api-graphql`   | `@skelacms/api-graphql`   | GraphQL API                                                                                                             | `core`                                     |
-| `packages/sdk`           | `@skelacms/sdk`           | Typed clients: of the admin API today                                                                                   | types from `core` only                     |
-| `packages/admin`         | `@skelacms/admin`         | Admin application                                                                                                       | `sdk`, types from `core`                   |
-| `plugins/*`              | `@skelacms/plugin-*`      | Tier 2 plugins                                                                                                          | `core`, `sdk`, `admin`                     |
+| Path                     | Package                   | Contains                                                                                                                | May depend on                                           |
+| ------------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `packages/core`          | `@skelacms/core`          | Schema and its validation, data layer, hooks, publishing, migrations, the startup checks, the error catalogue           | no workspace package                                    |
+| `packages/schema-source` | `@skelacms/schema-source` | Source check of definition files, for the CLI and the schema builder                                                    | `core`                                                  |
+| `packages/cli`           | `@skelacms/cli`           | The `skelacms` command line tool                                                                                        | `core`, `schema-source`                                 |
+| `packages/api-rest`      | `@skelacms/api-rest`      | REST API                                                                                                                | `core`, `json-text`                                     |
+| `packages/server`        | `@skelacms/server`        | The HTTP server: the one Fastify instance, logging, errors as responses, the built admin, the command `skelacms-server` | `core`, `api-rest`, `api-graphql`, `admin`, `json-text` |
+| `packages/api-graphql`   | `@skelacms/api-graphql`   | GraphQL API                                                                                                             | `core`, `json-text`                                     |
+| `packages/sdk`           | `@skelacms/sdk`           | Typed clients: of the admin API today                                                                                   | types from `core` only                                  |
+| `packages/admin`         | `@skelacms/admin`         | Admin application                                                                                                       | `sdk`, `json-text`, types from `core`                   |
+| `packages/json-text`     | `@skelacms/json-text`     | The scan of JSON text before it is parsed: its depth, and whether each number is read back as written (ADR 0175, 0178)  | nothing: no package, no module of Node                  |
+| `plugins/*`              | `@skelacms/plugin-*`      | Tier 2 plugins                                                                                                          | `core`, `sdk`, `admin`                                  |
 
 Rules, enforced by `pnpm boundaries` (dependency-cruiser):
 
@@ -157,6 +158,8 @@ Rules, enforced by `pnpm boundaries` (dependency-cruiser):
 - The SDK contains no server code, because it runs in browsers. It imports types from `core` and nothing else, no module of Node, and lint holds it to `fetch`, `URL` and `AbortSignal` (ADR 0134).
 - **Only the tests of the server import the SDK.** The client is tested against the server as the command starts it, and the SDK may not depend on the server, so that test lives in `packages/server`. No other file of the server imports the SDK.
 - The admin reaches the server only through the SDK.
+- **`json-text` imports nothing but its own files,** no package and no module of Node, because the server and the browser both run it (ADR 0178). **Four packages import it, each directly:** the server, `api-rest`, `api-graphql` and the admin. The core does not (it is handed values, not text), and the SDK does not and does not hand it on.
+- **The SDK and `json-text` have no `dependencies`** in their `package.json`, nor peer or optional ones: whoever installs one of them installs nothing else. What they need for types or tests is a development dependency. `pnpm pack:check` fails on either with one (`WITHOUT_DEPENDENCIES` in `scripts/pack/policy.ts`).
 - **Only `packages/admin/src/app/ui` imports React Aria** (ADR 0131); see "The admin application".
 - **The server imports one thing from the admin: where its built files are** and the hashes of the styles the component library writes into a page (`packages/admin/src/index.ts`; ADR 0129, 0130). That file is for Node and holds nothing of the application. The application is `packages/admin/src/app`, which is for browsers, has a `tsconfig.json` of its own with the DOM types, and is what Vite builds.
 - Packages never depend on plugins. Plugins never depend on each other or on the API packages.
@@ -266,14 +269,15 @@ The policy is ADR 0039 in the plan repository. `pnpm licenses:check` enforces it
 - A library with a narrow job (mail, image processing, a job queue) sits behind our own interface. Only its adapter imports it, and a rule in `.dependency-cruiser.cjs` says so. The rule is added in the pull request that adds the library. Today: envelop and the armor plugins in `packages/api-graphql/src/engine.ts`, `secure-json-parse` in `packages/api-rest/src/read-parameters.ts`, `@fastify/rate-limit` in `rate-limit.ts` and `build-server.ts` of the server.
 - Foundation libraries are confined to the layer that owns them:
 
-  | Library                                    | May be imported in                                   |
-  | ------------------------------------------ | ---------------------------------------------------- |
-  | `pg`, Kysely                               | `packages/core/src/data`                             |
-  | Fastify                                    | the API packages and the server                      |
-  | graphql-js                                 | `packages/api-graphql`                               |
-  | React                                      | `packages/admin`                                     |
-  | TypeBox, Ajv                               | the validation layer of `core`, and the API packages |
-  | the TypeScript compiler API (`typescript`) | `packages/schema-source`                             |
+  | Library                                    | May be imported in                                               |
+  | ------------------------------------------ | ---------------------------------------------------------------- |
+  | `pg`, Kysely                               | `packages/core/src/data`                                         |
+  | Fastify                                    | the API packages and the server                                  |
+  | graphql-js                                 | `packages/api-graphql`                                           |
+  | React                                      | `packages/admin`                                                 |
+  | TypeBox, Ajv                               | the validation layer of `core`, and the API packages             |
+  | `secure-json-parse`                        | `read-parameters.ts` of `api-rest`, `read-body.ts` of the server |
+  | the TypeScript compiler API (`typescript`) | `packages/schema-source`                                         |
 
 - Types of foundation libraries never appear in a package's public API. A plugin sees our types only. The one exception is React in the admin plugin API. No API package uses TypeBox or Ajv today: a request is read by hand and checked by the data layer ("Validation at the boundaries").
 - Adding a foundation library, or widening where one may be imported, needs an ADR.
@@ -503,6 +507,10 @@ What has no single file follows a list of places instead:
   - Until it has a login (ADR 0095, 0111) the admin API answers only to a `Host` header that names this machine or one of the hosts in `SKELACMS_ALLOWED_HOSTS`. The check is never off: with `SKELACMS_UNSAFE_ADMIN_WITHOUT_LOGIN_ON_NETWORK` the server does not start without that list, and without the unsafe setting the list is refused.
   - The limits are the constants of `LIMITS`: a body of the admin API 4 MB, of the delivery API 64 kB, a path parameter 100 characters, 30 seconds to receive a request. A route does not raise them.
   - What is no HTTP (Node's `clientError`) is answered as a problem too, and logged as a request without a route.
+- **The body of a request is parsed by the server, in `packages/server/src/read-body.ts`** (ADR 0175, 0178), for every route, REST and GraphQL. The framework reads the body within the limit of its route and hands the text over. Then, in this order:
+  - the text is scanned once (`scanJsonText` of `@skelacms/json-text`): it nests at most 32 deep, and each of its numbers is read back as it was written. `1e400`, `9007199254740993` and `1.0000000000000001` are refused, because a double carries none of them; `1e2`, `0.10` and `-0` pass. The refusals are `400`, `VALIDATION_FAILED`, at `body`, with the rules `depth` and `number`, and never repeat a number;
+  - the text is parsed by `secure-json-parse`, which refuses `__proto__` and `constructor` at every depth.
+  - **Never give `JSON.parse` a reviver on what a client sent:** a reviver is called recursively, so some kilobytes of brackets end in a `RangeError`, and it is some twenty times slower than the parser. The scan has no recursion and builds nothing; it is no parser, and never the one to say that a text is JSON.
 
 ### The delivery API
 
@@ -523,7 +531,7 @@ What has no single file follows a list of places instead:
 - **A REST controller is a translation and nothing else** (`packages/api-rest`, ADR 0099, 0110): parameters to a query, a document to a body. It holds no rule about documents and decides nothing about what a client sees:
   - What it may not decide it gets from the server when its routes are mounted (`restApis` in `packages/server/src/rest-apis.ts`): who a request acts as, and `refuse`, the error for a request the HTTP layer refuses. Everything else it throws on, and the server answers it.
   - A parameter that is not known, or is given twice, is refused; nothing is ignored or merged. A refusal of the HTTP layer never repeats a name or a value the client wrote.
-  - `filter` in a URL is parsed by `secure-json-parse`, after its length is checked, and goes to the data layer and nowhere else.
+  - `filter` in a URL is parsed by `secure-json-parse`, after its length is checked and its text is scanned as that of a body is (`scanJsonText`; ADR 0178), and goes to the data layer and nowhere else. A `GET` and a search refuse the same filter, one at `query.filter` and one at `body`.
   - The version of a save or a publish comes from `If-Match` through `versionOf`: exactly one strong tag. Without the header the answer is 428; a conflict is answered with the `ETag` of the current version.
   - The body of a create and of an update is passed to the data layer as it came. A controller adds nothing to it and removes nothing from it. A request that takes no body refuses one.
   - The object the framework parses a query string into has a prototype of its own. Read it with `Object.entries`; a test for a "plain object" reads it as empty.

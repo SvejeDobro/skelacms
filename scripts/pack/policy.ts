@@ -23,6 +23,39 @@ export function filesProblems(name: string, files: unknown): string[] {
   );
 }
 
+/**
+ * The packages that are installed with nothing else (plan repository, ADR
+ * 0134, 0178): the SDK, which a project installs into a browser
+ * application, and the scan of JSON text, which the admin bundles. A
+ * dependency of either is installed by everyone who installs it, so their
+ * package.json has no "dependencies" at all. What they need for types or
+ * for tests is a development dependency.
+ */
+export const WITHOUT_DEPENDENCIES = ['packages/json-text', 'packages/sdk'] as const;
+
+/** What is wrong with the dependencies of a package.json, as sentences: for a package that must have none. */
+export function dependencyProblems(name: string, manifest: unknown): string[] {
+  if (!(WITHOUT_DEPENDENCIES as readonly string[]).includes(name)) return [];
+  if (typeof manifest !== 'object' || manifest === null) {
+    return [`${name} has a package.json that is no object.`];
+  }
+  return [
+    'dependencies',
+    'peerDependencies',
+    'optionalDependencies',
+    'bundledDependencies',
+    'bundleDependencies',
+  ]
+    .filter((key) => {
+      const value: unknown = (manifest as Record<string, unknown>)[key];
+      return value !== undefined;
+    })
+    .map(
+      (key) =>
+        `${name} has "${key}" in its package.json. It is installed with nothing else (scripts/pack/policy.ts): what it needs for types or tests is a development dependency.`,
+    );
+}
+
 /** The relative modules a source text imports: `from './x.ts'`, `import('./x.ts')`, `import './x.css'`. */
 export function relativeImportsOf(source: string): string[] {
   return [

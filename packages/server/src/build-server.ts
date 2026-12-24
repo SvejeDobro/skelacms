@@ -42,6 +42,7 @@ import {
   rateLimited,
   refuse,
 } from './problem.ts';
+import { readJsonBody } from './read-body.ts';
 import { clientKeyOf, RATE_LIMIT_KEYS, RATE_LIMIT_WINDOW_MS } from './rate-limit.ts';
 
 declare module 'fastify' {
@@ -227,6 +228,16 @@ export function createInstance(
   // A body is accepted as application/json and as nothing else (ADR 0095,
   // 0101): the parser for text/plain that the framework registers is removed.
   app.removeContentTypeParser('text/plain');
+  // The parser of JSON is ours (ADR 0175, 0178): the framework reads the
+  // body, within the limit of the route, and hands the text over.
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {
+    try {
+      done(null, readJsonBody(typeof body === 'string' ? body : body.toString('utf8')));
+    } catch (error) {
+      done(error instanceof Error ? error : new Error('The body could not be read.'), undefined);
+    }
+  });
 
   app.decorateRequest('actor', null);
   app.decorateRequest('startedAt', 0);

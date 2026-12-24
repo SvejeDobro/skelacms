@@ -56,3 +56,7 @@ A mutation that the data layer refuses is still an operation that ran, so its st
 ```
 
 The statuses that are not `200` mean the operation did not run at all (`400`, `422`) or may be sent again (`503` with `Retry-After`).
+
+## The body of a request is read before the document
+
+A request is JSON, and its body passes the same two rules as every body of the server before anything of GraphQL looks at it. A number that a double does not carry exactly as it was written (`9007199254740993`, `1.0000000000000001`, `1e400`), anywhere in the body, so also in `variables`, and a body that nests more than 32 levels deep, are answered with `400` as `application/problem+json`, with the code `VALIDATION_FAILED` and the rule `number` or `depth`. That answer is no GraphQL response: it has no `errors` and no `data`, whatever `Accept` asked for, as for a body that is no JSON.

@@ -26,11 +26,12 @@ module.exports = {
     },
     {
       name: 'api-depends-only-on-core',
-      comment: 'REST and GraphQL sit on the core and know nothing about each other or the admin.',
+      comment:
+        'REST and GraphQL sit on the core and know nothing about each other or the admin. Beside the core they import the scan of JSON text (ADR 0178), which has no dependency.',
       severity: 'error',
       from: { path: '^packages/api-(rest|graphql)/' },
       // Its own files are its own: the group is "rest" or "graphql".
-      to: { path: '^(packages/(?!core/)|plugins/)', pathNot: '^packages/api-$1/' },
+      to: { path: '^(packages/(?!(core|json-text)/)|plugins/)', pathNot: '^packages/api-$1/' },
     },
     {
       name: 'api-packages-are-independent',
@@ -91,13 +92,15 @@ module.exports = {
     {
       name: 'server-depends-only-on-core-and-the-apis',
       comment:
-        'ADR 0092, 0129: the server owns the one Fastify instance, mounts what the API packages export and serves the built admin. It does not depend on the CLI or the source check.',
+        'ADR 0092, 0129, 0178: the server owns the one Fastify instance, mounts what the API packages export, serves the built admin and parses the body of a request, whose text it scans first. It does not depend on the CLI or the source check.',
       severity: 'error',
       from: { path: '^packages/server/' },
       // The SDK is named in the next rule: only tests reach it.
       // The admin is named for the place of its built files (ADR 0129): its
       // entry point says where they are, and holds nothing of the application.
-      to: { path: '^(packages/(?!(server|core|api-rest|api-graphql|sdk|admin)/)|plugins/)' },
+      to: {
+        path: '^(packages/(?!(server|core|api-rest|api-graphql|sdk|admin|json-text)/)|plugins/)',
+      },
     },
     {
       name: 'only-the-tests-of-the-server-use-the-sdk',
@@ -133,6 +136,22 @@ module.exports = {
       },
     },
     {
+      name: 'json-text-imports-nothing',
+      comment:
+        'ADR 0178: the scan of JSON text runs on the server and in the browser. It imports nothing but its own files: no package of the workspace, no package of npm, no module of Node. Its tests may.',
+      severity: 'error',
+      from: { path: '^packages/json-text/src/', pathNot: TEST_CODE },
+      to: { pathNot: '^packages/json-text/src/' },
+    },
+    {
+      name: 'json-text-only-where-text-of-a-request-is-read',
+      comment:
+        'ADR 0178: four packages read JSON that a client or an editor wrote, and each imports the scan itself: the server (a body), the REST API (a filter in a URL), the GraphQL API (a literal of the scalar JSON) and the admin (what an editor typed). The core is handed values, and the SDK stays without dependencies.',
+      severity: 'error',
+      from: { pathNot: '^packages/(json-text|server|api-rest|api-graphql|admin)/' },
+      to: { path: '^packages/json-text/' },
+    },
+    {
       name: 'sdk-uses-nothing-of-node',
       comment:
         'ADR 0134: the SDK runs in browsers. No module of Node, with or without "node:". Its tests may.',
@@ -142,11 +161,12 @@ module.exports = {
     },
     {
       name: 'admin-talks-through-the-sdk',
-      comment: 'The admin is a client. It reaches the server only through the SDK.',
+      comment:
+        'The admin is a client. It reaches the server only through the SDK. The one other package it runs is the scan of JSON text (ADR 0178), which has no dependency and nothing of Node.',
       severity: 'error',
       from: { path: '^packages/admin/' },
       to: {
-        path: '^(packages/(?!(admin|sdk)/)|plugins/)',
+        path: '^(packages/(?!(admin|sdk|json-text)/)|plugins/)',
         dependencyTypesNot: ['type-only'],
       },
     },
@@ -237,11 +257,11 @@ module.exports = {
       to: { path: 'node_modules/(react|react-dom)/' },
     },
     {
-      name: 'json-parser-only-where-a-filter-is-read',
+      name: 'json-parser-only-where-json-of-a-request-is-read',
       comment:
-        'ADR 0039, 0099: a library with a narrow job is imported by one module of ours. The parser of the JSON of a filter is read-parameters.ts.',
+        'ADR 0039, 0099, 0175: a library with a narrow job is imported by the modules that own it. The parser of the JSON of a filter is read-parameters.ts, and that of a body is read-body.ts of the server. Each calls the scan of the text first (ADR 0178).',
       severity: 'error',
-      from: { pathNot: '^packages/api-rest/src/read-parameters\\.ts$' },
+      from: { pathNot: '^packages/(api-rest/src/read-parameters|server/src/read-body)\\.ts$' },
       to: { path: 'node_modules/secure-json-parse/' },
     },
     {

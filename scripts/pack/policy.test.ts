@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  dependencyProblems,
   entryPointsOf,
   filesProblems,
   relativeImportsOf,
@@ -131,5 +132,46 @@ describe('a file that only tests import', () => {
         ].join('\n'),
       ),
     ).toEqual(['./a.ts', '../b/b.ts', './c.ts', './d.ts', './e.css', './f.ts']);
+  });
+});
+
+describe('a package that is installed with nothing else (ADR 0134, 0178)', () => {
+  test('the SDK and the scan of JSON text are the two', async () => {
+    const { WITHOUT_DEPENDENCIES } = await import('./policy.ts');
+    expect([...WITHOUT_DEPENDENCIES]).toEqual(['packages/json-text', 'packages/sdk']);
+  });
+
+  test('with development dependencies alone it passes', () => {
+    expect(
+      dependencyProblems('packages/sdk', {
+        name: 'x',
+        devDependencies: { '@skelacms/core': 'workspace:*' },
+      }),
+    ).toEqual([]);
+    expect(dependencyProblems('packages/json-text', { name: 'x' })).toEqual([]);
+  });
+
+  test.each([
+    'dependencies',
+    'peerDependencies',
+    'optionalDependencies',
+    'bundledDependencies',
+    'bundleDependencies',
+  ])('with "%s" it does not, also when the list is empty', (key) => {
+    for (const value of [{ '@skelacms/core': 'workspace:*' }, {}]) {
+      const problems = dependencyProblems('packages/sdk', { name: 'x', [key]: value });
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain(`"${key}"`);
+    }
+  });
+
+  test('every other package may have dependencies', () => {
+    expect(dependencyProblems('packages/server', { dependencies: { fastify: '5.0.0' } })).toEqual(
+      [],
+    );
+  });
+
+  test('a package.json that is no object is a problem, never a pass', () => {
+    expect(dependencyProblems('packages/sdk', null)).toHaveLength(1);
   });
 });
