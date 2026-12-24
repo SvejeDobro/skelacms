@@ -119,6 +119,35 @@ describe('the registry of the SDK', () => {
     expect(isFieldDescription({ ...every, type: 'date', somethingNew: 1 })).toBe(true);
   });
 
+  test('a money field says its currencies, each with a code and a small whole number of decimals (ADR 0169)', () => {
+    const money = (currencies: unknown, more: object = {}): boolean =>
+      isFieldDescription({ ...every, type: 'money', currencies, ...more });
+    const eur = { code: 'EUR', decimals: 2 };
+
+    expect(money([eur])).toBe(true);
+    expect(money([eur, { code: 'JPY', decimals: 0 }, { code: 'BHD', decimals: 3 }])).toBe(true);
+    expect(money([eur], { min: '0', max: '99999999' })).toBe(true);
+    // A field without a currency is no field a form can show.
+    expect(money([])).toBe(false);
+    expect(money(undefined)).toBe(false);
+    expect(money('EUR')).toBe(false);
+    expect(money(['EUR'])).toBe(false);
+    // The decimals move a price by a power of ten: they are held to what a currency can have.
+    for (const decimals of [undefined, '2', 2.5, -1, 5, 100, Number.NaN, null]) {
+      expect(money([{ code: 'EUR', decimals }]), String(decimals)).toBe(false);
+    }
+    for (const code of [undefined, 978, 'eur', 'EURO', 'EU', '', 'E R']) {
+      expect(money([{ code, decimals: 2 }]), String(code)).toBe(false);
+    }
+    // The limits are text, as every amount is.
+    expect(money([eur], { min: 0 })).toBe(false);
+    expect(money([eur], { max: 100 })).toBe(false);
+    // And what belongs to another type is refused.
+    expect(money([eur], { options: [] })).toBe(false);
+    expect(money([eur], { precision: 6, scale: 2 })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'text', currencies: [eur] })).toBe(false);
+  });
+
   test('a type this SDK does not know, or no object, is no description', () => {
     expect(isFieldDescription({ ...every, type: 'number' })).toBe(false);
     expect(isFieldDescription({ ...every })).toBe(false);
