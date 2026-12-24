@@ -2,8 +2,13 @@ import { fastify, type FastifyInstance } from 'fastify';
 import { defineCollection } from '@skelacms/core';
 import {
   getIntrospectionQuery,
+  GraphQLEnumType,
+  GraphQLInputObjectType,
+  GraphQLInt,
+  GraphQLList,
   GraphQLNonNull,
   GraphQLObjectType,
+  GraphQLScalarType,
   GraphQLSchema,
   GraphQLString,
 } from 'graphql';
@@ -521,6 +526,263 @@ describe('introspection has a depth of its own (ADR 0126)', () => {
     expect(three.status).toBe(422);
     expect(three.body.errors?.map((error) => [error.message, error.extensions['rule']])).toEqual([
       ['Maximum introspection depth exceeded', 'document'],
+    ]);
+  });
+});
+
+// graphql-js quotes what a client sent in the words of its errors. None of
+// those words leave: a password in a variable of the wrong type would be
+// stored with the answer. A schema with every kind of input, and a scalar
+// of its own that quotes the value in its error, as a careless one would.
+describe('no refusal repeats a value a client sent', () => {
+  const MARK = 'MARK-7f3a';
+  const NAME = 'MARK_7f3a';
+  const NUMBER = 73_407_341;
+  let app: FastifyInstance;
+  const noted: unknown[][] = [];
+
+  beforeAll(async () => {
+    app = fastify();
+    const Token = new GraphQLScalarType({
+      name: 'Token',
+      parseValue: (value) => {
+        throw new Error(`No token: ${JSON.stringify(value)}`);
+      },
+      parseLiteral: (node) => {
+        throw new Error(`No token: ${JSON.stringify(node)}`);
+      },
+    });
+    const Colour = new GraphQLEnumType({ name: 'Colour', values: { RED: {}, BLUE: {} } });
+    const Inner = new GraphQLInputObjectType({
+      name: 'Inner',
+      fields: { count: { type: new GraphQLNonNull(GraphQLInt) }, token: { type: Token } },
+    });
+    const Outer = new GraphQLInputObjectType({
+      name: 'Outer',
+      fields: {
+        inner: { type: Inner },
+        many: { type: new GraphQLList(new GraphQLNonNull(Inner)) },
+        colour: { type: Colour },
+      },
+    });
+    const schema = new GraphQLSchema({
+      query: new GraphQLObjectType({
+        name: 'Query',
+        fields: {
+          take: {
+            type: GraphQLString,
+            args: {
+              token: { type: Token },
+              colour: { type: Colour },
+              outer: { type: Outer },
+              id: { type: new GraphQLNonNull(GraphQLString) },
+            },
+            resolve: () => 'taken',
+          },
+        },
+      }),
+    });
+    graphqlPath({
+      schema,
+      introspection: false,
+      contextOf: () => ({}),
+      refuse: (status, path, rule) => Object.assign(new Error(rule), { statusCode: status, path }),
+      outcomeOf: () => ({ code: 'INTERNAL', message: 'Something failed.' }),
+      noteOutcome: (_reply, code, rule) => noted.push([code, rule]),
+      noteError: () => undefined,
+    })(app);
+    await app.ready();
+  });
+  afterAll(() => app.close());
+
+  const ask = async (body: unknown) => {
+    noted.length = 0;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/graphql',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify(body),
+    });
+    return {
+      status: response.statusCode,
+      text: response.body,
+      errors: (
+        JSON.parse(response.body) as {
+          errors?: { message: string; locations?: unknown; extensions: { rule?: string } }[];
+        }
+      ).errors,
+    };
+  };
+  const VARIABLES =
+    'query($token: Token, $colour: Colour, $outer: Outer, $id: String!) { take(token: $token, colour: $colour, outer: $outer, id: $id) }';
+
+  test.each<[string, unknown]>([
+    ['a scalar of ours, in a variable', { query: VARIABLES, variables: { id: 'a', token: MARK } }],
+    ['a scalar of ours, written', { query: `{ take(id: "a", token: "${MARK}") }` }],
+    [
+      'a scalar of ours, nested, in a variable',
+      { query: VARIABLES, variables: { id: 'a', outer: { inner: { count: 1, token: MARK } } } },
+    ],
+    [
+      'a scalar of ours, nested, written',
+      { query: `{ take(id: "a", outer: { inner: { count: 1, token: "${MARK}" } }) }` },
+    ],
+    ['an enum, in a variable', { query: VARIABLES, variables: { id: 'a', colour: NAME } }],
+    ['an enum, written', { query: `{ take(id: "a", colour: ${NAME}) }` }],
+    ['an enum, written as a text', { query: `{ take(id: "a", colour: "${MARK}") }` }],
+    [
+      'an enum, nested, in a variable',
+      { query: VARIABLES, variables: { id: 'a', outer: { colour: MARK } } },
+    ],
+    [
+      'an item of a list, in a variable',
+      {
+        query: VARIABLES,
+        variables: { id: 'a', outer: { many: [{ count: 1 }, { count: MARK }] } },
+      },
+    ],
+    [
+      'an item of a list, written',
+      { query: `{ take(id: "a", outer: { many: [{ count: 1 }, { count: "${MARK}" }] }) }` },
+    ],
+    [
+      'an input object that is a text, in a variable',
+      { query: VARIABLES, variables: { id: 'a', outer: MARK } },
+    ],
+    [
+      'an input object that is a number, written',
+      { query: `{ take(id: "a", outer: ${String(NUMBER)}) }` },
+    ],
+    [
+      'an input object with a field it does not have, in a variable',
+      { query: VARIABLES, variables: { id: 'a', outer: { secret: MARK } } },
+    ],
+    [
+      'an input object with a field it does not have, written',
+      { query: `{ take(id: "a", outer: { secret: "${MARK}" }) }` },
+    ],
+    [
+      'an input object without a field it requires, beside a value',
+      { query: VARIABLES, variables: { id: 'a', outer: { inner: { token: MARK } } } },
+    ],
+    ['the same, written', { query: `{ take(id: "a", outer: { inner: { token: "${MARK}" } }) }` }],
+    [
+      'null for a required argument, beside a value',
+      { query: `{ take(id: null, colour: ${NAME}) }` },
+    ],
+    [
+      'null for a required variable, beside a value',
+      { query: VARIABLES, variables: { id: null, token: MARK } },
+    ],
+    [
+      'a required variable left out, beside a value',
+      { query: VARIABLES, variables: { token: MARK } },
+    ],
+    [
+      'a text for a required variable of another kind',
+      { query: VARIABLES, variables: { id: NUMBER } },
+    ],
+    ['the name of an operation', { query: '{ take(id: "a") }', operationName: MARK }],
+    [
+      'two operations and no name, with a value in one',
+      { query: `query A { take(id: "${MARK}") } query B { take(id: "b") }` },
+    ],
+  ])('%s', async (_name, body) => {
+    const answer = await ask(body);
+
+    expect(answer.status).toBe(422);
+    expect(answer.errors?.length).toBeGreaterThan(0);
+    for (const mark of [MARK, NAME, String(NUMBER)]) expect(answer.text).not.toContain(mark);
+    expect(JSON.stringify(noted)).not.toContain('MARK');
+  });
+
+  test.each([
+    ['at a text', `{ take "${MARK}" }`],
+    ['at a number', `{ take ${String(NUMBER)} }`],
+    ['at a name', `{ take(id: "a") } ${NAME}`],
+    ['in a text that does not end', `{ take(id: "${MARK}) }`],
+    ['at a character GraphQL does not have', `{ take(id: "a") ? ${NAME} }`],
+  ])('a document that does not parse %s is answered with the place alone', async (_name, query) => {
+    const answer = await ask({ query });
+
+    expect(answer.status).toBe(400);
+    expect(answer.errors).toEqual([
+      {
+        message: 'The document is not GraphQL: it cannot be read from the place given.',
+        locations: [{ line: 1, column: expect.any(Number) as unknown }],
+        extensions: expect.objectContaining({ rule: 'syntax' }) as unknown,
+      },
+    ]);
+    for (const mark of [MARK, NAME, String(NUMBER)]) expect(answer.text).not.toContain(mark);
+  });
+
+  // These words are ours, so they are compared: they name the variable or
+  // the argument and the type that is expected, which is what a developer
+  // needs when the value is not shown.
+  test('a variable is named with its type and the place in it', async () => {
+    const answer = await ask({
+      query: VARIABLES,
+      variables: { id: 'a', outer: { many: [{ count: 1 }, { count: MARK }] } },
+    });
+
+    expect(answer.errors?.map((error) => [error.message, error.extensions.rule])).toEqual([
+      [
+        'The variable "$outer" is not a value of the type "Outer": see "outer.many.1.count", of the type "Int!".',
+        'operation',
+      ],
+    ]);
+    expect(answer.errors?.[0]?.locations).toEqual([{ line: 1, column: 39 }]);
+  });
+
+  test('every variable that is wrong is said, and one that was not given', async () => {
+    const answer = await ask({ query: VARIABLES, variables: { token: MARK, colour: MARK } });
+
+    expect(answer.errors?.map((error) => error.message)).toEqual([
+      'The variable "$token" is not a value of the type "Token".',
+      'The variable "$colour" is not a value of the type "Colour".',
+      'The variable "$id" of the type "String!" was not given.',
+    ]);
+  });
+
+  test('a value written in the document is named by its argument and the type its place takes', async () => {
+    const answer = await ask({
+      query: `{ take(id: "a", colour: ${NAME}, outer: { inner: { count: "${MARK}" }, secret: 1 }) }`,
+    });
+
+    expect(answer.errors?.map((error) => [error.message, error.extensions.rule])).toEqual([
+      [
+        'A value written in the document for the argument "colour" is not a value of the type "Colour".',
+        'document',
+      ],
+      [
+        'A value written in the document for the argument "outer" is not a value of the type "Int!".',
+        'document',
+      ],
+      [
+        'An input object written in the document for the argument "outer" has a field that the type "Outer" does not have.',
+        'document',
+      ],
+    ]);
+  });
+
+  test('which operation is meant is said without the name that was sent', async () => {
+    const two = 'query A { take(id: "a") } query B { take(id: "b") }';
+
+    expect((await ask({ query: two })).errors?.[0]?.message).toBe(
+      'The document has more than one operation: "operationName" says which one.',
+    );
+    expect((await ask({ query: two, operationName: MARK })).errors?.[0]?.message).toBe(
+      'The document has no operation of the name that "operationName" gives.',
+    );
+    expect((await ask({ query: two, operationName: 'B' })).status).toBe(200);
+  });
+
+  test('an error that speaks of names of the schema alone keeps the words of graphql-js', async () => {
+    const answer = await ask({ query: '{ take(id: "a", nothing: 1) missing }' });
+
+    expect(answer.errors?.map((error) => error.message)).toEqual([
+      'Unknown argument "nothing" on field "Query.take".',
+      'Cannot query field "missing" on type "Query".',
     ]);
   });
 });
