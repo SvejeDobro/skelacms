@@ -22,6 +22,8 @@ type FieldValueByType<Field extends FieldDefinition> = EveryFieldType<{
   enum: Field extends EnumField ? Field['options'][number]['value'] : never;
   /** `YYYY-MM-DD`. */
   date: string;
+  /** An instant in UTC with milliseconds, as `2026-12-14T21:30:00.000Z`. */
+  datetime: string;
   /** A whole number of 32 bits. */
   integer: number;
   boolean: boolean;

@@ -2,6 +2,7 @@ import type { FieldType } from '@skelacms/core';
 
 import { booleanGraphql } from './boolean.ts';
 import { dateGraphql } from './date.ts';
+import { datetimeGraphql } from './datetime.ts';
 import { enumGraphql } from './enum.ts';
 import type { GraphqlPart } from './graphql-part.ts';
 import { integerGraphql } from './integer.ts';
@@ -17,6 +18,7 @@ export const GRAPHQL_PARTS = {
   slug: slugGraphql,
   enum: enumGraphql,
   date: dateGraphql,
+  datetime: datetimeGraphql,
   integer: integerGraphql,
   boolean: booleanGraphql,
 } satisfies Readonly<Record<FieldType, GraphqlPart>>;
@@ -34,6 +36,7 @@ export function forEveryFieldType<Value>(
     slug: make('slug', GRAPHQL_PARTS.slug),
     enum: make('enum', GRAPHQL_PARTS.enum),
     date: make('date', GRAPHQL_PARTS.date),
+    datetime: make('datetime', GRAPHQL_PARTS.datetime),
     integer: make('integer', GRAPHQL_PARTS.integer),
     boolean: make('boolean', GRAPHQL_PARTS.boolean),
   };

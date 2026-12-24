@@ -93,6 +93,11 @@ export const hr: Texts<'hr'> = {
   yes: 'Da',
   no: 'Ne',
   privateField: 'Samo za urednike. Nikad se ne objavljuje.',
+  timeZoneHint: 'Vremenska zona: {zone}.',
+  timeZoneWithOffset: 'Vremenska zona: {zone}, {offset}.',
+  timeMissing: '{typed} tog dana ne postoji; spremit će se {saved}.',
+  timeZoneUnknown:
+    'Ovaj preglednik ne poznaje vremensku zonu {zone}. Vremena se prikazuju i upisuju u UTC-u.',
   slugHint:
     'Mala slova, znamenke i crtice. Ako u novom dokumentu ostane prazno, nastaje iz polja „{source}”.',
   problems: {
@@ -107,6 +112,7 @@ export const hr: Texts<'hr'> = {
     format: 'Ovo nije napisano onako kako polje traži.',
     formatSlug: 'Slug ima mala slova, znamenke i po jednu crticu između njih, i ništa drugo.',
     formatDate: 'Ovo nije datum iz kalendara.',
+    formatDatetime: 'Ovo nije potpun datum i vrijeme.',
     typeInteger: 'Ovo nije cijeli broj.',
     min: 'Ovo je ispod onoga što polje dopušta.',
     max: 'Ovo je iznad onoga što polje dopušta.',

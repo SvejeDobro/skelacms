@@ -29,6 +29,7 @@ function describedBy(isPrivate: boolean): string | undefined {
         field: field(isPrivate),
         shared: { label: 'Kind', value: '', saved: '', onChange: () => undefined, problems: [] },
         locale: 'en',
+        timeZone: 'Europe/Zagreb',
         texts: en,
         label: (_text, name) => name,
         labelOfField: (name) => name,

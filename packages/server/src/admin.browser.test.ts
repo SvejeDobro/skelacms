@@ -239,7 +239,23 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - textbox "Count"
         - text: "-10 – 1000 Rank"
         - textbox "Rank"
-        - text: Done
+        - text: Starts
+        - group "Starts":
+          - spinbutton "month, Starts": mm
+          - spinbutton "day, Starts": dd
+          - spinbutton "year, Starts": yyyy
+          - spinbutton "hour, Starts": ––
+          - spinbutton "minute, Starts": ––
+          - spinbutton "second, Starts": ––
+        - text: "Time zone: Europe/Zagreb. Seen"
+        - group "Seen":
+          - spinbutton "month, Seen": mm
+          - spinbutton "day, Seen": dd
+          - spinbutton "year, Seen": yyyy
+          - spinbutton "hour, Seen": ––
+          - spinbutton "minute, Seen": ––
+          - spinbutton "second, Seen": ––
+        - text: "Time zone: Europe/Zagreb. Done"
         - combobox "Done":
           - option "Not set" [selected]
           - option "Yes"
@@ -254,6 +270,9 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
 
       await page.getByRole('textbox', { name: /^Name/ }).fill('Uzorak iz preglednika');
       await page.getByRole('textbox', { name: /^Count/ }).fill('12');
+      // Typed, so that the clock of the server does not fill it: what is shown after the save is known.
+      await page.getByRole('spinbutton', { name: 'month, Seen' }).click();
+      await page.keyboard.type('06152026103005');
       await page.getByRole('combobox', { name: /^Done/ }).selectOption('No');
       await page.getByRole('button', { name: 'Save' }).click();
       await page.getByRole('switch', { name: /^Active/ }).waitFor();
@@ -282,7 +301,23 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - textbox "Count": "12"
         - text: "-10 – 1000 Rank"
         - textbox "Rank"
-        - text: Done
+        - text: Starts
+        - group "Starts":
+          - spinbutton "month, Starts": mm
+          - spinbutton "day, Starts": dd
+          - spinbutton "year, Starts": yyyy
+          - spinbutton "hour, Starts": ––
+          - spinbutton "minute, Starts": ––
+          - spinbutton "second, Starts": ––
+        - text: "Time zone: Europe/Zagreb. Seen"
+        - group "Seen":
+          - spinbutton "month, Seen": "6"
+          - spinbutton "day, Seen": "15"
+          - spinbutton "year, Seen": "2026"
+          - spinbutton "hour, Seen": "10"
+          - spinbutton "minute, Seen": "30"
+          - spinbutton "second, Seen": "05"
+        - text: "Time zone: Europe/Zagreb. Done"
         - combobox "Done":
           - option "Not set"
           - option "Yes"
@@ -318,6 +353,75 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         _version: 2,
       });
       expect(await isFocused(page.getByRole('button', { name: 'Save' }))).toBe(true);
+      await done(admin);
+    });
+
+    // Summer time begins in Europe/Zagreb, the zone of the test project, on
+    // 29 March 2026: the clock goes from 02:00 to 03:00.
+    test('a datetime is typed as a local time of the zone of the project, which is named; a time that does not exist is said, and what is saved is said (ADR 0163)', async () => {
+      const admin = await open('/admin/collections/samples/new?locale=hr');
+      const { page } = admin;
+      await page.getByRole('textbox', { name: /^Name/ }).fill('Sat koji ne postoji');
+      const starts = page.getByRole('group', { name: 'Starts' });
+
+      await page.getByRole('spinbutton', { name: 'month, Starts' }).click();
+      await page.keyboard.type('03292026023000');
+
+      // What was typed stays on the screen, and the description of the
+      // control says that it does not exist and which time is saved.
+      expect(await starts.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- group "Starts":
+          - spinbutton "month, Starts": "3"
+          - spinbutton "day, Starts": "29"
+          - spinbutton "year, Starts": "2026"
+          - spinbutton "hour, Starts": "02"
+          - spinbutton "minute, Starts": "30"
+          - spinbutton "second, Starts": "00""
+      `);
+      expect(await descriptionOf(starts)).toMatchInlineSnapshot(
+        `"Selected Date: March 29, 2026 at 02:30:00 Time zone: Europe/Zagreb, +02:00. 02:30 does not exist on that day; 03:30 will be saved."`,
+      );
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.getByRole('button', { name: 'Publish' }).waitFor();
+
+      // Saved: the screen shows the time that was saved, and the sentence is gone.
+      expect(await starts.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- group "Starts":
+          - spinbutton "month, Starts": "3"
+          - spinbutton "day, Starts": "29"
+          - spinbutton "year, Starts": "2026"
+          - spinbutton "hour, Starts": "03"
+          - spinbutton "minute, Starts": "30"
+          - spinbutton "second, Starts": "00""
+      `);
+      expect(await descriptionOf(starts)).toMatchInlineSnapshot(
+        `"Selected Date: March 29, 2026 at 03:30:00 Time zone: Europe/Zagreb, +02:00."`,
+      );
+
+      const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+      const saved = valueOf(await client.read('samples', id, { locale: 'hr' })) as Record<
+        string,
+        unknown
+      >;
+      // 03:30 at +02:00. The field nobody typed is the time the document was created at.
+      expect(saved['starts']).toBe('2026-03-29T01:30:00.000Z');
+      expect(saved['seen']).toBe(saved['_createdAt']);
+
+      // The day summer time ends: 02:30 occurs twice, the first is taken, and the offset is shown.
+      await page.getByRole('spinbutton', { name: 'month, Starts' }).click();
+      await page.keyboard.type('10252026023000');
+      expect(await descriptionOf(starts)).toMatchInlineSnapshot(
+        `"Selected Date: October 25, 2026 at 02:30:00 Time zone: Europe/Zagreb, +02:00."`,
+      );
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.locator('form').getByRole('status').getByText('Saved.').waitFor();
+      expect(
+        (valueOf(await client.read('samples', id, { locale: 'hr' })) as Record<string, unknown>)[
+          'starts'
+        ],
+      ).toBe('2026-10-25T00:30:00.000Z');
       await done(admin);
     });
 

@@ -40,6 +40,7 @@ export const textData: DataPart<'text'> = {
     }
     return undefined;
   },
+  now: undefined,
   describe: (field, every) =>
     describedAs('text', every, {
       ...(field.multiline === true ? { multiline: true } : {}),

@@ -107,6 +107,14 @@ export interface Texts<Language extends UiLanguage> {
   readonly no: string;
   /** Under a private field: what "private" means for the editor. */
   readonly privateField: string;
+  /** Under a time: the zone it is shown and typed in, `{zone}` (`ZONE`). */
+  readonly timeZoneHint: string;
+  /** The same on a day the zone has two offsets: `{offset}` (`OFFSET`) is that of the value. */
+  readonly timeZoneWithOffset: string;
+  /** Under a time that the zone skips: `{typed}` (`TYPED`) does not exist, `{saved}` (`SAVED`) is saved. */
+  readonly timeMissing: string;
+  /** Under a time, in a browser that does not know the zone of the project, `{zone}`. */
+  readonly timeZoneUnknown: string;
   /** Under a slug. `{source}` (`SOURCE`) is the label of the field the slug is made from. */
   readonly slugHint: string;
   /**
@@ -122,6 +130,11 @@ export interface Texts<Language extends UiLanguage> {
 export const SOURCE = '{source}';
 /** The place, in a sentence, of a list of labels of fields. */
 export const FIELDS = '{fields}';
+/** The places, in the sentences under a time, of a time zone, an offset, the time typed and the time saved. */
+export const ZONE = '{zone}';
+export const OFFSET = '{offset}';
+export const TYPED = '{typed}';
+export const SAVED = '{saved}';
 
 export type KnownRule =
   | 'required'
@@ -135,6 +148,7 @@ export type KnownRule =
   | 'format'
   | 'formatSlug'
   | 'formatDate'
+  | 'formatDatetime'
   | 'typeInteger'
   | 'min'
   | 'max'

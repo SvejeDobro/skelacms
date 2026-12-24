@@ -4,6 +4,7 @@ import type { EveryFieldDescription, FieldDescriptionByType } from '../reads/fie
 import type { ReadableField } from '../reads/readable-field.ts';
 import type { ReadPart } from '../reads/read-part.ts';
 import type { ValueByKind } from '../value-kind.ts';
+import type { Clock } from '../writes/clock.ts';
 import type { Found } from '../writes/write-rule.ts';
 
 /**
@@ -15,6 +16,7 @@ export interface ValueKindByType {
   readonly slug: 'text';
   readonly enum: 'text';
   readonly date: 'text';
+  readonly datetime: 'text';
   readonly integer: 'number';
   readonly boolean: 'boolean';
 }
@@ -58,6 +60,12 @@ export interface DataPart<Type extends FieldType> {
     field: FieldDefinitionByType[Type],
     value: ValueOfType<Type>,
   ) => Found | undefined;
+  /**
+   * The value of a field of this type that has `defaultFrom: 'now'` and
+   * was not sent, from the clock of the write (ADR 0162). Undefined for a
+   * type that has no such default.
+   */
+  readonly now: ((clock: Clock) => ValueOfType<Type>) | undefined;
   /**
    * What the admin is told of a field of this type: what it is told of
    * every field, given here, and what only this type says.

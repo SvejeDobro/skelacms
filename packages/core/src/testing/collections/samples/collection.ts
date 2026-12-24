@@ -71,6 +71,24 @@ export const samples = defineCollection({
       type: 'integer',
       label: { en: 'Rank', hr: 'Poredak' },
     },
+    // An instant with both limits: the database repeats them in a CHECK,
+    // one with a fraction of a second and one without (plan repository,
+    // ADR 0152, 0160).
+    starts: {
+      id: 'fld_wgv5mx2s',
+      type: 'datetime',
+      label: { en: 'Starts', hr: 'Početak' },
+      min: '2000-01-01T00:00:00.000Z',
+      max: '2099-12-31T23:59:59.999Z',
+      index: true,
+    },
+    // Without limits, and filled by the clock of the database when nobody sends it.
+    seen: {
+      id: 'fld_9rxy9n55',
+      type: 'datetime',
+      label: { en: 'Seen', hr: 'Viđeno' },
+      defaultFrom: 'now',
+    },
     // Three states: yes, no and nobody said.
     done: {
       id: 'fld_zjyje5wm',

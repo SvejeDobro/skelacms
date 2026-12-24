@@ -4,7 +4,14 @@
 // a text here, and in instant-sql.ts the expression with which the database
 // writes one.
 
-const FORM = /^(\d{4})-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+/**
+ * An instant as it is written, as the pattern a description of a write
+ * states. That the moment exists is a rule no pattern states.
+ */
+export const INSTANT_PATTERN =
+  '^([0-9]{4})-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$';
+
+const FORM = new RegExp(INSTANT_PATTERN);
 
 export const INSTANT_IN_WORDS = 'written in UTC with milliseconds, as 2026-01-31T12:00:00.000Z';
 

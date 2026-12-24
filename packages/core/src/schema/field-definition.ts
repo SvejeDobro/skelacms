@@ -81,6 +81,19 @@ export interface DateField extends FieldBase {
   readonly defaultFrom?: 'now';
 }
 
+export interface DatetimeField extends FieldBase {
+  readonly type: 'datetime';
+  /**
+   * An instant in UTC with exactly three decimals, as every value of the
+   * field is: `2026-12-14T21:30:00.000Z` (plan repository, ADR 0152).
+   */
+  readonly min?: string;
+  /** Written like `min`. */
+  readonly max?: string;
+  /** The time of the transaction that creates the document: the same as its `_createdAt` (ADR 0162). */
+  readonly defaultFrom?: 'now';
+}
+
 export interface IntegerField extends FieldBase {
   readonly type: 'integer';
   /** A whole number of 32 bits, as every value of the field is (plan repository, ADR 0148). */
@@ -112,6 +125,7 @@ export interface FieldDefinitionByType {
   readonly slug: SlugField;
   readonly enum: EnumField;
   readonly date: DateField;
+  readonly datetime: DatetimeField;
   readonly integer: IntegerField;
   readonly boolean: BooleanField;
 }

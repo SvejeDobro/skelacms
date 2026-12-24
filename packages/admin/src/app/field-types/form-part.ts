@@ -23,6 +23,8 @@ export interface ControlProps<Type extends FieldType> {
   readonly shared: ControlValue;
   /** The locale of the content being edited. */
   readonly locale: string;
+  /** The time zone of the project: the zone every time is shown and typed in (ADR 0163). */
+  readonly timeZone: string;
   readonly texts: Speech['texts'];
   readonly label: Speech['label'];
   /**
@@ -50,6 +52,8 @@ export interface FormPart<Type extends FieldType> {
     value: string,
     label: Speech['label'],
     texts: Speech['texts'],
+    /** A moment as the screen writes one, in the time zone of the project and with the zone named. */
+    moment: (instant: string) => string,
   ) => string;
   /**
    * The value a document holds, as the text the form keeps for it. The

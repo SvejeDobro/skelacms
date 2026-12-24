@@ -15,6 +15,7 @@ export const booleanData: DataPart<'boolean'> = {
   notStorable: () => undefined,
   emptyStringIsNoValue: false,
   checkWrite: () => undefined,
+  now: undefined,
   describe: (_field, every) => describedAs('boolean', every, {}),
   readable: () => ({}),
   read: {

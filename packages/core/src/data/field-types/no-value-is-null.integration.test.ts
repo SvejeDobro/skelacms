@@ -45,6 +45,7 @@ const EMPTY_FIELDS: { readonly [Type in FieldType]: FieldDefinitionByType[Type] 
     unique: true,
   },
   date: { id: 'fld_emptydat', type: 'date', unique: true },
+  datetime: { id: 'fld_emptydtm', type: 'datetime', unique: true },
   integer: { id: 'fld_emptyint', type: 'integer', unique: true },
   boolean: { id: 'fld_emptybww', type: 'boolean' },
 };
@@ -54,6 +55,7 @@ const VALUES: Readonly<Record<FieldType, string | number | boolean>> = {
   slug: 'a-slug',
   enum: 'one',
   date: '2026-12-15',
+  datetime: '2026-12-15T21:30:00.000Z',
   integer: 7,
   boolean: false,
 };

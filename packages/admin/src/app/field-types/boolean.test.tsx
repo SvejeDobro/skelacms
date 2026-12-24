@@ -38,6 +38,7 @@ function show(
         field: described,
         shared: { label: 'Done', value, saved, onChange, problems: [] },
         locale: 'en',
+        timeZone: 'Europe/Zagreb',
         texts: en,
         label: (_text, name) => name,
         labelOfField: (name) => name,

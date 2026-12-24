@@ -40,6 +40,7 @@ export const integerData: DataPart<'integer'> = {
     if (value > rules.max) return { rule: 'max', message: `"${name}" is above ${rules.max}.` };
     return undefined;
   },
+  now: undefined,
   describe: (field, every) =>
     describedAs('integer', every, {
       ...(field.min === undefined ? {} : { min: field.min }),

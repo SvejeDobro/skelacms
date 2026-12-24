@@ -31,6 +31,7 @@ const SAMPLES = {
   slug: { ...every, type: 'slug', from: 'name', maxLength: 200 },
   enum: { ...every, type: 'enum', options: [{ value: 'small', label: { en: 'Small' } }] },
   date: { ...every, type: 'date' },
+  datetime: { ...every, type: 'datetime' },
   integer: { ...every, type: 'integer' },
   boolean: { ...every, type: 'boolean' },
 } satisfies { readonly [Type in FieldType]: FieldDescriptionByType[Type] };
@@ -41,6 +42,7 @@ const SAVED = {
   slug: 'a',
   enum: 'small',
   date: '2026-12-01',
+  datetime: '2026-12-01T21:30:00.000Z',
   integer: '5',
   boolean: 'true',
 } satisfies Record<FieldType, string>;
@@ -64,6 +66,7 @@ function show(type: FieldType, isPrivate: boolean, saved: string, required: bool
           field: one,
           shared: { label: 'Secret', value: saved, saved, onChange: () => undefined, problems: [] },
           locale: 'en',
+          timeZone: 'Europe/Zagreb',
           texts: en,
           label: (_text, name) => name,
           labelOfField: (name) => name,

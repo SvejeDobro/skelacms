@@ -115,6 +115,7 @@ export interface FieldRulesByType {
   readonly slug: { readonly type: 'slug'; readonly maxLength: number };
   readonly enum: { readonly type: 'enum'; readonly options: readonly string[] };
   readonly date: { readonly type: 'date'; readonly min?: string; readonly max?: string };
+  readonly datetime: { readonly type: 'datetime'; readonly min?: string; readonly max?: string };
   readonly integer: { readonly type: 'integer'; readonly min: number; readonly max: number };
   readonly boolean: { readonly type: 'boolean' };
 }

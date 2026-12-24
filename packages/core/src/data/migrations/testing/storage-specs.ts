@@ -11,7 +11,7 @@ import { buildStorageModel, EMPTY_STORAGE_MODEL, type StorageModel } from '../st
 export interface FieldSpec {
   readonly id: number;
   readonly name: string;
-  readonly type: 'text' | 'slug' | 'enum' | 'date' | 'integer' | 'boolean';
+  readonly type: 'text' | 'slug' | 'enum' | 'date' | 'datetime' | 'integer' | 'boolean';
   readonly isLocalized: boolean;
   readonly isPrivate: boolean;
   readonly unique: 'no' | 'yes' | 'locale';
@@ -95,6 +95,16 @@ function definitionOf(spec: CollectionSpec, noise: Noise): CollectionDefinition 
       }
       case 'date':
         return [field.name, { ...shared, type: 'date', min: '2020-01-01' }];
+      case 'datetime': {
+        // None, the lower, or both limits, by how many limits the
+        // specification has: one whole second and one with a fraction,
+        // which PostgreSQL writes back in two forms (ADR 0160).
+        const limits = {
+          ...(field.limits.length > 0 ? { min: '2000-01-01T00:00:00.000Z' } : {}),
+          ...(field.limits.length > 1 ? { max: '2099-12-31T23:59:59.500Z' } : {}),
+        };
+        return [field.name, { ...shared, type: 'datetime', ...limits }];
+      }
       case 'integer': {
         const [first, second] = field.limits;
         const limits =

@@ -541,6 +541,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
         <MergeScreen
           collection={collection}
           locale={locale}
+          timeZone={project.timeZone}
           base={baseValues}
           theirs={valuesOf(theirs, fields)}
           mine={values}
@@ -617,7 +618,15 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
           return (
             <Fragment key={field.name}>
               {withFormPart(field, (part, one) =>
-                part.control({ field: one, shared, locale, texts, label, labelOfField }),
+                part.control({
+                  field: one,
+                  shared,
+                  locale,
+                  timeZone: project.timeZone,
+                  texts,
+                  label,
+                  labelOfField,
+                }),
               )}
             </Fragment>
           );

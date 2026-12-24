@@ -447,11 +447,12 @@ describe('migrating at startup (ADR 0047, 0094)', () => {
   // rule the rows break, and nothing of the rows.
   test('a migration that rows of the database refuse stops the start, and the refusal holds nothing of the rows', async () => {
     const MARK = 'zzmarkzz';
-    const last = SQL_FILES.at(-1) ?? '';
-    expect(last).toBe('0004_limit_name_and_key_by_kind.sql');
+    const refusedFile = '0004_limit_name_and_key_by_kind.sql';
+    expect(SQL_FILES).toContain(refusedFile);
+    // The three migrations before it. Those after it are never reached.
     await runMigrations({
       connectionString: installation.deployUrl,
-      files: MIGRATIONS.filter((file) => !file.name.startsWith('0004_')),
+      files: MIGRATIONS.filter((file) => file.name < '0004_'),
     });
     // Two samples of one kind on one day: what migration 0004 forbids.
     await installation.asSuperuser(
@@ -463,7 +464,7 @@ describe('migrating at startup (ADR 0047, 0094)', () => {
 
     expect(error.code, error.message).toBe('DB_MIGRATION_ROWS_BREAK_RULE');
     expect(error.details).toMatchObject({
-      file: last,
+      file: refusedFile,
       schema: 'content',
       table: 'samples',
       columns: ['kind', 'day'],

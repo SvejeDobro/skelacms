@@ -74,6 +74,7 @@ describe('the registry of the SDK', () => {
       true,
     );
     expect(isFieldDescription({ ...every, type: 'date' })).toBe(true);
+    expect(isFieldDescription({ ...every, type: 'datetime' })).toBe(true);
     expect(isFieldDescription({ ...every, type: 'integer' })).toBe(true);
     expect(isFieldDescription({ ...every, type: 'integer', min: -10, max: 1000 })).toBe(true);
     // A limit is a whole number, as it stands.
@@ -85,6 +86,8 @@ describe('the registry of the SDK', () => {
     expect(isFieldDescription({ ...every, type: 'text', options: [{ value: 'a' }] })).toBe(false);
     expect(isFieldDescription({ ...every, type: 'text', from: 'title' })).toBe(false);
     expect(isFieldDescription({ ...every, type: 'date', maxLength: 5 })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'datetime', maxLength: 5 })).toBe(false);
+    expect(isFieldDescription({ ...every, type: 'datetime', options: [] })).toBe(false);
     expect(isFieldDescription({ ...every, type: 'integer', maxLength: 5 })).toBe(false);
     expect(isFieldDescription({ ...every, type: 'text', min: 1 })).toBe(false);
     expect(isFieldDescription({ ...every, type: 'enum', options: [], multiline: true })).toBe(

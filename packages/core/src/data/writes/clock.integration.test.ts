@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { CmsError } from '../../errors/cms-error.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import { articles } from '../../testing/collections/articles/collection.ts';
+import { samples } from '../../testing/collections/samples/collection.ts';
 import { bootstrapDatabase } from '../bootstrap-database.ts';
 import { type AdminHandle, type Database, openAdminDatabase } from '../database.ts';
 import { instantText } from '../instant-sql.ts';
@@ -159,6 +160,94 @@ describe('"today" of a date that the clock fills', () => {
       },
     );
     expect(kept['publishedOn']).toEqual(expect.any(String));
+  });
+});
+
+describe('"now" of a datetime that the clock fills (ADR 0152, 0162)', () => {
+  // The same text, not only the same moment: both are the time of the
+  // transaction, rounded once and written by one function. Half of all
+  // moments round up, so over twenty creates a second clock, or a clock
+  // that cut where the column rounds, would show.
+  test('is, byte for byte, `_createdAt` of the document it is in: in the answer and in the database', async () => {
+    for (let turn = 0; turn < 20; turn += 1) {
+      const created = await createDocument(context('Europe/Zagreb'), samples, {
+        name: `seen ${String(turn)}`,
+      });
+
+      expect(created.seen).toBe(created._createdAt);
+      expect(created.seen).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    }
+
+    const stored = await installation.asSuperuser<{ same: string; all: string }>(
+      `select count(*) filter (where seen = _created_at) as same, count(*) as all
+       from content.samples where name like 'seen %'`,
+    );
+    expect(stored).toEqual([{ same: '20', all: '20' }]);
+  });
+
+  test('does not depend on the time zone of the project: an instant has none', async () => {
+    const ahead = await createDocument(context(AHEAD), samples, { name: 'zone ahead' });
+    const behind = await createDocument(context(BEHIND), samples, { name: 'zone behind' });
+
+    expect(ahead.seen).toBe(ahead._createdAt);
+    expect(behind.seen).toBe(behind._createdAt);
+  });
+
+  test('a time that was sent is kept as sent, milliseconds included, and null stays null', async () => {
+    const sent = await createDocument(context('Europe/Zagreb'), samples, {
+      name: 'sent',
+      seen: '2001-02-03T04:05:06.789Z',
+    });
+    const none = await createDocument(context('Europe/Zagreb'), samples, {
+      name: 'none',
+      seen: null,
+    });
+
+    expect(sent.seen).toBe('2001-02-03T04:05:06.789Z');
+    expect(none.seen).toBeNull();
+    const stored = await installation.asSuperuser<{ name: string; seen: string | null }>(
+      `select name, pg_catalog.to_char(seen at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as seen
+       from content.samples where name in ('sent', 'none') order by name`,
+    );
+    expect(stored).toEqual([
+      { name: 'none', seen: null },
+      { name: 'sent', seen: '2001-02-03T04:05:06.789Z' },
+    ]);
+  });
+
+  test('goes through the limits of the field like a time that was sent, and nothing is written when it breaks one', async () => {
+    const limited = (limit: { min?: string; max?: string }): CollectionDefinition => ({
+      ...samples,
+      fields: { ...samples.fields, seen: { ...samples.fields.seen, ...limit } },
+    });
+    const count = async (): Promise<string | undefined> =>
+      (
+        await installation.asSuperuser<{ n: string }>('select count(*) as n from content.samples')
+      )[0]?.n;
+    const before = await count();
+
+    const error = await createDocument(
+      context('Europe/Zagreb'),
+      limited({ max: '2000-01-01T00:00:00.000Z' }),
+      // With a code that was sent no hook sets anything, so nothing checks the values a second time.
+      { name: 'Too late', code: 'too-late' },
+    ).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(CmsError);
+    expect((error as CmsError).code).toBe('VALIDATION_FAILED');
+    expect(JSON.stringify((error as CmsError).details)).toContain('"field":"seen"');
+    expect(JSON.stringify((error as CmsError).details)).toContain('"rule":"max"');
+    expect(await count()).toBe(before);
+
+    const kept = await createDocument(
+      context('Europe/Zagreb'),
+      limited({ min: '2000-01-01T00:00:00.000Z' }),
+      { name: 'In time', code: 'in-time' },
+    );
+    expect(kept['seen']).toBe(kept._createdAt);
   });
 });
 

@@ -14,6 +14,7 @@ const fieldSpec = fc.record({
     'slug' as const,
     'enum' as const,
     'date' as const,
+    'datetime' as const,
     'integer' as const,
     'boolean' as const,
   ),

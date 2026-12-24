@@ -16,6 +16,7 @@ import { SCHEMA_VERSION } from '../schema-version.ts';
 import { flag, LocalizedText, strict, text } from './field-schema-options.ts';
 import { BooleanFieldSchema } from './field-types/boolean.ts';
 import { DateFieldSchema } from './field-types/date.ts';
+import { DatetimeFieldSchema } from './field-types/datetime.ts';
 import { EnumFieldSchema } from './field-types/enum.ts';
 import { SlugFieldSchema } from './field-types/slug.ts';
 import { IntegerFieldSchema } from './field-types/integer.ts';
@@ -30,6 +31,7 @@ export const FieldDefinitionSchema = Type.Union([
   SlugFieldSchema,
   EnumFieldSchema,
   DateFieldSchema,
+  DatetimeFieldSchema,
   IntegerFieldSchema,
   BooleanFieldSchema,
 ]);

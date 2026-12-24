@@ -423,7 +423,7 @@ describe('options every field type shares', () => {
         path: 'fields.variants.type',
         code: 'CONFIG_UNKNOWN_FIELD_TYPE',
         message:
-          '"combinations" is not a field type. Field types: "text", "slug", "enum", "date", "integer", "boolean".',
+          '"combinations" is not a field type. Field types: "text", "slug", "enum", "date", "datetime", "integer", "boolean".',
       },
     ]);
   });
@@ -882,6 +882,86 @@ describe('date fields', () => {
     expect(
       found(withFields({ day: { id: 'fld_aaaaaaab', type: 'date', default: '2028-02-29' } })),
     ).toEqual([]);
+  });
+});
+
+describe('datetime fields (ADR 0152)', () => {
+  const datetime = (more: Record<string, unknown>): CollectionDefinition =>
+    withFields({ at: untyped({ id: 'fld_aaaaaaab', type: 'datetime', ...more }) });
+
+  test('limits in the one form of an instant, a default from the clock, an index and unique are valid', () => {
+    expect(
+      found(
+        datetime({
+          min: '2000-01-01T00:00:00.000Z',
+          max: '2099-12-31T23:59:59.999Z',
+          defaultFrom: 'now',
+          index: true,
+          unique: true,
+        }),
+        // The same instant at both ends: a field that holds one moment.
+        collection({
+          id: 'col_aaaaaaac',
+          name: 'moments',
+          fields: {
+            at: {
+              id: 'fld_aaaaaaad',
+              type: 'datetime',
+              min: '2026-12-14T21:30:00.000Z',
+              max: '2026-12-14T21:30:00.000Z',
+            },
+          },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ['an offset', '2026-12-14T22:30:00.000+01:00'],
+    ['no decimals', '2026-12-14T21:30:00Z'],
+    ['more decimals', '2026-12-14T21:30:00.000000Z'],
+    ['a date alone', '2026-12-14'],
+    ['a day that does not exist', '2026-02-30T12:00:00.000Z'],
+    ['the hour 24', '2026-12-14T24:00:00.000Z'],
+    ['the year 0000', '0000-01-01T00:00:00.000Z'],
+    ['a space for the T', '2026-12-14 21:30:00.000Z'],
+    ['the empty text', ''],
+  ])('a limit with %s is no instant', (_name, limit) => {
+    expect(found(datetime({ min: limit }))).toEqual(['fields.at.min: CONFIG_INVALID_LIMIT']);
+    expect(found(datetime({ max: limit }))).toEqual(['fields.at.max: CONFIG_INVALID_LIMIT']);
+  });
+
+  test('min after max, by a millisecond', () => {
+    expect(
+      found(datetime({ min: '2026-12-14T21:30:00.001Z', max: '2026-12-14T21:30:00.000Z' })),
+    ).toEqual(['fields.at.min: CONFIG_MIN_ABOVE_MAX']);
+  });
+
+  test('the first and the last moment an instant can be are limits', () => {
+    expect(
+      found(datetime({ min: '0001-01-01T00:00:00.000Z', max: '9999-12-31T23:59:59.999Z' })),
+    ).toEqual([]);
+  });
+
+  // Reserved for an instant kept with the zone it was typed in; it comes by its own ADR.
+  test.each([
+    ['zone', 'stored'],
+    ['default', '2026-12-14T21:30:00.000Z'],
+    ['defaultFrom', 'uuid'],
+    ['maxLength', 10],
+    ['options', []],
+  ])('the option "%s" is not one a datetime has', (option, value) => {
+    const problems = validateCollections([datetime({ [option]: value })], options);
+
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.every((problem) => problem.path.startsWith('fields.at'))).toBe(true);
+  });
+
+  test('a limit that is no text is refused by the shape, and no rule runs on it', () => {
+    expect(found(datetime({ min: 20_261_214 })).every((one) => one.startsWith('fields.at'))).toBe(
+      true,
+    );
+    expect(found(datetime({ min: 20_261_214 }))).not.toEqual([]);
   });
 });
 

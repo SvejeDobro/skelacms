@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { FORM_PARTS, withFormPart } from '../field-types/form-parts.ts';
 import { useSpeech } from '../texts/texts-context.tsx';
+import { shownZone } from '../texts/texts.ts';
 import { Button } from '../ui/button.tsx';
 import { Choice } from '../ui/choice.tsx';
 
@@ -14,6 +15,8 @@ export interface MergeScreenProps {
   readonly collection: CollectionDescription;
   /** The locale of the content: the language of the localized texts shown here. */
   readonly locale: string;
+  /** The time zone of the project: a time is shown in it, with the zone named. */
+  readonly timeZone: string;
   /** The values the form was loaded with. */
   readonly base: FormValues;
   /** The values the server has now. */
@@ -34,13 +37,14 @@ export interface MergeScreenProps {
 export function MergeScreen({
   collection,
   locale,
+  timeZone,
   base,
   theirs,
   mine,
   onConfirm,
   onBack,
 }: MergeScreenProps) {
-  const { texts, label } = useSpeech();
+  const { texts, label, moment } = useSpeech();
   const [choices, setChoices] = useState<Choices>({});
   const [missing, setMissing] = useState<readonly string[]>([]);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -59,7 +63,15 @@ export function MergeScreen({
   const shown = (field: FieldDescription, value: string): string =>
     value === ''
       ? texts.emptyValue
-      : withFormPart(field, (part, one) => part.shown(one, value, label, texts));
+      : withFormPart(field, (part, one) =>
+          part.shown(
+            one,
+            value,
+            label,
+            texts,
+            (instant) => `${moment(instant, timeZone)} (${shownZone(timeZone)})`,
+          ),
+        );
 
   /** The language of a value that is shown, when it is content: a localized text that is not empty (WCAG 3.1.2). */
   const langOf = (field: FieldDescription, value: string): string | undefined =>
