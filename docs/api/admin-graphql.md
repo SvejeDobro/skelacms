@@ -21,6 +21,8 @@ It gives four mutations, named from the type of the collection (`Articles`, or i
 - **In `data`, `null` deletes the value of a field, and a field left out is not changed.** In the arguments of a query, `null` means "not given".
 - **An operation has one mutation.** A second one is refused before either runs (`422`, rule `oneMutation`). Two writes are two requests.
 
+A `money` field is the type `Money` in a document and `MoneyInput` in `data`, each with `amount: String!` and `currency: String!`: the amount is a string of digits in the smallest unit of the currency, as in REST, never `Int` or `Float`. A value written in the document and one sent in a variable are judged the same, by the data layer, with the problems REST gives. Its filter is `MoneyFilter`, with `amount` (`MoneyAmountFilter`), `currency` (`MoneyCurrencyFilter`) and `null`; the rules are those of [delivery.md](delivery.md#parameters). A collection may not have a type of one of these five names.
+
 Introspection is answered in development only. Elsewhere it is refused with `422`, rule `introspection`.
 
 ## Read the code, not the status
