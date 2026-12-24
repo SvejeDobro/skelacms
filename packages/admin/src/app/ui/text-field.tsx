@@ -32,9 +32,10 @@ export interface TextFieldProps {
   readonly lang?: string;
   /**
    * The field takes a number: a keyboard with digits where the device has
-   * one. It is still text that is typed, and nothing is refused here.
+   * one, and for `decimal` one with the decimal sign of the device beside
+   * them. It is still text that is typed, and nothing is refused here.
    */
-  readonly numeric?: boolean;
+  readonly numeric?: 'whole' | 'decimal';
 }
 
 /**
@@ -50,7 +51,7 @@ export function TextField({
   description,
   problems = [],
   lang,
-  numeric = false,
+  numeric,
 }: TextFieldProps) {
   return (
     <AriaTextField
@@ -71,7 +72,9 @@ export function TextField({
         <Input
           className={styles['input'] ?? ''}
           lang={lang}
-          {...(numeric ? { inputMode: 'numeric' as const } : {})}
+          {...(numeric === undefined
+            ? {}
+            : { inputMode: numeric === 'decimal' ? ('decimal' as const) : ('numeric' as const) })}
         />
       )}
       {description === undefined ? null : (

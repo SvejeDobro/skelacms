@@ -239,7 +239,11 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - textbox "Count"
         - text: "-10 – 1000 Rank"
         - textbox "Rank"
-        - text: Starts
+        - text: Weight
+        - textbox "Weight"
+        - text: "A number with a point, for example 2.5. Decimals at most: 2. -1.50 – 9999.99 Ratio"
+        - textbox "Ratio"
+        - text: "A number with a point, for example 2.5. Decimals at most: 10. Starts"
         - group "Starts":
           - spinbutton "month, Starts": mm
           - spinbutton "day, Starts": dd
@@ -301,7 +305,11 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - textbox "Count": "12"
         - text: "-10 – 1000 Rank"
         - textbox "Rank"
-        - text: Starts
+        - text: Weight
+        - textbox "Weight"
+        - text: "A number with a point, for example 2.5. Decimals at most: 2. -1.50 – 9999.99 Ratio"
+        - textbox "Ratio"
+        - text: "A number with a point, for example 2.5. Decimals at most: 10. Starts"
         - group "Starts":
           - spinbutton "month, Starts": mm
           - spinbutton "day, Starts": dd
@@ -493,6 +501,69 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
   // work with (ADR 0138): the texts of ours and the ones the component
   // library brings (the parts of the date) on one screen, with a problem.
   describe('in Croatian', () => {
+    test('a decimal is typed with the comma of Croatian and sent with a point; a point is said at the field and nothing is sent (ADR 0166)', async () => {
+      const admin = await open('/admin/collections/samples/new?locale=hr', { locale: 'hr-HR' });
+      const { page } = admin;
+      const form = page.locator('form');
+      const weight = form.getByRole('textbox', { name: /^Težina/ });
+      await weight.waitFor();
+      await form.getByRole('textbox').first().fill('Teret iz preglednika');
+
+      expect(await descriptionOf(weight)).toMatchInlineSnapshot(
+        `"Broj sa zarezom, na primjer 2,5. Decimala najviše: 2. -1,50 – 9999,99"`,
+      );
+      expect(await weight.getAttribute('inputmode')).toBe('decimal');
+
+      // In Croatian a point separates thousands: "1.234" is not guessed to
+      // be one and a bit. It is said at the field, and no request is made.
+      const sentBefore = admin.requests.length;
+      for (const typed of ['1.234', '2.5', '1.234,5']) {
+        await weight.fill(typed);
+        await form.getByRole('button', { name: 'Spremi' }).click();
+        await form.getByRole('alert').first().waitFor();
+        expect(await isFocused(weight), typed).toBe(true);
+        expect(await weight.inputValue()).toBe(typed);
+      }
+      expect(await descriptionOf(weight)).toMatchInlineSnapshot(
+        `"Broj sa zarezom, na primjer 2,5. Decimala najviše: 2. -1,50 – 9999,99 Za decimale upiši zarez (2,5); tisućice ne odvajaj."`,
+      );
+      expect(new URL(page.url()).pathname).toBe('/admin/collections/samples/new');
+      expect(admin.requests.length).toBe(sentBefore);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await weight.fill('2,5');
+      await form.getByRole('button', { name: 'Spremi' }).click();
+      await form.getByRole('button', { name: 'Objavi' }).waitFor();
+
+      // Sent as "2.5"; the column holds two decimals, and the form shows
+      // what it holds, with the comma of the language of the interface.
+      const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+      expect(valueOf(await client.read('samples', id, { locale: 'hr' }))).toMatchObject({
+        name: 'Teret iz preglednika',
+        weight: '2.50',
+        _version: 1,
+      });
+      expect(await form.getByRole('textbox', { name: /^Težina/ }).inputValue()).toBe('2,50');
+      await done(admin);
+
+      // The same document for a reader of English: a point, and a comma is the error.
+      const english = await open(`/admin/collections/samples/${id}?locale=hr`);
+      const inEnglish = english.page.getByRole('textbox', { name: /^Weight/ });
+      await inEnglish.waitFor();
+      expect(await inEnglish.inputValue()).toBe('2.50');
+      await inEnglish.fill('2,5');
+      await english.page.getByRole('button', { name: 'Save' }).click();
+      await english.page.locator('form').getByRole('alert').first().waitFor();
+      expect(await descriptionOf(inEnglish)).toMatchInlineSnapshot(
+        `"A number with a point, for example 2.5. Decimals at most: 2. -1.50 – 9999.99 Use a point for decimals (2.5); do not group thousands."`,
+      );
+      expect(valueOf(await client.read('samples', id, { locale: 'hr' }))).toMatchObject({
+        weight: '2.50',
+        _version: 1,
+      });
+      await done(english);
+    });
+
     test('a browser that asks for Croatian gets the form, its refused save and the dialog in Croatian', async () => {
       const document = await create('Bijela kava');
       const admin = await open(`/admin/collections/articles/${document.id}?locale=hr`, {

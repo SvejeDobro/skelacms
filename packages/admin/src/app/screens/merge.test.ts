@@ -20,6 +20,7 @@ const field = (name: string, type: FieldDescription['type'] = 'text'): FieldDesc
     date: { ...every, type: 'date' },
     datetime: { ...every, type: 'datetime' },
     integer: { ...every, type: 'integer' },
+    decimal: { ...every, type: 'decimal', precision: 6, scale: 2 },
     boolean: { ...every, type: 'boolean' },
   };
   return byType[type];

@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 
 import {
   compareDecimals,
+  decimalFault,
+  decimalPatternOf,
   decimalWithScale,
   fitsNumeric,
   isDecimal,
@@ -154,5 +156,99 @@ describe('a decimal with the digits after the point of its column', () => {
     for (const scale of [-1, 39, 1.5, Number.NaN]) {
       expect(() => decimalWithScale('1', scale)).toThrow(RangeError);
     }
+  });
+});
+
+describe('what keeps a text from being a value of a column, as it is written', () => {
+  const numeric = { precision: 5, scale: 2 };
+
+  test.each(['0', '-0', '2', '2.5', '2.50', '999.99', '-999.99', '0.01', '-0.00'])(
+    '%s is a value of numeric(5,2)',
+    (text) => {
+      expect(decimalFault(text, numeric)).toBeUndefined();
+    },
+  );
+
+  // The digits that are written are counted, not those of the value: a
+  // text does not promise a precision the column does not keep.
+  test.each(['2.500', '0.000', '2.555', '0.001', '-1.000'])(
+    '%s has more digits after the point than the column keeps, also when they are zeros',
+    (text) => {
+      expect(decimalFault(text, numeric)).toBe('scale');
+    },
+  );
+
+  test.each(['1000', '1000.00', '-1000', '99999'])(
+    '%s has more digits before the point than the column holds',
+    (text) => {
+      expect(decimalFault(text, numeric)).toBe('precision');
+    },
+  );
+
+  test.each(['', '2,5', '02.5', '2.', '.5', '1e3', '+2', ' 2', '2 ', 'NaN', 'Infinity', '٢'])(
+    '"%s" is no decimal at all',
+    (text) => {
+      expect(decimalFault(text, numeric)).toBe('format');
+    },
+  );
+
+  test('a zero alone before the point is no digit of the number: 0.5 is a value of numeric(2,2), and 1 is not', () => {
+    expect(decimalFault('0.5', { precision: 2, scale: 2 })).toBeUndefined();
+    expect(decimalFault('-0.99', { precision: 2, scale: 2 })).toBeUndefined();
+    expect(decimalFault('0', { precision: 2, scale: 2 })).toBeUndefined();
+    expect(decimalFault('1', { precision: 2, scale: 2 })).toBe('precision');
+  });
+
+  test('a column without decimals takes no point', () => {
+    expect(decimalFault('12', { precision: 2, scale: 0 })).toBeUndefined();
+    expect(decimalFault('12.0', { precision: 2, scale: 0 })).toBe('scale');
+  });
+
+  test('38 digits are a value of the widest column, and the 39th is not', () => {
+    const widest = { precision: 38, scale: 0 };
+    expect(decimalFault('9'.repeat(38), widest)).toBeUndefined();
+    expect(decimalFault('9'.repeat(39), widest)).toBe('precision');
+    // Longer than any decimal: refused by its length, before the pattern.
+    expect(decimalFault('9'.repeat(42), widest)).toBe('format');
+  });
+});
+
+describe('the pattern of the values of a column', () => {
+  test.each([
+    [{ precision: 6, scale: 2 }, '^-?(0|[1-9][0-9]{0,3})(\\.[0-9]{1,2})?$'],
+    [{ precision: 3, scale: 0 }, '^-?(0|[1-9][0-9]{0,2})$'],
+    [{ precision: 2, scale: 2 }, '^-?0(\\.[0-9]{1,2})?$'],
+    [{ precision: 1, scale: 0 }, '^-?(0|[1-9][0-9]{0,0})$'],
+  ])('of numeric%j', (numeric, pattern) => {
+    expect(decimalPatternOf(numeric)).toBe(pattern);
+  });
+
+  test('lets through exactly what the check lets through, for every small column and every text of a few signs', () => {
+    const SIGNS = ['0', '1', '9', '.', '-', ''];
+    const texts = new Set<string>(['00', '1e3', '2,5', '+1', ' 1', '10.0', '0.00', '-0.0']);
+    for (const a of SIGNS)
+      for (const b of SIGNS)
+        for (const d of SIGNS)
+          for (const e of SIGNS) for (const f of SIGNS) texts.add(a + b + d + e + f);
+
+    let passed = 0;
+    for (let precision = 1; precision <= 4; precision += 1) {
+      for (let scale = 0; scale <= precision; scale += 1) {
+        const numeric = { precision, scale };
+        // With the flag of Ajv, which compiles a pattern as Unicode.
+        const pattern = new RegExp(decimalPatternOf(numeric), 'u');
+        for (const text of texts) {
+          const byCheck = decimalFault(text, numeric) === undefined;
+          expect([precision, scale, text, pattern.test(text)]).toEqual([
+            precision,
+            scale,
+            text,
+            byCheck,
+          ]);
+          if (byCheck) passed += 1;
+        }
+      }
+    }
+    expect(passed).toBeGreaterThan(500);
   });
 });

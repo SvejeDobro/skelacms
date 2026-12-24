@@ -28,8 +28,11 @@
     },
     "col_m67jtviq": {
       "name": "samples",
-      "hash": "v1:sha256:b45152c967e1026fda7103b9fefe78227ac8fd5f26a54e017d56a4b926000a32",
+      "hash": "v1:sha256:cd14f0834b08e672062e60bb361fa55efde72ed464657bdef20ae9e9e701130f",
       "fields": {
+        "fld_5bs44hx6": {
+          "name": "weight"
+        },
         "fld_8pybsq72": {
           "name": "rank"
         },
@@ -44,6 +47,9 @@
         },
         "fld_caphf56d": {
           "name": "day"
+        },
+        "fld_e6rbukeh": {
+          "name": "ratio"
         },
         "fld_n4s5awec": {
           "name": "active"

@@ -16,6 +16,7 @@ const fieldSpec = fc.record({
     'date' as const,
     'datetime' as const,
     'integer' as const,
+    'decimal' as const,
     'boolean' as const,
   ),
   isLocalized: fc.boolean(),

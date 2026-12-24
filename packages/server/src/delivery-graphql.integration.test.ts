@@ -333,6 +333,7 @@ describe('introspection of the delivery schema (ADR 0123)', () => {
         'BooleanFilter',
         'DateFilter',
         'DatetimeFilter',
+        'DecimalFilter',
         'EnumFilter',
         'ID',
         'IdFilter',

@@ -5,7 +5,7 @@ import type { DataPart } from './data-part.ts';
 
 export const enumData: DataPart<'enum'> = {
   kind: 'text',
-  columnType: 'text',
+  columnType: () => 'text',
   // Compared byte by byte (ADR 0077).
   collation: 'C',
   checks: (field, column) => [
@@ -55,6 +55,7 @@ export const enumData: DataPart<'enum'> = {
     isSortable: () => true,
     emptyStringIsNoValue: false,
     ordersByLocale: false,
+    comparedAs: 'bound',
     selectedAs: 'stored',
     canBeEmpty: true,
   },

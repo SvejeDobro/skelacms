@@ -5,6 +5,7 @@ import { type Check, passes } from '../checks.ts';
 import { booleanDescription } from './boolean.ts';
 import { dateDescription } from './date.ts';
 import { datetimeDescription } from './datetime.ts';
+import { decimalDescription } from './decimal.ts';
 import type { DescriptionPart } from './description-part.ts';
 import { enumDescription } from './enum.ts';
 import { integerDescription } from './integer.ts';
@@ -22,6 +23,7 @@ export const DESCRIPTION_PARTS = {
   date: dateDescription,
   datetime: datetimeDescription,
   integer: integerDescription,
+  decimal: decimalDescription,
   boolean: booleanDescription,
 } satisfies { readonly [Type in FieldType]: DescriptionPart<Type> };
 

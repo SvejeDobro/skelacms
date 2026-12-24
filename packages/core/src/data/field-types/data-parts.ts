@@ -10,6 +10,7 @@ import { booleanData } from './boolean.ts';
 import type { DataPart } from './data-part.ts';
 import { dateData } from './date.ts';
 import { datetimeData } from './datetime.ts';
+import { decimalData } from './decimal.ts';
 import { enumData } from './enum.ts';
 import { integerData } from './integer.ts';
 import { slugData } from './slug.ts';
@@ -26,6 +27,7 @@ export const DATA_PARTS = {
   date: dateData,
   datetime: datetimeData,
   integer: integerData,
+  decimal: decimalData,
   boolean: booleanData,
 } satisfies { readonly [Type in FieldType]: DataPart<Type> };
 
@@ -47,6 +49,7 @@ export const FIELD_READ_PARTS = {
   date: dateData.read,
   datetime: datetimeData.read,
   integer: integerData.read,
+  decimal: decimalData.read,
   boolean: booleanData.read,
 } satisfies Readonly<Record<FieldType, AnyReadPart>>;
 
@@ -77,6 +80,8 @@ export function withDataPart<Result>(field: FieldDefinition, use: WithDataPart<R
       return use(DATA_PARTS.datetime, field);
     case 'integer':
       return use(DATA_PARTS.integer, field);
+    case 'decimal':
+      return use(DATA_PARTS.decimal, field);
     case 'boolean':
       return use(DATA_PARTS.boolean, field);
   }

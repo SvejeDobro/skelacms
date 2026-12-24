@@ -24,6 +24,7 @@ const field = {
 } satisfies FieldDescriptionByType['slug'];
 
 function show(texts: typeof en, labelOfField: (name: string) => string): HTMLElement {
+  const language = texts === en ? 'en' : 'hr';
   render(
     <>
       {slugForm.control({
@@ -32,6 +33,7 @@ function show(texts: typeof en, labelOfField: (name: string) => string): HTMLEle
         locale: 'en',
         timeZone: 'Europe/Zagreb',
         texts,
+        language,
         label: (_text, name) => name,
         labelOfField,
       })}

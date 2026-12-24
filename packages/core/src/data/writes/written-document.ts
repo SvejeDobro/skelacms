@@ -5,6 +5,8 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import type { FieldDefinition } from '../../schema/field-definition.ts';
 import type { InferDocument } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
+import { storedAs } from '../document-values.ts';
+import type { FieldValue } from '../value-kind.ts';
 import { hasInstantForm } from '../instant.ts';
 import { instantText } from '../instant-sql.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
@@ -187,7 +189,51 @@ export function readColumn(
       );
     case 'asTime':
       return instantText<string | null>(expression.ref(column)).as(column);
+    case 'asText':
+      return sql<string | null>`CAST(${expression.ref(column)} AS text)`.as(column);
     case 'stored':
       return expression.ref(column).as(column);
   }
+}
+
+/**
+ * The columns of the fields of a collection in one of its two tables, as a
+ * write reads them back from the row it wrote.
+ *
+ * A write returns what the database holds, never what was sent: a column
+ * can hold another text of the same value than the one it was given (a
+ * decimal sent as `2.5` is `2.50` in `numeric(6,2)`), and what a write
+ * returns is, byte for byte, what a read of the document returns after it.
+ */
+export function fieldColumns(
+  expression: ExpressionBuilder<Tables, string>,
+  collection: CollectionDefinition,
+  localized: boolean,
+) {
+  // Names come from the definition, which passed the config validator.
+  return Object.entries(collection.fields)
+    .filter(([, field]) => (field.localized === true) === localized)
+    .map(([name, field]) => readColumn(expression, field, columnName(name)));
+}
+
+/**
+ * The value of every field of a collection, from the two rows a write read
+ * back, each of the kind its field has. A locale that was never written
+ * has no row, and its fields no value.
+ *
+ * @throws TypeError when a row holds another kind than its field has: a fault of the program
+ */
+export function fieldValues(
+  collection: CollectionDefinition,
+  main: Readonly<Record<string, unknown>>,
+  locale: Readonly<Record<string, unknown>>,
+): Record<string, FieldValue | null> {
+  return Object.fromEntries(
+    Object.entries(collection.fields).map(([name, field]) => [
+      name,
+      withDataPart(field, (part) =>
+        storedAs(part.kind, (field.localized === true ? locale : main)[columnName(name)]),
+      ),
+    ]),
+  );
 }

@@ -7,7 +7,7 @@ import { lengthOf, tooLong } from './text-length.ts';
 
 export const textData: DataPart<'text'> = {
   kind: 'text',
-  columnType: 'text',
+  columnType: () => 'text',
   collation: null,
   checks: (field, column) => [
     ...(field.maxLength === undefined
@@ -58,6 +58,7 @@ export const textData: DataPart<'text'> = {
       field.maxLength !== undefined && field.maxLength <= MAX_SORTABLE_TEXT_LENGTH,
     emptyStringIsNoValue: true,
     ordersByLocale: true,
+    comparedAs: 'bound',
     selectedAs: 'stored',
     canBeEmpty: true,
   },

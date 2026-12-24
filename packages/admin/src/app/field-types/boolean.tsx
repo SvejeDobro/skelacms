@@ -47,6 +47,7 @@ export const booleanForm: FormPart<'boolean'> = {
   asTyped: (value) => (typeof value === 'boolean' ? String(value) : ''),
   // The form holds nothing but these two; anything else goes as it is, for the server to refuse.
   asSent: (typed) => (typed === YES ? true : typed === NO ? false : typed),
+  notSendable: () => undefined,
   ruleOf: (rule) => rule,
   isLanguage: false,
   madeFrom: () => undefined,
