@@ -594,7 +594,26 @@ describe('the database against the definitions (ADR 0050, 0052)', () => {
     await migrate();
     const server = await start(production());
 
-    expect(server.steps.map((entry) => entry.step)).toEqual([...STARTUP_STEPS]);
+    // Written out, not read from the code: the steps the server went through,
+    // each once, in this order. `session` stands before `migrate` (ADR 0160).
+    const order = [
+      'environment',
+      'definitions',
+      'lockfile',
+      'connect',
+      'tls',
+      'session',
+      'migrate',
+      'connections',
+      'limits',
+      'storageHash',
+      'catalog',
+      'collations',
+      'collationVersions',
+      'timeZone',
+    ];
+    expect(server.steps.map((entry) => entry.step)).toEqual(order);
+    expect([...STARTUP_STEPS]).toEqual(order);
     expect(server.steps.find((entry) => entry.step === 'migrate')?.result).toBe('skipped');
     expect(
       server.steps.filter((entry) => entry.step !== 'migrate').map((entry) => entry.result),

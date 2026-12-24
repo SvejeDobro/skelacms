@@ -61,7 +61,10 @@ import {
 
 /**
  * The steps, in the order they run. The step about TLS is the one ADR
- * 0104 adds, "after the pools connect".
+ * 0104 adds, "after the pools connect". The step about the sessions (ADR
+ * 0160) comes before anything reads or writes a time, migrating included:
+ * where something drops the options of a connection, the operator is told
+ * that, and not that the catalog differs.
  */
 export const STARTUP_STEPS = [
   'environment',
@@ -69,10 +72,10 @@ export const STARTUP_STEPS = [
   'lockfile',
   'connect',
   'tls',
+  'session',
   'migrate',
   'connections',
   'limits',
-  'session',
   'storageHash',
   'catalog',
   'collations',
@@ -251,10 +254,10 @@ function partsOf(config: unknown): Omit<ProjectConfig, 'collections' | 'delivery
  * | `lockfile`: the hashes of the definitions against the lockfile | stops | warns |
  * | `connect`: both pools connect; the version of PostgreSQL | stops | stops |
  * | `tls`: the database sees TLS where a connection was opened with it (ADR 0104, 0109) | stops | stops |
+ * | `session`: every session runs in UTC and writes dates as ISO, on both pools (ADR 0160) | stops | stops |
  * | `migrate`: when it is on, the migration files are applied, on a connection of their own that is closed before the next step | stops | stops |
  * | `connections`: what each connection is and may do (ADR 0046) | stops | warns |
  * | `limits`: the timeouts are in force on both pools (ADR 0096) | stops | stops |
- * | `session`: every session runs in UTC and writes dates as ISO, on both pools (ADR 0160) | stops | stops |
  * | `storageHash`: the definitions against the database (ADR 0052) | stops | stops |
  * | `catalog`: the catalog against the storage model, whole (ADR 0050, 0108) | stops | warns, when the server does not migrate |
  * | `collations`: the ICU collation of every locale exists (ADR 0077) | stops | stops |
@@ -292,17 +295,31 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
     input.warn(warning);
   };
 
+  /**
+   * The steps whose check was made, in the order they were made. What the
+   * server reports is this list and not the list above, so a check that is
+   * left out or moved shows in what a start returns. `must` and `should`
+   * write it down themselves, with the findings in hand; a step that has
+   * neither says `reached`.
+   */
+  const made: StartupStep[] = [];
+  const reached = (name: StartupStep): void => {
+    if (made.at(-1) !== name) made.push(name);
+  };
+
   // --- environment: nothing here needs a database ---
   const environment = readEnvironment(variables);
   const strict = !environment.isDevelopment;
   /** A step that stops everywhere. */
-  const must = (step: StartupStep, problems: readonly StartupProblem[]): void => {
-    if (problems.length > 0) throw refused(step, problems);
+  const must = (name: StartupStep, problems: readonly StartupProblem[]): void => {
+    reached(name);
+    if (problems.length > 0) throw refused(name, problems);
   };
   /** A step that warns in development. */
-  const should = (step: StartupStep, problems: readonly StartupProblem[]): void => {
-    if (strict) must(step, problems);
-    else for (const problem of problems) warn({ step, ...problem });
+  const should = (name: StartupStep, problems: readonly StartupProblem[]): void => {
+    reached(name);
+    if (strict) must(name, problems);
+    else for (const problem of problems) warn({ step: name, ...problem });
   };
 
   if (environment.adminWithoutLoginOnNetwork) {
@@ -400,6 +417,7 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
   const close = async (): Promise<void> => {
     await Promise.all([admin.database.close(), delivery.database.close()]);
   };
+  /** The step that is being made, for the words of a check that could not be made. */
   let step: StartupStep = 'connect';
   try {
     const onAdmin = await connected(admin, ADMIN_URL_VARIABLE, adminAddress);
@@ -408,9 +426,10 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
       try {
         await checkServerVersion(onAdmin);
         await checkServerVersion(onDelivery);
+        reached('connect');
 
         step = 'tls';
-        must(step, [
+        must('tls', [
           ...brokenTlsProblems(ADMIN_URL_VARIABLE, adminAddress, await sessionIsEncrypted(onAdmin)),
           ...brokenTlsProblems(
             DELIVERY_URL_VARIABLE,
@@ -418,6 +437,10 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
             await sessionIsEncrypted(onDelivery),
           ),
         ]);
+
+        // Before anything reads or writes a time (ADR 0160).
+        step = 'session';
+        must('session', await sessionProblemsOfPools({ admin: onAdmin, delivery: onDelivery }));
 
         step = 'migrate';
         // On a connection of its own, which the runner closes before it
@@ -430,26 +453,24 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
                 settings,
                 files: migrationFiles,
               });
+        reached('migrate');
 
         step = 'connections';
         const own = await connectionProblems(onAdmin, onDelivery, adminAddress, deliveryAddress);
-        should(step, own.problems);
+        should('connections', own.problems);
 
         step = 'limits';
-        must(step, [
+        must('limits', [
           ...(await limitProblems(onAdmin, 'admin', admin.limits)),
           ...(await limitProblems(onDelivery, 'delivery', delivery.limits)),
         ]);
 
-        step = 'session';
-        must(step, await sessionProblemsOfPools({ admin: onAdmin, delivery: onDelivery }));
-
         step = 'storageHash';
-        must(step, storageHashProblems(await recordedStorageHash(onAdmin), storageHash));
+        must('storageHash', storageHashProblems(await recordedStorageHash(onAdmin), storageHash));
 
         step = 'catalog';
         should(
-          step,
+          'catalog',
           compareCatalog(model, await readCatalog(onAdmin, own.roles)).map((difference) => ({
             code: ERROR_CODES.DB_CATALOG_DIFFERS,
             message: difference,
@@ -458,12 +479,13 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
 
         step = 'collations';
         const collations = await collationProblems(onAdmin, parts.locales);
-        must(step, collations.missing);
+        must('collations', collations.missing);
         step = 'collationVersions';
-        for (const problem of collations.versions) warn({ step, ...problem });
+        reached('collationVersions');
+        for (const problem of collations.versions) warn({ step: 'collationVersions', ...problem });
 
         step = 'timeZone';
-        must(step, await timeZoneProblems(onAdmin, parts.timeZone));
+        must('timeZone', await timeZoneProblems(onAdmin, parts.timeZone));
 
         return {
           environment,
@@ -478,7 +500,7 @@ export async function startUp(input: StartupInput): Promise<StartedServer> {
           delivery: delivery.database,
           storageHash,
           migrated,
-          steps: STARTUP_STEPS.map((name) => ({
+          steps: made.map((name) => ({
             step: name,
             result:
               name === 'migrate' && migrated === undefined

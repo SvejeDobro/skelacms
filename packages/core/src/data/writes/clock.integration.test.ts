@@ -14,7 +14,7 @@ import { runMigrations } from '../migrations/run-migrations.ts';
 import { parseConnectionString } from '../parse-connection-string.ts';
 import { workingContext } from '../request-context.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
-import { readClock } from './clock.ts';
+import { clockAt, readClock } from './clock.ts';
 import { createDocument } from './create-document.ts';
 
 // "Now" for a write is the clock of the database, asked once in the
@@ -184,6 +184,26 @@ describe('the instant of the clock', () => {
     for (const [instant, created] of pairs) expect(instant).toBe(created);
     expect(pairs[0]?.[0]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   });
+
+  // Four ten-thousandths of a second before midnight: the column rounds the
+  // moment up into the next day. The date is read from the rounded moment,
+  // so the date and the time one write fills are of the same day.
+  test.each([
+    ['2026-12-31 23:59:59.9996+00', 'UTC', '2027-01-01T00:00:00.000Z', '2027-01-01'],
+    ['2026-12-31 23:59:59.9994+00', 'UTC', '2026-12-31T23:59:59.999Z', '2026-12-31'],
+    // Midnight in Zagreb is 23:00 in UTC in winter.
+    ['2026-12-31 22:59:59.9996+00', 'Europe/Zagreb', '2026-12-31T23:00:00.000Z', '2027-01-01'],
+    ['2026-12-31 22:59:59.9994+00', 'Europe/Zagreb', '2026-12-31T22:59:59.999Z', '2026-12-31'],
+  ])(
+    'at %s in %s the instant and "today" are of the same rounded moment',
+    async (moment, timeZone, instant, today) => {
+      const clock = await admin.handle
+        .transaction()
+        .execute((transaction) => clockAt(transaction, timeZone, sql`${moment}::timestamptz`));
+
+      expect(clock).toEqual({ instant, today });
+    },
+  );
 
   test('is the same however often it is asked in one transaction, and the date is of the zone asked for', async () => {
     const [first, second, behind] = await admin.handle

@@ -1,4 +1,4 @@
-import { sql, type Transaction } from 'kysely';
+import { type RawBuilder, sql, type Transaction } from 'kysely';
 
 import { isIsoDate } from '../../schema/validation/identifiers.ts';
 import { hasInstantForm } from '../instant.ts';
@@ -27,9 +27,27 @@ export async function readClock(
   transaction: Transaction<Tables>,
   timeZone: string,
 ): Promise<Clock> {
+  return clockAt(transaction, timeZone, sql`pg_catalog.now()`);
+}
+
+/**
+ * The clock at a moment that is given. `readClock` gives `now()`; a test
+ * gives a moment of its own.
+ *
+ * The moment is rounded to milliseconds once, and both the instant and the
+ * date are read from the rounded one. At 23:59:59.9996 the instant is
+ * midnight of the next day, and so is "today": a date and a time that one
+ * write fills never fall on two days.
+ */
+export async function clockAt(
+  transaction: Transaction<Tables>,
+  timeZone: string,
+  moment: RawBuilder<unknown>,
+): Promise<Clock> {
   const result = await sql<{ instant: unknown; today: unknown }>`
-    select ${instantText(sql`pg_catalog.now()::timestamptz(3)`)} as instant,
-           pg_catalog.to_char((pg_catalog.now() AT TIME ZONE ${timeZone}::text)::date, 'YYYY-MM-DD') as today
+    select ${instantText(sql.ref('rounded.moment'))} as instant,
+           pg_catalog.to_char((rounded.moment AT TIME ZONE ${timeZone}::text)::date, 'YYYY-MM-DD') as today
+    from (select (${moment})::timestamptz(3) as moment) as rounded
   `.execute(transaction);
   const row = result.rows[0];
   if (
