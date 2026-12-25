@@ -17,10 +17,10 @@ export const booleanForm: FormPart<'boolean'> = {
   // field whose default may be "yes". A field that is not required is
   // always the choice of three, with a default or without one: "not set"
   // is a state the API allows, and the admin does not take it away.
-  control: ({ field, shared, texts }) => {
+  control: ({ field, shared, privateNote, texts }) => {
     const { saved, value, onChange, placed, ...rest } = shared;
     const problems = sentencesOf(placed);
-    const description = field.private ? { description: texts.privateField } : {};
+    const description = field.private ? { description: privateNote } : {};
     return field.required !== false && saved !== '' ? (
       <Switch
         {...rest}

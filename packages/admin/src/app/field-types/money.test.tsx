@@ -63,6 +63,7 @@ function show(
           onChange: (next) => handed.push(next),
           placed,
         },
+        privateNote: en.privateField,
         locale: 'en',
         timeZone: 'Europe/Zagreb',
         texts: TEXTS[language],

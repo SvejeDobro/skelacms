@@ -1582,6 +1582,15 @@ describe('publish and unpublish (ADR 0083, 0085, 0088)', () => {
     expect(
       screen.getByRole('button', { name: 'Save' }).getAttribute('aria-describedby'),
     ).toBeNull();
+    // Nothing of such a collection is published, so "never published" would
+    // say nothing of a private field: the form says that it is not public.
+    expect(
+      screen.getByRole('textbox', {
+        name: 'Internal notes',
+        description: 'For editors only. It is not public. 0 / 200',
+      }),
+    ).toBeDefined();
+    expect(screen.queryByText(/never published/)).toBeNull();
   });
 
   // ADR 0186.
@@ -1619,6 +1628,14 @@ describe('publish and unpublish (ADR 0083, 0085, 0088)', () => {
     expect(described).not.toBe('');
     expect(document.getElementById(described)?.textContent).toBe(sentence);
     expect(screen.getAllByText(sentence)).toHaveLength(1);
+    // The sentence says "except the private fields", and a private field says the same of itself.
+    expect(
+      screen.getByRole('textbox', {
+        name: 'Internal notes',
+        description: 'For editors only. It is not public. 0 / 200',
+      }),
+    ).toBeDefined();
+    expect(screen.queryByText(/never published/)).toBeNull();
   });
 
   test('a collection with drafts says no such thing: a save there is a draft', async () => {

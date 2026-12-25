@@ -97,6 +97,7 @@ export const hr: Texts<'hr'> = {
   yes: 'Da',
   no: 'Ne',
   privateField: 'Samo za urednike. Nikad se ne objavljuje.',
+  privateFieldWithoutDrafts: 'Samo za urednike. Nije javno.',
   timeZoneHint: 'Vremenska zona: {zone}.',
   timeZoneWithOffset: 'Vremenska zona: {zone}, {offset}.',
   timeMissing: '{typed} tog dana ne postoji; spremit će se {saved}.',

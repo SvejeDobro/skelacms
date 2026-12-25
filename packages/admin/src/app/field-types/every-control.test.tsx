@@ -16,8 +16,15 @@ afterEach(cleanup);
 // form says so under its control, whatever its type: an editor must not
 // have to know the definition to know what a visitor will never see.
 //
+// The sentence is the form's, not the control's: the form chooses it by the
+// collection (a collection without drafts publishes nothing, so "never
+// published" says nothing true there), and a control says what it was given.
+//
 // One sample of every type of the registry. A type without one does not
 // compile, so a new type cannot forget the sentence.
+
+/** A sentence that no text of the admin is: a control that says it was given it. */
+const PRIVATE_NOTE = 'Said by the form of this test.';
 
 const every = {
   name: 'secret',
@@ -114,6 +121,7 @@ function show(
             onChange: () => undefined,
             placed,
           },
+          privateNote: PRIVATE_NOTE,
           locale: 'en',
           timeZone: 'Europe/Zagreb',
           texts: en,
@@ -140,13 +148,16 @@ describe.each(SHAPES)(
     test('says that the field is for the editors only, in a text that describes the control', () => {
       show(type, true, saved, required);
 
-      expect(descriptions().filter((text) => text.includes(en.privateField))).not.toEqual([]);
+      expect(descriptions().filter((text) => text.includes(PRIVATE_NOTE))).not.toEqual([]);
+      // And no sentence of its own choosing beside it.
+      expect(document.body.textContent).not.toContain(en.privateField);
+      expect(document.body.textContent).not.toContain(en.privateFieldWithoutDrafts);
     });
 
     test('says nothing of the kind when the field is not private', () => {
       show(type, false, saved, required);
 
-      expect(document.body.textContent).not.toContain(en.privateField);
+      expect(document.body.textContent).not.toContain(PRIVATE_NOTE);
     });
   },
 );

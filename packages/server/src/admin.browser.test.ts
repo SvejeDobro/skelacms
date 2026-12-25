@@ -1474,7 +1474,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
           - textbox "Name (required)": Ana Anić
           - text: 8 / 100 E-mail (required)
           - textbox "E-mail (required)": ana@example.test
-          - text: For editors only. It is never published. 16 / 200 List (required)
+          - text: For editors only. It is not public. 16 / 200 List (required)
           - combobox "List (required)":
             - option "Not chosen"
             - option "Newsletter"
@@ -1634,9 +1634,9 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
           - textbox "Opening hours": Pon-pet 8-20
           - text: 12 / 200 Contact of the manager
           - textbox "Contact of the manager": voditelj@example.test
-          - text: For editors only. It is never published. 21 / 200 Briefing for the staff
+          - text: For editors only. It is not public. 21 / 200 Briefing for the staff
           - textbox "Briefing for the staff"
-          - text: For editors only. It is never published.
+          - text: For editors only. It is not public.
           - paragraph: "Saving is public at once. This collection has no drafts: everyone can read what you save, except the private fields."
           - button "Save""
       `);
@@ -1678,6 +1678,10 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       ).toMatchInlineSnapshot(
         `"Spremanje je odmah javno. Ova kolekcija nema nacrte: ono što spremiš mogu pročitati svi, osim privatnih polja."`,
       );
+      // And a private field says of itself, in Croatian, that it is not public.
+      expect(
+        await descriptionOf(page.getByRole('textbox', { name: 'Kontakt voditelja' })),
+      ).toMatchInlineSnapshot(`"Samo za urednike. Nije javno. 21 / 200"`);
       expect(await admin.accessibilityProblems()).toEqual([]);
       await done(admin);
     });
@@ -1775,7 +1779,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - textbox "Name (required)": Eva Erić
         - text: 8 / 100 E-mail (required)
         - textbox "E-mail (required)": eva@example.test
-        - text: For editors only. It is never published. 16 / 200 List (required)
+        - text: For editors only. It is not public. 16 / 200 List (required)
         - combobox "List (required)":
           - option "Not chosen"
           - option "Newsletter"

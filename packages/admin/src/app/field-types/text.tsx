@@ -4,9 +4,9 @@ import { sentencesOf, type FormPart } from './form-part.ts';
 import { textAsTyped } from './text-as-typed.ts';
 
 export const textForm: FormPart<'text'> = {
-  control: ({ field, shared, locale, texts }) => {
+  control: ({ field, shared, privateNote, locale }) => {
     const hints = [
-      ...(field.private ? [texts.privateField] : []),
+      ...(field.private ? [privateNote] : []),
       ...(field.maxLength === undefined
         ? []
         : [`${Array.from(shared.value).length} / ${field.maxLength}`]),

@@ -53,11 +53,11 @@ export function withSignsExchanged(text: string, sign: string): string {
 // nobody touched is the text that came. Nothing is rounded, grouped or
 // guessed here.
 export const decimalForm: FormPart<'decimal'> = {
-  control: ({ field, shared, texts, language }) => {
+  control: ({ field, shared, privateNote, texts, language }) => {
     const sign = decimalSignOf(language);
     const written = (decimal: string): string => withSignsExchanged(decimal, sign);
     const hints = [
-      ...(field.private ? [texts.privateField] : []),
+      ...(field.private ? [privateNote] : []),
       field.scale === 0
         ? texts.decimalWholeHint
         : texts.decimalHint

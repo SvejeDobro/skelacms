@@ -666,6 +666,9 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
                 part.control({
                   field: one,
                   shared,
+                  privateNote: collection.drafts
+                    ? texts.privateField
+                    : texts.privateFieldWithoutDrafts,
                   locale,
                   timeZone: project.timeZone,
                   texts,

@@ -7,11 +7,11 @@ import { textAsTyped } from './text-as-typed.ts';
 // ADR 0146): everything the admin knows of a date is in this object. Its
 // control is a component of the `ui` layer, as every control is.
 export const dateForm: FormPart<'date'> = {
-  control: ({ field, shared, texts }) => (
+  control: ({ field, shared, privateNote }) => (
     <DateField
       {...shared}
       problems={sentencesOf(shared.placed)}
-      {...(field.private ? { description: texts.privateField } : {})}
+      {...(field.private ? { description: privateNote } : {})}
     />
   ),
   shown: (_field, value) => value,

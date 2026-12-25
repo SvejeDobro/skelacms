@@ -6,12 +6,12 @@ import { textAsTyped } from './text-as-typed.ts';
 
 export const slugForm: FormPart<'slug'> = {
   // The hint names the field the slug is made from (`from`, ADR 0064), as the form labels it.
-  control: ({ field, shared, texts, labelOfField }) => (
+  control: ({ field, shared, privateNote, texts, labelOfField }) => (
     <TextField
       {...shared}
       problems={sentencesOf(shared.placed)}
       description={[
-        ...(field.private ? [texts.privateField] : []),
+        ...(field.private ? [privateNote] : []),
         texts.slugHint.replace(SOURCE, () => labelOfField(field.from)),
       ].join(' ')}
     />

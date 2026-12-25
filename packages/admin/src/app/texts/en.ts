@@ -92,6 +92,7 @@ export const en: Texts<'en'> = {
   yes: 'Yes',
   no: 'No',
   privateField: 'For editors only. It is never published.',
+  privateFieldWithoutDrafts: 'For editors only. It is not public.',
   timeZoneHint: 'Time zone: {zone}.',
   timeZoneWithOffset: 'Time zone: {zone}, {offset}.',
   timeMissing: '{typed} does not exist on that day; {saved} will be saved.',

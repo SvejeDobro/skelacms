@@ -49,6 +49,7 @@ function show(
           onChange: (next) => handed.push(next),
           placed,
         },
+        privateNote: en.privateField,
         locale: 'hr',
         timeZone: 'Europe/Zagreb',
         texts: TEXTS[language],

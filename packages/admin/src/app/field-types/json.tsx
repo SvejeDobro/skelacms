@@ -21,7 +21,7 @@ const RULES: Readonly<Record<string, string>> = {
 //
 // The text is in no language: it is not marked with the locale of the content.
 export const jsonForm: FormPart<'json'> = {
-  control: ({ field, shared, texts }) => (
+  control: ({ field, shared, privateNote, texts }) => (
     <TextField
       {...shared}
       problems={sentencesOf(shared.placed)}
@@ -29,10 +29,9 @@ export const jsonForm: FormPart<'json'> = {
       onChange={(typed) => {
         shared.onChange(isBlank(typed) ? '' : typed);
       }}
-      description={[
-        field.private ? texts.privateField : texts.jsonPublishedWhole,
-        texts.jsonHint,
-      ].join(' ')}
+      description={[field.private ? privateNote : texts.jsonPublishedWhole, texts.jsonHint].join(
+        ' ',
+      )}
     />
   ),
   // Where a value is only shown, it is the same text.
