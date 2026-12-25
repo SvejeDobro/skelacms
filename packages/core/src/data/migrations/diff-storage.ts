@@ -1,5 +1,5 @@
 import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
-import { collectionIdOf, isFieldKey, isLocaleTable, type StorageColumn, type StorageConstraint, type StorageIndex, type StorageModel, type StorageSchema, type StorageTable } from './storage-model.ts';
+import { collectionIdOf, isFieldKey, isLocaleTable, type StorageColumn, type StorageConstraint, type StorageIndex, type StorageModel, type StorageSchema, type StorageTable, type StorageView } from './storage-model.ts';
 import { compareText } from '../compare-text.ts';
 import { fieldIdOf } from './database-names.ts';
 import { checkColumns, decimalsOfCheck, type ColumnCarry, type ColumnCollation, type ColumnType } from './storage-column.ts';
@@ -98,6 +98,43 @@ export type StorageOperation =
       readonly schema: StorageSchema;
       readonly table: string;
       readonly index: StorageIndex;
+    }
+  | {
+      /**
+       * A view is dropped (ADR 0188), by the name it has before the
+       * migration. Before every other step: PostgreSQL refuses some
+       * changes of a column a view reads, and lets a rename pass with the
+       * old name left in the view.
+       */
+      readonly kind: 'dropView';
+      readonly schema: 'published';
+      readonly name: string;
+    }
+  | {
+      /** A view is created, with its grant (ADR 0187). After every other step. */
+      readonly kind: 'createView';
+      readonly view: StorageView;
+    };
+
+/**
+ * What a migration makes public that was in the database before it and
+ * was not public (ADR 0186, 0188). Tables, views and columns by the names
+ * they have after the migration.
+ */
+export type MadePublic =
+  | {
+      /** A view is created over a table that existed: every row of it. */
+      readonly kind: 'rows';
+      readonly table: string;
+      readonly view: string;
+      readonly columns: readonly string[];
+    }
+  | {
+      /** A column that was in the table and in no view is in a view now. */
+      readonly kind: 'column';
+      readonly table: string;
+      readonly view: string;
+      readonly column: string;
     };
 
 /** Something between two models that no migration is written for. */
@@ -112,6 +149,12 @@ export interface StorageDiff {
   readonly problems: MigrationProblem[];
   /** In the order in which they run. Empty when there are problems. */
   readonly operations: StorageOperation[];
+  /**
+   * What the operations make public that was there before and was not
+   * public: the migration says each at its top, and so does the command
+   * that writes it (ADR 0188). Empty when there are problems.
+   */
+  readonly madePublic: MadePublic[];
 }
 
 export interface DiffOptions {
@@ -326,7 +369,7 @@ export function diffStorageModels(
   // published state, every field that seems to have changed "private")
   // follows from this one change, and would bury it.
   const changedDrafts = draftsChanges(before, after);
-  if (changedDrafts.length > 0) return { problems: changedDrafts, operations: [] };
+  if (changedDrafts.length > 0) return { problems: changedDrafts, operations: [], madePublic: [] };
 
   // --- Fields that changed in a way no migration is written for ---
 
@@ -647,7 +690,87 @@ export function diffStorageModels(
     }
   }
 
-  if (problems.length > 0) return { problems, operations: [] };
+  // --- Views (ADR 0188) ---
+  //
+  // A view is never altered: it is dropped, and it is created. It is made
+  // again when its entry changed, and when the migration renames its table
+  // or adds, drops, renames or retypes any column of that table, also one
+  // the view does not read. That is one rule for every change of a column:
+  // PostgreSQL refuses some of them under a view, and lets a rename pass
+  // with the old name left in what the view returns.
+  const touched = new Set<string>();
+  for (const operation of [
+    ...renames,
+    ...columnRenames,
+    ...dropColumns,
+    ...changeTypes,
+    ...addColumns,
+  ]) {
+    if (operation.kind === 'renameTable') {
+      if (operation.schema === 'content') touched.add(operation.to);
+    } else if (
+      (operation.kind === 'renameColumn' ||
+        operation.kind === 'dropColumn' ||
+        operation.kind === 'changeColumnType' ||
+        operation.kind === 'addColumn') &&
+      operation.schema === 'content'
+    ) {
+      touched.add(operation.table);
+    }
+  }
+  const viewsBefore = new Map((before.views ?? []).map((view) => [view.key, view]));
+  const viewsAfter = new Map((after.views ?? []).map((view) => [view.key, view]));
+  const contentTable = (model: StorageModel, key: string): StorageTable | undefined =>
+    model.tables.find((table) => table.schema === 'content' && table.key === key);
+  const dropViews: StorageOperation[] = [];
+  const createViews: StorageOperation[] = [];
+  const madePublic: MadePublic[] = [];
+
+  for (const view of viewsBefore.values()) {
+    const next = viewsAfter.get(view.key);
+    if (next === undefined || !isSame(view, next) || touched.has(next.table)) {
+      dropViews.push({ kind: 'dropView', schema: view.schema, name: view.name });
+    }
+  }
+  for (const view of viewsAfter.values()) {
+    const subject = `${view.schema}.${view.name}`;
+    // A view reads columns of one table of the model, under their names.
+    // The builder of the model writes nothing else; a model that says
+    // otherwise is refused here and never becomes SQL.
+    const table = contentTable(after, view.key);
+    const isOfItsTable =
+      table?.name === view.table &&
+      view.columns.length > 0 &&
+      view.columns.every((column) =>
+        table.columns.some((own) => own.key === column.key && own.name === column.name),
+      );
+    if (!isOfItsTable) {
+      notSupported(
+        subject,
+        `The view "${view.name}" does not read columns of the table of its collection in "content", under their names. This is a fault of the migration engine; please report it.`,
+      );
+      continue;
+    }
+    const previous = viewsBefore.get(view.key);
+    if (previous !== undefined && isSame(previous, view) && !touched.has(view.table)) continue;
+    createViews.push({ kind: 'createView', view });
+
+    // What was in the database before and becomes public now.
+    const tableBefore = contentTable(before, view.key);
+    if (tableBefore === undefined) continue;
+    const at = { table: `content.${view.table}`, view: subject };
+    if (previous === undefined) {
+      madePublic.push({ kind: 'rows', ...at, columns: view.columns.map((column) => column.name) });
+      continue;
+    }
+    for (const column of view.columns) {
+      const wasPublic = previous.columns.some((earlier) => earlier.key === column.key);
+      const wasThere = tableBefore.columns.some((earlier) => earlier.key === column.key);
+      if (!wasPublic && wasThere) madePublic.push({ kind: 'column', ...at, column: column.name });
+    }
+  }
+
+  if (problems.length > 0) return { problems, operations: [], madePublic: [] };
 
   const byDependency = (left: StorageTable, right: StorageTable): number =>
     Number(hasForeignKey(left)) - Number(hasForeignKey(right)) ||
@@ -656,7 +779,10 @@ export function diffStorageModels(
 
   return {
     problems,
+    madePublic,
     operations: [
+      // Every drop of a view, before anything else.
+      ...dropViews,
       ...renames,
       ...columnRenames,
       ...dropConstraints,
@@ -672,6 +798,8 @@ export function diffStorageModels(
       ...addColumns,
       ...addConstraints,
       ...createIndexes,
+      // Every view, after everything else.
+      ...createViews,
     ],
   };
 }

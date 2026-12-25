@@ -55,7 +55,10 @@ export type MigrationPlan =
         { readonly name: string; readonly content: string },
         { readonly name: string; readonly content: string },
       ];
-      /** How many statements drop a column or a table. Each is commented in the SQL. */
+      /**
+       * How many statements drop a column or a table. Each is commented in
+       * the SQL. A drop of a view is not one: it loses no data (ADR 0188).
+       */
       readonly destructive: number;
     };
 
@@ -151,7 +154,10 @@ export function planMigration(input: PlanInput): MigrationPlan {
     files: [
       {
         name: names.sql,
-        content: formatMigration({ number, from, to }, renderMigrationSql(diff.operations)),
+        content: formatMigration(
+          { number, from, to },
+          renderMigrationSql(diff.operations, diff.madePublic),
+        ),
       },
       { name: names.snapshot, content: formatSnapshot(built.model) },
     ],

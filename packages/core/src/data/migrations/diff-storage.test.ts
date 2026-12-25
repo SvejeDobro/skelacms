@@ -48,6 +48,10 @@ function summary(operations: readonly StorageOperation[]): string[] {
         return `index ${operation.schema}.${operation.table} ${operation.index.name}`;
       case 'dropIndex':
         return `unindex ${operation.schema}.${operation.name}`;
+      case 'dropView':
+        return `drop view ${operation.schema}.${operation.name}`;
+      case 'createView':
+        return `create view ${operation.view.schema}.${operation.view.name}`;
     }
   });
 }
@@ -57,6 +61,7 @@ describe('nothing to do', () => {
     expect(diffStorageModels(before, before, NOTHING_RETIRED)).toEqual({
       problems: [],
       operations: [],
+      madePublic: [],
     });
   });
 
@@ -64,6 +69,7 @@ describe('nothing to do', () => {
     expect(diffStorageModels(EMPTY_STORAGE_MODEL, EMPTY_STORAGE_MODEL, NOTHING_RETIRED)).toEqual({
       problems: [],
       operations: [],
+      madePublic: [],
     });
   });
 });

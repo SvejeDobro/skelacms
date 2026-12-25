@@ -66,6 +66,26 @@ const isLockTimeout = (error: unknown): boolean =>
   'code' in error &&
   error.code === LOCK_NOT_AVAILABLE;
 
+/**
+ * The SQLSTATEs whose detail the runner passes on (plan repository, ADR
+ * 0188). **A list with one member, not a rule.** The detail of a failure
+ * is where the database quotes rows, so it is dropped (ADR 0158); for
+ * "dependent objects still exist" it holds the names of the objects that
+ * depend on ours and nothing of a row, and the operator must know what
+ * stands in the way of a view that is dropped. A code joins this list only
+ * by an ADR that says what its detail can hold.
+ */
+const DETAIL_IS_PASSED_ON: ReadonlySet<string> = new Set(['2BP01']);
+
+/** The detail of a failure, when its code is on the list and it has one. */
+function passedOnDetail(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
+  if (typeof error.code !== 'string' || !DETAIL_IS_PASSED_ON.has(error.code)) return undefined;
+  return 'detail' in error && typeof error.detail === 'string' && error.detail !== ''
+    ? error.detail
+    : undefined;
+}
+
 export interface MigrateResult {
   readonly database: string;
   /** How many migrations were applied before this run. */
@@ -303,9 +323,10 @@ async function step(
         cause,
       );
     }
+    const detail = passedOnDetail(error);
     throw fail(
       ERROR_CODES.DB_MIGRATION_FAILED,
-      `${next.sqlFile} failed: ${cause.message}. The migration was rolled back; the migrations before it stay applied.`,
+      `${next.sqlFile} failed: ${cause.message}${detail === undefined ? '' : ` (${address.withoutSecrets(new Error(detail)).message})`}. The migration was rolled back; the migrations before it stay applied.`,
       { file: next.sqlFile },
       cause,
     );

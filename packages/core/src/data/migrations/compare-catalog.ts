@@ -1,5 +1,6 @@
 import { SLUG_PATTERN } from './migration-sql.ts';
 import type { CatalogConstraint, CatalogIndex, CatalogRelation } from './read-catalog.ts';
+import type { StorageView } from './storage-model.ts';
 import type { ColumnDefault, StorageConstraint, StorageIndex, StorageModel, StorageTable } from './storage-model.ts';
 import { compareText } from '../compare-text.ts';
 import { compareDecimals, isDecimal, shortestDecimal } from '../decimal.ts';
@@ -17,9 +18,13 @@ import { checkColumns, isNumericColumnType, type CheckRule, type ColumnType, typ
 // Compared: tables, columns, types, collations, nullability, defaults,
 // constraints, indexes with their order, and the grants to the admin role, the delivery role and PUBLIC.
 //
-// Of three things a model has none, so there must be none: a table that
-// belongs to another role than the owner role, a trigger, and row security
-// or a policy. When the model gets row security (ADR 0034), "none" becomes
+// A view of the model is held whole (ADR 0189): its kind, its owner, that
+// it has no option, its text read by a strict reader, the columns it
+// returns, its one rule, and every grant on it, whoever it is for.
+//
+// Of four things a model has none, so there must be none: a table that
+// belongs to another role than the owner role, a trigger, a rule, and row
+// security or a policy. When the model gets row security (ADR 0034), "none" becomes
 // "exactly these".
 //
 // Not compared: grants to other roles, which checkServerConnections asks
@@ -597,6 +602,222 @@ function sameIndex(expected: StorageIndex, found: CatalogIndex): boolean {
   );
 }
 
+/** What a view reads, as its definition says it. */
+export interface ViewDefinition {
+  /** The names of the columns, in order. */
+  readonly columns: readonly string[];
+}
+
+/**
+ * What a view reads, from the text `pg_get_viewdef` gives back, or
+ * undefined when the text is not exactly the one form our SQL comes back
+ * as (plan repository, ADR 0189):
+ *
+ *      SELECT id,
+ *         total,
+ *         "Order"
+ *        FROM content.orders;
+ *
+ * `SELECT`, names of columns separated by commas, `FROM`, one table, and
+ * the end. **Anything else is not read, and what is not read is a
+ * difference:** `AS`, an alias of the table, a column written with its
+ * table, an expression, a cast, `DISTINCT`, `WHERE`, a join, a second
+ * table. PostgreSQL writes a keyword in upper case and quotes a name that
+ * is one, so a bare word in lower case is a name.
+ *
+ * **The table is read for its form only, and its name is not returned.**
+ * PostgreSQL writes it with its schema or without, by the search path of
+ * the session that asks, so the text cannot say which table it is. That
+ * is asked of the catalog by number (`reads` of the relation).
+ */
+export function readViewDefinition(definition: string): ViewDefinition | undefined {
+  const gap = (at: number): number => {
+    let end = at;
+    while (end < definition.length && /\s/.test(definition[end] ?? '')) end += 1;
+    return end;
+  };
+  /** A keyword with white space after it. */
+  const word = (at: number, keyword: string): number | undefined => {
+    const end = skip(definition, at, keyword);
+    return end === undefined || gap(end) === end ? undefined : gap(end);
+  };
+
+  let at = word(gap(0), 'SELECT');
+  if (at === undefined) return undefined;
+  const columns: string[] = [];
+  for (;;) {
+    const column = readIdentifier(definition, at);
+    if (column === undefined) return undefined;
+    columns.push(column.value);
+    const comma = skip(definition, column.end, ',');
+    if (comma === undefined) {
+      at = column.end;
+      break;
+    }
+    at = gap(comma);
+  }
+  // White space, then FROM: a name followed by anything else is no plain column.
+  if (gap(at) === at) return undefined;
+  at = word(gap(at), 'FROM');
+  if (at === undefined) return undefined;
+  // One table, with its schema or without it.
+  const first = readIdentifier(definition, at);
+  if (first === undefined) return undefined;
+  const dot = skip(definition, first.end, '.');
+  const table = dot === undefined ? first : readIdentifier(definition, dot);
+  if (table === undefined) return undefined;
+  const end = skip(definition, table.end, ';');
+  if (end === undefined || gap(end) !== definition.length) return undefined;
+  return { columns };
+}
+
+/** The one rule a view has: the one that makes it a view. */
+const isReturnRule = (rule: CatalogRelation['rules'][number]): boolean =>
+  rule.name === '_RETURN' && rule.event === '1' && rule.isInstead;
+
+/**
+ * A view of the model against the relation of its name, which is a view
+ * (plan repository, ADR 0189). A view reads `content` as its owner, so
+ * what the delivery role can read through it is decided by its text alone:
+ * everything that could change what the view does is held here.
+ */
+function compareView(
+  view: StorageView,
+  model: StorageModel,
+  relation: CatalogRelation,
+): string[] {
+  const where = view.schema + '.' + view.name;
+  const name = 'the view ' + where;
+  // The owner, triggers.
+  const differences: string[] = compareNothingExpected(where, relation);
+
+  if (relation.options.length > 0) {
+    differences.push(
+      name + ' has the options ' + list(relation.options) + ', and a view of a snapshot has none',
+    );
+  }
+
+  const expected = view.columns.map((column) => column.name);
+  const read = readViewDefinition(relation.viewDefinition ?? '');
+  if (read === undefined) {
+    differences.push(
+      name +
+        ' is not a list of columns of one table, the only form a view of a snapshot has: ' +
+        (relation.viewDefinition ?? '').replace(/\s+/g, ' ').trim(),
+    );
+  } else if (!sameList(read.columns, expected)) {
+      differences.push(
+        name +
+          ' reads the columns ' +
+          list(read.columns) +
+          ', and the snapshot says ' +
+          list(expected),
+    );
+  }
+  // Which table it reads is asked of the catalog, never of the text: the
+  // text names it by the search path of the session.
+  const reads = 'content.' + view.table;
+  if (relation.reads.length !== 1 || relation.reads[0] !== reads) {
+    differences.push(
+      name +
+        ' reads ' +
+        (relation.reads.length === 0 ? 'no table' : list(relation.reads)) +
+        ', and the snapshot says ' +
+        reads,
+    );
+  }
+
+  // The columns of the view itself: each is the column of the table.
+  const found = relation.columns.map((column) => column.name);
+  if (!sameList(found, expected)) {
+    differences.push(
+      name + ' returns the columns ' + list(found) + ', and the snapshot says ' + list(expected),
+    );
+  }
+  const table = model.tables.find(
+    (candidate) => candidate.schema === 'content' && candidate.key === view.key,
+  );
+  for (const column of view.columns) {
+    const own = table?.columns.find((candidate) => candidate.key === column.key);
+    const returned = relation.columns.find((candidate) => candidate.name === column.name);
+    if (own === undefined) {
+      differences.push(
+        name + ' has the column ' + column.name + ', which the table of the snapshot does not have',
+      );
+      continue;
+    }
+    if (returned === undefined) continue;
+    if (returned.type !== typeAsPrinted(own.type) || returned.collation !== own.collation) {
+      differences.push(
+        'the column ' +
+          where +
+          '.' +
+          column.name +
+          ' is ' +
+          returned.type +
+          (returned.collation === null ? '' : ' with the collation ' + returned.collation) +
+          ', and the column of the table is ' +
+          typeAsPrinted(own.type) +
+          (own.collation === null ? '' : ' with the collation ' + own.collation),
+      );
+    }
+  }
+
+  if (!relation.rules.some(isReturnRule)) {
+    differences.push(name + ' lacks the rule that makes a relation a view');
+  }
+  for (const rule of relation.rules) {
+    if (isReturnRule(rule)) continue;
+    differences.push(
+      'the rule ' + rule.name + ' on ' + where + ' is in the database, and a snapshot has no rules',
+    );
+  }
+
+  // Every grant, whoever it is for: exactly those of the snapshot.
+  for (const grant of relation.grants) {
+    const on = grant.column === null ? where : where + '.' + grant.column;
+    const granted =
+      grant.column === null &&
+      grant.privilege === 'SELECT' &&
+      view.grants.some((one) => one.role === grant.grantee);
+    if (grant.grantee === 'public') {
+      differences.push('PUBLIC has ' + grant.privilege + ' on ' + on + ', and PUBLIC has nothing');
+    } else if (!granted) {
+      differences.push(
+        'the role ' +
+          grant.role +
+          ' has ' +
+          grant.privilege +
+          ' on ' +
+          on +
+          ', which the snapshot does not grant',
+      );
+    } else if (grant.isGrantable) {
+      differences.push(
+        'the role ' +
+          grant.role +
+          ' may grant ' +
+          grant.privilege +
+          ' on ' +
+          on +
+          ' to others (WITH GRANT OPTION)',
+      );
+    }
+  }
+  for (const one of view.grants) {
+    const held = relation.grants.some(
+      (grant) =>
+        grant.grantee === one.role && grant.column === null && grant.privilege === 'SELECT',
+    );
+    if (!held) {
+      differences.push(
+        'the ' + one.role + ' role lacks SELECT on ' + where + ', which the snapshot grants',
+      );
+    }
+  }
+  return differences;
+}
+
 /** What is in one list by name and not in the other, and the pairs that are in both. */
 function matchByName<Expected extends { name: string }, Found extends { name: string }>(
   expected: readonly Expected[],
@@ -717,6 +938,12 @@ function compareGrants(table: StorageTable, relation: CatalogRelation): string[]
 function compareTable(table: StorageTable, relation: CatalogRelation): string[] {
   const where = table.schema + '.' + table.name;
   const differences: string[] = compareNothingExpected(where, relation);
+  // A rule on a table runs as the owner of the table, as a trigger does.
+  for (const rule of relation.rules) {
+    differences.push(
+      'the rule ' + rule.name + ' on ' + where + ' is in the database, and a snapshot has no rules',
+    );
+  }
 
   const columns = matchByName(table.columns, relation.columns);
   for (const column of columns.missing) {
@@ -881,7 +1108,10 @@ export function compareCatalog(
   const found = new Map(
     relations.map((relation) => [relation.schema + '.' + relation.name, relation]),
   );
-  const expected = new Set(model.tables.map((table) => table.schema + '.' + table.name));
+  const views = model.views ?? [];
+  const expected = new Set(
+    [...model.tables, ...views].map((entry) => entry.schema + '.' + entry.name),
+  );
 
   for (const table of model.tables) {
     const where = table.schema + '.' + table.name;
@@ -899,6 +1129,23 @@ export function compareCatalog(
       );
     } else {
       differences.push(...compareTable(table, relation));
+    }
+  }
+  for (const view of views) {
+    const where = view.schema + '.' + view.name;
+    const relation = found.get(where);
+    if (relation === undefined) {
+      differences.push('the view ' + where + ' is missing');
+    } else if (relation.kind !== 'v') {
+      // A table or a materialized view of the name, which could hold a copy of anything.
+      differences.push(
+        where +
+          ' is ' +
+          (RELATION_KINDS[relation.kind] ?? 'a relation of kind ' + relation.kind) +
+          ', and the snapshot says a view',
+      );
+    } else {
+      differences.push(...compareView(view, model, relation));
     }
   }
   for (const relation of relations) {

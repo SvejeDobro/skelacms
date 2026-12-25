@@ -21,7 +21,7 @@ export function migrationBetween(
   /** What the field types say of a change of a column type; without it every such change is refused. */
   types: Pick<DiffOptions, 'isSafeTypeChange' | 'carriedTypeChange'> = {},
 ): [File, File] {
-  const { operations, problems } = diffStorageModels(before, after, {
+  const { operations, problems, madePublic } = diffStorageModels(before, after, {
     retired: new Set(retired),
     ...types,
   });
@@ -32,7 +32,7 @@ export function migrationBetween(
       name: names.sql,
       content: formatMigration(
         { number, from: hashStorageModel(before), to: hashStorageModel(after) },
-        renderMigrationSql(operations),
+        renderMigrationSql(operations, madePublic),
       ),
     },
     { name: names.snapshot, content: formatSnapshot(after) },

@@ -3,16 +3,25 @@ import type { FieldDefinition } from '../../../schema/field-definition.ts';
 import { articles } from '../../../testing/collections/articles/collection.ts';
 import { compareText } from '../../compare-text.ts';
 import { shortestDecimal } from '../../decimal.ts';
-import { furtherColumnKey, furtherColumnName, OBJECT_NAMES } from '../database-names.ts';
+import {
+  fieldIdOf,
+  furtherColumnKey,
+  furtherColumnName,
+  OBJECT_NAMES,
+} from '../database-names.ts';
 import { numericColumnType } from '../storage-column.ts';
 import {
   buildStorageModel,
+  collectionIdOf,
+  isFieldKey,
+  isLocaleTable,
   type StorageColumn,
   type StorageConstraint,
   type StorageIndex,
   type StorageModel,
   type StorageSchema,
   type StorageTable,
+  type StorageView,
 } from '../storage-model.ts';
 
 // Helpers for the tests of the migration engine.
@@ -34,6 +43,55 @@ export function modelOf(...collections: CollectionDefinition[]): StorageModel {
     throw new Error(`No model: ${problems.map((problem) => problem.message).join(' ')}`);
   }
   return model;
+}
+
+/** The system columns a view returns: of a main view, and of a view of locales (ADR 0187). */
+const VIEW_SYSTEM_COLUMNS = {
+  main: ['id', '_created_at', '_updated_at'],
+  locales: ['_document_id', '_locale'],
+} as const;
+
+/**
+ * A model with the views of collections without drafts that are delivered
+ * (plan repository, ADR 0187), **written by hand, as the builder of the
+ * model will write them once the option `delivery` exists.** Until then a
+ * model with a view is made here and nowhere else.
+ *
+ * A main view returns `id`, `_created_at`, `_updated_at` and every column
+ * of every field that is not private; a view of locales `_document_id`,
+ * `_locale` and every column of every localized field that is not
+ * private, and is there only when there is such a field.
+ */
+export function withViews(model: StorageModel, ...delivered: CollectionDefinition[]): StorageModel {
+  const views = delivered.flatMap((definition) => {
+    const privateIds = new Set(
+      Object.values(definition.fields)
+        .filter((field) => field.private === true)
+        .map((field) => field.id as string),
+    );
+    return model.tables
+      .filter((table) => table.schema === 'content' && collectionIdOf(table) === definition.id)
+      .flatMap((table): StorageView[] => {
+        const ofLocales = isLocaleTable(table);
+        const system: readonly string[] = VIEW_SYSTEM_COLUMNS[ofLocales ? 'locales' : 'main'];
+        const isPublic = (column: StorageColumn): boolean =>
+          isFieldKey(column.key) && !privateIds.has(fieldIdOf(column.key));
+        if (ofLocales && !table.columns.some(isPublic)) return [];
+        return [
+          {
+            key: table.key,
+            schema: 'published',
+            name: table.name,
+            table: table.name,
+            columns: table.columns
+              .filter((column) => system.includes(column.name) || isPublic(column))
+              .map((column) => ({ key: column.key, name: column.name })),
+            grants: [{ role: 'delivery', privileges: ['select'] }],
+          },
+        ];
+      });
+  });
+  return { ...model, views: views.sort((left, right) => compareText(left.name, right.name)) };
 }
 
 export function tableOf(model: StorageModel, schema: string, name: string): StorageTable {

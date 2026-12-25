@@ -150,8 +150,35 @@ const Table = Type.Object(
   strict,
 );
 
+// A view of `published` (ADR 0187, 0188). What is granted on one is one
+// value, written out: a view reads `content` as its owner, so a snapshot
+// that grants more, or to another role, is not a storage model.
+const View = Type.Object(
+  {
+    key: Type.String(),
+    schema: Type.Literal('published'),
+    name: Type.String(),
+    table: Type.String(),
+    columns: Type.Array(Type.Object({ key: Type.String(), name: Type.String() }, strict), {
+      minItems: 1,
+    }),
+    grants: Type.Tuple([
+      Type.Object(
+        { role: Type.Literal('delivery'), privileges: Type.Tuple([Type.Literal('select')]) },
+        strict,
+      ),
+    ]),
+  },
+  strict,
+);
+
 const SnapshotSchema = Type.Object(
-  { modelVersion: Type.Literal(1), tables: Type.Array(Table) },
+  {
+    modelVersion: Type.Literal(1),
+    tables: Type.Array(Table),
+    // Left out of a snapshot without a view, so that it is what it was (ADR 0188).
+    views: Type.Optional(Type.Array(View)),
+  },
   strict,
 );
 
