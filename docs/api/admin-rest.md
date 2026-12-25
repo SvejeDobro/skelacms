@@ -81,7 +81,7 @@ How a value of each type is written, and with which rules it is refused, is in [
 
 Both answer the document. A body sent with either is refused (`400`, a problem at `body` with the rule `unexpected`), and is not ignored.
 
-**A collection without drafts (`drafts: false`) has no publish:** what is saved is the document, and its documents have no `_status` and no `_publishedAt`. Its two paths exist all the same, so that a client can tell them from a mistyped path: each is `400`, `VALIDATION_FAILED`, with one problem at `collection` and the rule `noDrafts`, whatever else the request says. Whether the delivery API has such a collection is said in [delivery.md](delivery.md#routes).
+**A collection without drafts (`drafts: false`) has no publish:** what is saved is the document, and its documents have no `_status` and no `_publishedAt`. Its two paths exist all the same, so that a client can tell them from a mistyped path: each is `400`, `VALIDATION_FAILED`, with one problem at `collection` and the rule `noDrafts`, whatever else the request says. The delivery API has such a collection only when its definition says `delivery: true`, and **then every save is public at once**: see [delivery.md](delivery.md#a-collection-without-drafts).
 
 ## Errors
 
