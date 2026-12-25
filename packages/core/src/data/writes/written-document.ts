@@ -128,9 +128,12 @@ export function columnsOf(
 
 /**
  * A list as a statement is given it: one parameter, a list, cast to the
- * type of its column (plan repository, ADR 0181). Without the cast
- * PostgreSQL cannot tell the type of the parameter; the driver writes the
- * array and quotes each element. **Every element is of the kind, here
+ * type of its column (plan repository, ADR 0181). In an INSERT and in
+ * the SET of an UPDATE PostgreSQL would take the type of the parameter
+ * from the column also without the cast (measured: every test on a
+ * database passes without it); the cast says the type in the statement
+ * itself, so that it does not depend on where the value stands, as in a
+ * filter. The driver writes the array and quotes each element. **Every element is of the kind, here
  * too:** the driver would make a text of a number, and a second dimension
  * of a list.
  */
