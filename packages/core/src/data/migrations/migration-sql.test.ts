@@ -753,3 +753,51 @@ describe('a numeric column and the limits of a decimal', () => {
     expect(() => renderMigrationSql([retype(type)])).toThrow(TypeError);
   });
 });
+
+// Plan repository, ADR 0183: the values of a column carried into another type.
+describe('a column of one option that becomes a column of a list', () => {
+  const plain = (column: string): Extract<StorageOperation, { kind: 'changeColumnType' }> => ({
+    kind: 'changeColumnType',
+    schema: 'content',
+    table: 'articles',
+    column,
+    from: 'text',
+    to: 'text[]',
+  });
+  const carried = (column: string): StorageOperation => ({
+    ...plain(column),
+    using: 'listOfOne',
+    collation: 'C',
+  });
+
+  test('one statement: the type, the collation by its schema, and the expression that leaves no value no value', () => {
+    expect(renderMigrationSql([carried('channel')])).toBe(
+      'ALTER TABLE "content"."articles" ALTER COLUMN "channel" TYPE text[] COLLATE pg_catalog."C" USING CASE WHEN "channel" IS NULL THEN NULL ELSE ARRAY["channel"] END;\n',
+    );
+  });
+
+  test('a hostile name of the column stays a name, each of the three times it is written', () => {
+    const name = 'x" END; DROP SCHEMA content; --';
+    const sql = renderMigrationSql([carried(name)]);
+
+    expect(sql.split('"x"" END; DROP SCHEMA content; --"')).toHaveLength(4);
+    expect(commands(sql)).not.toMatch(/drop/i);
+    expect(commands(sql).match(/;/g)).toHaveLength(1);
+  });
+
+  test('the expression is of the list of the generator: nothing of an operation is written as SQL', () => {
+    // Also a name every object answers to, which would be found without a look at the list itself.
+    for (const using of ['NULL; DROP SCHEMA content', 'toString', 'constructor', '__proto__']) {
+      const forged = { ...carried('channel'), using } as unknown;
+      expect(() => renderMigrationSql([forged as StorageOperation])).toThrow(
+        'The values of a column are carried by an expression of the list.',
+      );
+    }
+  });
+
+  test('a change that carries nothing names no collation and no expression, as before', () => {
+    expect(renderMigrationSql([plain('channel')])).toBe(
+      'ALTER TABLE "content"."articles" ALTER COLUMN "channel" TYPE text[];\n',
+    );
+  });
+});

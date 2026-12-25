@@ -29,6 +29,7 @@ export const jsonData: DataPart<'json'> = {
   // A row written past the data layer cannot hold a scalar or the JSON null.
   checks: (_field, column) => [{ rule: 'jsonTop', column }],
   isSafeTypeChange: () => false,
+  carriesOver: () => undefined,
   listOf: () => undefined,
   members: undefined,
   indexMethod: () => undefined,

@@ -27,6 +27,7 @@ export const integerData: DataPart<'integer'> = {
           },
         ],
   isSafeTypeChange: () => false,
+  carriesOver: () => undefined,
   listOf: () => undefined,
   members: undefined,
   indexMethod: () => 'btree',

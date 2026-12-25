@@ -3,7 +3,7 @@ import type {
   FieldDefinitionByType,
   FieldType,
 } from '../../schema/field-definition.ts';
-import type { ColumnType } from '../migrations/storage-column.ts';
+import type { ColumnCarry, ColumnType } from '../migrations/storage-column.ts';
 import type { ListType, PartType } from '../reads/readable-field.ts';
 import type { AnyReadPart } from '../reads/read-part.ts';
 
@@ -44,6 +44,20 @@ export const DATA_PARTS = {
  */
 export function isSafeColumnTypeChange(from: ColumnType, to: ColumnType): boolean {
   return Object.values(DATA_PARTS).some((part) => part.isSafeTypeChange(from, to));
+}
+
+/**
+ * How a migration carries every value of a column of the first type into
+ * one of the second, where the part of some field type says that none is
+ * lost and no row can refuse it (plan repository, ADR 0183), or undefined.
+ * The migration engine asks this and names no type.
+ */
+export function carriedColumnTypeChange(from: ColumnType, to: ColumnType): ColumnCarry | undefined {
+  for (const part of Object.values(DATA_PARTS)) {
+    const carry = part.carriesOver(from, to);
+    if (carry !== undefined) return carry;
+  }
+  return undefined;
 }
 
 /** How a query reads each field type: the `read` of every part, by type. */

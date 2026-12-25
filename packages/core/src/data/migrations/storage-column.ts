@@ -95,6 +95,16 @@ export type ColumnSuffix = (typeof COLUMN_SUFFIXES)[number];
 /** The collations a column may be declared with. A name from this list, never SQL text. */
 export type ColumnCollation = 'C';
 
+/**
+ * How every value of a column is carried into another type, where the
+ * value changes its shape (plan repository, ADR 0183). A name from this
+ * list, never SQL text: the generator writes the expression of each.
+ *
+ * `listOfOne`: a value becomes a list that holds it alone, and no value
+ * stays no value.
+ */
+export type ColumnCarry = 'listOfOne';
+
 /** What a CHECK constraint enforces. A rule from this list, never SQL text. */
 export type CheckRule =
   | { readonly rule: 'maxLength'; readonly column: string; readonly max: number }

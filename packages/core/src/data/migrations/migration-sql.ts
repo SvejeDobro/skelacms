@@ -4,7 +4,7 @@ import { decimalWithScale, fitsNumeric, isDecimal } from '../decimal.ts';
 import { isInstant } from '../instant.ts';
 import type { StorageOperation } from './diff-storage.ts';
 import type { ColumnDefault, GrantedRole, StorageColumn, StorageConstraint, StorageIndex, StorageSchema, StorageTable, TablePrivilege } from './storage-model.ts';
-import { decimalsOfCheck, isNumericColumnType, numericOf, type CheckRule, type ColumnCollation, type ColumnType, type PlainColumnType } from './storage-column.ts';
+import { decimalsOfCheck, isNumericColumnType, numericOf, type CheckRule, type ColumnCarry, type ColumnCollation, type ColumnType, type PlainColumnType } from './storage-column.ts';
 
 // SQL from the operations of a migration (plan repository, ADR 0050, 0053).
 //
@@ -53,6 +53,18 @@ function typeSql(type: ColumnType): string {
 
 const DEFAULTS: Readonly<Record<ColumnDefault, string>> = {
   uuidv7: 'pg_catalog.uuidv7()',
+};
+
+/**
+ * How the values of a column are carried into another type (ADR 0183),
+ * each from the name of the column, written as an identifier.
+ *
+ * `listOfOne`: the `CASE` is needed. `ARRAY[NULL::text]` is not NULL, it
+ * is a list of one NULL, which the rule of a list refuses: without the
+ * `CASE` the migration would fail on every row that has no value.
+ */
+const CARRIES: Readonly<Record<ColumnCarry, (column: string) => string>> = {
+  listOfOne: (column) => `CASE WHEN ${column} IS NULL THEN NULL ELSE ARRAY[${column}] END`,
 };
 
 /** Written with its schema: the runner has an empty search_path. */
@@ -301,12 +313,21 @@ function operationSql(operation: StorageOperation): string[] {
       return [
         `ALTER TABLE ${qualified(operation.schema, operation.table)} ADD ${constraintSql(operation.schema, operation.constraint, operation.decimals)};`,
       ];
-    case 'changeColumnType':
+    case 'changeColumnType': {
+      const head = `ALTER TABLE ${qualified(operation.schema, operation.table)} ALTER COLUMN ${identifier(operation.column)} TYPE ${typeSql(operation.to)}`;
       // No USING: the change is one the type of the field calls safe, so
       // every value is cast to the same number (ADR 0164).
-      return [
-        `ALTER TABLE ${qualified(operation.schema, operation.table)} ALTER COLUMN ${identifier(operation.column)} TYPE ${typeSql(operation.to)};`,
-      ];
+      if (operation.using === undefined) return [`${head};`];
+      // Every value is carried into another shape, by an expression of a
+      // fixed list (ADR 0183). The collation is named: without it the
+      // column would get that of its new type.
+      const collation =
+        operation.collation === undefined ? '' : ` COLLATE ${COLLATIONS[operation.collation]}`;
+      if (!Object.hasOwn(CARRIES, operation.using)) {
+        throw new TypeError('The values of a column are carried by an expression of the list.');
+      }
+      return [`${head}${collation} USING ${CARRIES[operation.using](identifier(operation.column))};`];
+    }
     case 'createIndex':
       return [indexSql(operation.schema, operation.table, operation.index)];
   }

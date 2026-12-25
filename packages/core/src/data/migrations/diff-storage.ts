@@ -2,7 +2,7 @@ import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
 import { collectionIdOf, isFieldKey, isLocaleTable, type StorageColumn, type StorageConstraint, type StorageIndex, type StorageModel, type StorageSchema, type StorageTable } from './storage-model.ts';
 import { compareText } from '../compare-text.ts';
 import { fieldIdOf } from './database-names.ts';
-import { checkColumns, decimalsOfCheck, type ColumnType } from './storage-column.ts';
+import { checkColumns, decimalsOfCheck, type ColumnCarry, type ColumnCollation, type ColumnType } from './storage-column.ts';
 
 // The difference between two storage models, as a list of operations
 // (plan repository, ADR 0050). SQL is rendered from the operations and from
@@ -68,6 +68,18 @@ export type StorageOperation =
       readonly column: string;
       readonly from: ColumnType;
       readonly to: ColumnType;
+      /**
+       * How each value is carried into the new type, where it changes its
+       * shape (ADR 0183). Absent for a change that leaves every value as
+       * it is, which needs no expression.
+       */
+      readonly using?: ColumnCarry;
+      /**
+       * The collation of the column, with `using` alone: PostgreSQL gives
+       * a column whose type changes the collation of the new type unless
+       * the statement names one.
+       */
+      readonly collation?: ColumnCollation;
     }
   | {
       readonly kind: 'addConstraint';
@@ -117,6 +129,16 @@ export interface DiffOptions {
    * it no change of a type is safe, and every one is refused.
    */
   readonly isSafeTypeChange?: (from: ColumnType, to: ColumnType) => boolean;
+  /**
+   * How a column of the first type becomes one of the second with every
+   * value kept in another shape and no row refusing (ADR 0183), or
+   * undefined. The parts of the field types say it
+   * (`carriedColumnTypeChange`); the answer depends on the two types
+   * alone. Such a change comes alone or with a rename: together with a
+   * change of the values its rules name, of "localized" or of "private"
+   * it is refused.
+   */
+  readonly carriedTypeChange?: (from: ColumnType, to: ColumnType) => ColumnCarry | undefined;
 }
 
 const tableId = (table: StorageTable): string => `${table.schema}:${table.key}`;
@@ -202,6 +224,37 @@ function nameOfField(table: StorageTable, fieldId: string): string {
   return table.columns.find((column) => column.key === fieldId)?.name ?? fieldId;
 }
 
+/** The first column of a field in a schema of a model, wherever its table. */
+function columnOfField(
+  model: StorageModel,
+  schema: StorageSchema,
+  fieldId: string,
+): StorageColumn | undefined {
+  for (const table of model.tables) {
+    if (table.schema !== schema) continue;
+    const column = table.columns.find((entry) => entry.key === fieldId);
+    if (column !== undefined) return column;
+  }
+  return undefined;
+}
+
+/**
+ * The values the rules of a table name for a column: the options of an
+ * enum, whether the column holds one or a list of them. Sorted in the
+ * model, so their text compares them.
+ */
+function valuesNamedFor(table: StorageTable, column: string): string {
+  const values: string[][] = [];
+  for (const constraint of table.constraints) {
+    if (constraint.kind !== 'check') continue;
+    const { check } = constraint;
+    if ((check.rule === 'oneOf' || check.rule === 'listOf') && check.column === column) {
+      values.push([...check.values]);
+    }
+  }
+  return JSON.stringify(values);
+}
+
 /** Tables that reference another come after it when created, and before it when dropped. */
 const hasForeignKey = (table: StorageTable): boolean =>
   table.constraints.some((constraint) => constraint.kind === 'foreignKey');
@@ -266,6 +319,22 @@ export function diffStorageModels(
       isPublic
         ? `The field ${fieldId} is no longer private. Its column in "published" would be empty for every published document, and the migration engine does not fill it yet.`
         : `The field ${fieldId} became private. That drops its published values, and the migration engine does not write that yet.`,
+    );
+  }
+
+  // A field whose values change their shape (ADR 0183) and that is refused
+  // above: the two changes are two migrations, and the problem says so.
+  for (const location of locationsBefore.keys()) {
+    if (!location.startsWith('content:')) continue;
+    const fieldId = location.slice('content:'.length);
+    if (!refused.has(location) && !refused.has(`published:${fieldId}`)) continue;
+    const earlier = columnOfField(before, 'content', fieldId);
+    const later = columnOfField(after, 'content', fieldId);
+    if (earlier === undefined || later === undefined || earlier.type === later.type) continue;
+    if (options.carriedTypeChange?.(earlier.type, later.type) === undefined) continue;
+    notSupported(
+      fieldId,
+      `The field ${fieldId} would also change the type of its column from ${earlier.type} to ${later.type} in this migration. That change is written alone or with a rename of the field, never with a change of "localized" or "private": they are two migrations.`,
     );
   }
 
@@ -433,6 +502,35 @@ export function diffStorageModels(
               to: next.type,
             });
           }
+          continue;
+        }
+        // Nothing but the type differs, and the type of the field says
+        // how every value is carried into the new shape (ADR 0183).
+        const carry = isTypeAlone
+          ? options.carriedTypeChange?.(column.type, next.type)
+          : undefined;
+        if (carry !== undefined) {
+          if (isRefused(column)) continue;
+          if (valuesNamedFor(previous, column.name) !== valuesNamedFor(table, next.name)) {
+            // The rows are held to the values as they are after, by a rule
+            // on the column as it is after; the query for the rows that
+            // break it would be run after the rollback, on the column as
+            // it was before, and fail (ADR 0159, 0183).
+            notSupported(
+              `${subject}.${column.name}`,
+              `The column "${column.name}" would change its type from ${column.type} to ${next.type} in the same migration that changes its options. Do it in two migrations: one changes "multiple" and nothing else of the field but its name, the other changes the options.`,
+            );
+            continue;
+          }
+          changeTypes.push({
+            kind: 'changeColumnType',
+            ...at,
+            column: next.name,
+            from: column.type,
+            to: next.type,
+            using: carry,
+            ...(next.collation === null ? {} : { collation: next.collation }),
+          });
           continue;
         }
         notSupported(
