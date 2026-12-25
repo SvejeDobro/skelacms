@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type Answer, type RunningServer, startTestServer } from './testing/running-server.ts';
+import { withoutRequestIds } from './testing/without-request-ids.ts';
 
 // A decimal over HTTP (plan repository, ADR 0150, 0165), on the server as
 // the command starts it: a number travels as text through REST and through
@@ -46,14 +47,8 @@ const listed = (answer: Answer): unknown[] =>
     (answer.body.data as Record<string, { items: { weight: unknown }[] } | undefined>)['samples']
       ?.items ?? []
   ).map((sample) => sample.weight);
-/**
- * What an answer says, without the id of its request. The id is random and
- * no word of the server: it may hold any three hexadecimal digits in a row,
- * "1e3" among them, and a test that looked for a sent value in it failed
- * once in a hundred runs.
- */
-const saidBy = (answer: Answer): string =>
-  JSON.stringify(answer.body, (key, value: unknown) => (key === 'requestId' ? undefined : value));
+/** What an answer says, without the random id of its request, which may hold "1e3". */
+const saidBy = (answer: Answer): string => withoutRequestIds(JSON.stringify(answer.body));
 const total = async (): Promise<number> =>
   ((await server.call(`${SAMPLES}?limit=100`)).body.data as unknown[]).length;
 

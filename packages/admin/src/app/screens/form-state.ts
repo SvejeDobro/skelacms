@@ -122,6 +122,14 @@ export function isRequiredOnSave(
   return field.required === 'always' || (field.required && !collection.drafts);
 }
 
+/**
+ * Whether a problem says that a field has no value in another language of
+ * the content than the one being edited (plan repository, ADR 0191).
+ */
+export function isRequiredElsewhere(problem: RequestProblem, locale: string): boolean {
+  return problem.rule === 'required' && problem.locale !== undefined && problem.locale !== locale;
+}
+
 export interface SortedProblems {
   /** By the name of a field the form shows. */
   readonly byField: ReadonlyMap<string, readonly RequestProblem[]>;
@@ -133,17 +141,30 @@ export interface SortedProblems {
  * The problems of a refused save, each at its field. A problem of a field
  * the form does not show, of another locale than the form's, or of no
  * field at all goes to the top.
+ *
+ * One problem of another locale stays at its field, in the answer to a
+ * save: a value that is required there (plan repository, ADR 0191). A
+ * save in one language is refused while the default one has no value, and
+ * the editor is told at the field what is missing where;
+ * `isRequiredElsewhere` says which problem it is. A refused publish names
+ * every locale that blocks it, at the top, as before.
+ *
+ * @param ofSave whether the problems are the answer to a save
  */
 export function sortProblems(
   problems: readonly RequestProblem[],
   fields: readonly FieldDescription[],
   locale: string,
+  ofSave = false,
 ): SortedProblems {
   const shown = new Set(fields.map((field) => field.name));
   const byField = new Map<string, RequestProblem[]>();
   const elsewhere: RequestProblem[] = [];
   for (const problem of problems) {
-    const here = problem.locale === undefined || problem.locale === locale;
+    const here =
+      problem.locale === undefined ||
+      problem.locale === locale ||
+      (ofSave && isRequiredElsewhere(problem, locale));
     if (problem.field !== undefined && shown.has(problem.field) && here) {
       byField.set(problem.field, [...(byField.get(problem.field) ?? []), problem]);
     } else {

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type RunningServer, startTestServer } from './testing/running-server.ts';
+import { withoutRequestIds } from './testing/without-request-ids.ts';
 
 // The scan of the text of a request (plan repository, ADR 0175, 0178), on
 // the server as the command starts it, with the test project and a real
@@ -98,7 +99,8 @@ describe.each(ROUTES)('%s', (_name, path) => {
         expect(answer.status).toBe(400);
         expect(answer.type).toContain('application/problem+json');
         expect(answer.problems).toEqual([['body', 'number']]);
-        expect(answer.text).not.toContain(number);
+        // Without the random id of the request, which may hold "1e400".
+        expect(withoutRequestIds(answer.text)).not.toContain(number);
         expect(answer.text).not.toContain(MARKER);
       }
     },

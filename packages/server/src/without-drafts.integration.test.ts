@@ -202,30 +202,35 @@ describe('"required: true" holds on every save (ADR 0185)', () => {
     expect(documentOf(await server.call(`${SUBSCRIBERS}/${created.id}`))._version).toBe(1);
   });
 
-  // What happens to a row that has no value for a field that is required:
-  // "required" was turned on after the row was written, which the
-  // migration engine lets pass, because the rule is in the check of a
-  // write and not in the database. The row is emptied here by the
-  // superuser to stand for that.
+  // A row that has no value for a field that is required: "required" was
+  // turned on after the row was written, which the migration engine lets
+  // pass, because the rule is in the data layer and not in the database.
+  // The row is emptied here by the superuser to stand for that.
   //
-  // The check of a write sees what was sent, never the row. So an update
-  // that does not send the field is accepted and the field stays empty;
-  // one that sends it empty is refused; one that sends a value fills it.
-  // It is what "required: 'always'" does today ("name" below).
-  test('a row without a value for a required field: an update of another field goes through', async () => {
+  // An update is asked about the row it leaves (ADR 0191), so one that
+  // does not send the field is refused until the field is filled, for
+  // "true" ("email") as for "required: 'always'" ("name"). The whole of
+  // it is held in "required-on-row.integration.test.ts".
+  test('a row without a value for a required field: an update of another field is refused until the field is filled', async () => {
     const created = await create();
     await rows(
       `update content.subscribers set email = null, name = null where id = '${created.id}'`,
     );
 
-    const other = documentOf(await patch(created, { note: 'Javiti se' }));
-    expect(other).toMatchObject({ _version: 2, note: 'Javiti se', email: null, name: null });
+    const other = await patch(created, { note: 'Javiti se' });
+    expect(other.status).toBe(400);
+    expect(problems(other).sort()).toEqual(['email: required', 'name: required']);
+    expect(
+      await rows(`select _version, note from content.subscribers where id = '${created.id}'`),
+    ).toEqual([{ _version: 1, note: null }]);
 
-    expect(problems(await patch(other, { email: null }))).toEqual(['email: required']);
-    expect(problems(await patch(other, { name: '' }))).toEqual(['name: required']);
+    expect(problems(await patch(created, { email: null }))).toEqual(['email: required']);
+    expect(problems(await patch(created, { name: '' }))).toEqual(['name: required']);
 
-    const filled = documentOf(await patch(other, { email: `${MARK}filled@example.test` }));
-    expect(filled).toMatchObject({ _version: 3, name: null });
+    const filled = documentOf(
+      await patch(created, { note: 'Javiti se', name: 'Ana', email: `${MARK}filled@example.test` }),
+    );
+    expect(filled).toMatchObject({ _version: 2, name: 'Ana', note: 'Javiti se' });
     expect(filled['email']).toBe(`${MARK}filled@example.test`);
   });
 });
