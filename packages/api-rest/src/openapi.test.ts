@@ -42,6 +42,19 @@ const settings = {
   drafts: false,
   fields: { siteName: { id: 'fld_aaaaaaae', type: 'text' } },
 } as unknown as CollectionDefinition;
+/** Without drafts and delivered (ADR 0186): a save is public at once, through a view. */
+const shops = {
+  schemaVersion: 1,
+  id: 'col_aaaaaaac',
+  name: 'shops',
+  labels: { singular: { en: 'Shop' }, plural: { en: 'Shops' } },
+  drafts: false,
+  delivery: true,
+  fields: {
+    city: { id: 'fld_aaaaaaaf', type: 'text', maxLength: 100 },
+    ownerPhone: { id: 'fld_aaaaaaag', type: 'text', private: true, maxLength: 50 },
+  },
+} as unknown as CollectionDefinition;
 const collections = [articles, settings];
 const locales = ['hr', 'en'];
 
@@ -108,6 +121,46 @@ describe('the OpenAPI document has the routes of the API, and no other', () => {
       routes.filter((route) => route !== 'GET /collections'),
     );
     expect(routes).toHaveLength(8);
+  });
+
+  // ADR 0186: the delivery API has a collection without drafts exactly
+  // when it says "delivery: true".
+  test('of the delivery API with a collection without drafts that is delivered, and with ones that are not', () => {
+    const kept = { ...shops, id: 'col_aaaaaaad', name: 'depots', delivery: false };
+    const of = [articles, settings, shops, kept as CollectionDefinition];
+    const routes = routesOf(
+      deliveryRoutes({
+        ...common,
+        collections: of,
+        database: undefined as unknown as DeliveryHandle,
+      }),
+    );
+
+    expect(operationsOf('delivery', of)).toEqual(routes);
+    expect(routes).toEqual([
+      'GET /articles',
+      'GET /articles/{id}',
+      'GET /shops',
+      'GET /shops/{id}',
+      'POST /articles/search',
+      'POST /shops/search',
+    ]);
+    const text = JSON.stringify(
+      openApiDocument({
+        api: 'delivery',
+        server: 'http://127.0.0.1:3000/api',
+        locales,
+        collections: of,
+      }),
+    );
+    for (const never of ['settings', 'depots', 'ownerPhone', 'city', '_publishedAt', '_version']) {
+      expect(text).not.toContain(never);
+    }
+    // What a shop takes is what an article takes: one description for both.
+    const paths = pathsOf('delivery', of);
+    expect(paths['/shops']).toEqual(paths['/articles']);
+    expect(paths['/shops/search']).toEqual(paths['/articles/search']);
+    expect(paths['/shops/{id}']).toEqual(paths['/articles/{id}']);
   });
 
   // A collection without drafts (ADR 0185): the two routes are mounted,

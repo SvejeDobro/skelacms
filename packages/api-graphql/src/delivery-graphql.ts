@@ -118,6 +118,11 @@ export function deliveryGraphql(options: DeliveryGraphqlOptions): (scope: Fastif
       unpublish: noWrite,
     },
   });
+  // A project may deliver nothing: every collection of it without drafts and
+  // without "delivery" (ADR 0186). A schema without a query is no schema, so
+  // then there is no path, and a request to it is answered as a request to
+  // any path this API does not have.
+  if (Object.keys(schema.getQueryType()?.getFields() ?? {}).length === 0) return () => undefined;
   return graphqlPath({
     schema,
     // The API meant for other parties, and nothing in it is private (ADR 0123).

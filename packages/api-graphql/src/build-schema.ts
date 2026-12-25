@@ -11,7 +11,7 @@ import {
   SHARED_GRAPHQL_TYPES,
   writableFields,
 } from '@skelacms/core';
-import { filterOperatorsOf, valueMembersOf } from '@skelacms/core/internal';
+import { filterOperatorsOf, isReadIn, valueMembersOf } from '@skelacms/core/internal';
 
 import { PAGE_OF_A_LIST } from './engine.ts';
 import { isMembers } from './field-types/graphql-part.ts';
@@ -294,8 +294,9 @@ export function buildSchema(options: SchemaOptions): GraphQLSchema {
       resolve(collection, args, context);
 
   for (const collection of options.collections) {
-    // The delivery API has a collection only when it has a published state.
-    if (api === 'delivery' && !collection.drafts) continue;
+    // The delivery API has a collection only when something of it is in
+    // "published": one with drafts, and one without that is delivered (ADR 0186).
+    if (api === 'delivery' && !isReadIn(collection, 'published')) continue;
     const names = graphqlNames(collection);
     const fields = [...readableFields(collection, perspective).values()];
 
