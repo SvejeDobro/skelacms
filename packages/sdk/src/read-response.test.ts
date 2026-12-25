@@ -66,6 +66,7 @@ describe('the checks of a description follow the types of the core', () => {
     ]);
     expect(Object.keys(COLLECTION_CHECKS).sort()).toEqual([
       'defaultSort',
+      'delivery',
       'drafts',
       'fields',
       'labels',
