@@ -29,8 +29,9 @@ export const jsonData: DataPart<'json'> = {
   // A row written past the data layer cannot hold a scalar or the JSON null.
   checks: (_field, column) => [{ rule: 'jsonTop', column }],
   isSafeTypeChange: () => false,
+  listOf: () => undefined,
   members: undefined,
-  canBeIndexed: false,
+  indexMethod: () => undefined,
   notStorable: () => undefined,
   emptyStringIsNoValue: false,
   checkWrite: (name, field, value) => {
@@ -63,6 +64,7 @@ export const jsonData: DataPart<'json'> = {
     // the driver is not asked what `jsonb` is.
     selectedAs: 'asText',
     canBeEmpty: true,
+    isList: false,
     parts: undefined,
   },
 };

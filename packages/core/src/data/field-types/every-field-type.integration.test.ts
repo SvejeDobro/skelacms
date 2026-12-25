@@ -33,6 +33,7 @@ import {
 } from '../request-context.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { type FieldValue, hasKind, type ValueKind } from '../value-kind.ts';
+import { kindOfValue } from '../writes/check-write.ts';
 import { createDocument } from '../writes/create-document.ts';
 import { updateDocument } from '../writes/update-document.ts';
 
@@ -69,7 +70,23 @@ const SAMPLES: Readonly<Record<FieldType, readonly Sample[]>> = {
   text: [{ field: 'name', values: ['alfa', 'beta', 'gama'] }],
   slug: [{ field: 'code', values: ['aaa', 'bbb', 'ccc'] }],
   // The options sort as text does: by the value, not by the order of the definition.
-  enum: [{ field: 'kind', values: ['large', 'medium', 'small'] }],
+  enum: [
+    { field: 'kind', values: ['large', 'medium', 'small'] },
+    // With `multiple`: a list of options, in the order it was written,
+    // which is neither the order of the definition nor of the alphabet
+    // (ADR 0181). No list is sorted by it; its filter asks about elements.
+    { field: 'labels', values: [['eco'], ['sale', 'new'], ['sale', 'eco', 'new']] },
+    // Options with every character that means something in the text of a
+    // PostgreSQL array: each is one element, in and out.
+    {
+      field: 'marks',
+      values: [['NULL'], ['say "hi"', 'one,two'], ['back\\slash', '{curly}', 'NULL', 'one,two']],
+    },
+    // Private, and with a default: the document that names no value gets one.
+    { field: 'flags', values: [['legal'], ['urgent', 'review'], ['review']] },
+    // Localized: the list is in the row of the locale, here the default one.
+    { field: 'channels', values: [['web'], ['print', 'web'], ['newsletter']] },
+  ],
   date: [{ field: 'day', values: ['2026-01-31', '2026-02-01', '2026-12-01'] }],
   datetime: [
     // The two limits of the field, and a moment with milliseconds between them.
@@ -158,8 +175,14 @@ interface Case extends Sample {
   readonly kind: ValueKind;
 }
 
+// The kind of the value of the field: of its type, or a list where the
+// field holds several values of that kind (ADR 0180).
 const CASES: readonly Case[] = (Object.keys(SAMPLES) as FieldType[]).flatMap((type) =>
-  SAMPLES[type].map((sample) => ({ ...sample, type, kind: DATA_PARTS[type].kind })),
+  SAMPLES[type].map((sample) => ({
+    ...sample,
+    type,
+    kind: kindOfValue(samples.fields[sample.field]),
+  })),
 );
 
 /** One value of each kind: what a field of another kind must refuse. */
@@ -168,10 +191,12 @@ const OF_KIND: Readonly<Record<ValueKind, FieldValue>> = {
   number: 5,
   boolean: true,
   object: { value: 5 },
-  // A list is JSON and nothing else; an object is of two kinds.
+  // A list of objects is JSON, and at its top a list; an object is of two kinds.
   json: [{ value: 5 }],
+  // At its top a list, and JSON: what it holds is checked element by element.
+  list: ['5'],
 };
-/** Lists: of the kind `json`, and for every other kind what is of no kind at all. */
+/** Lists: of the kinds `json` and `list`, and for every other kind what is of no kind at all. */
 const LISTS: readonly unknown[] = [['5'], [5], [true]];
 
 /**
@@ -196,6 +221,17 @@ const keyOf = (one: Case, value: FieldValue): unknown => {
   const part = readPartOf(readable(one)).parts?.sortedBy;
   return part !== undefined && hasKind('object', value) ? value[part] : value;
 };
+/**
+ * Everything that is not a value a filter compares the field of a case
+ * with: of the kind of its value, or for a list of the kind of an element
+ * (ADR 0182).
+ */
+const wrongInAFilter = (one: Case): readonly unknown[] => notOfKind(readPartOf(readable(one)).kind);
+/** Which operators a filter has for the field of a case, as a query reads it. */
+const operatorsOf = (one: Case): readonly FilterOperator[] => filterOperatorsOf(readable(one).type);
+/** The elements of a value that is a list; of any other value, nothing. */
+const elementsOf = (value: FieldValue | null): readonly unknown[] =>
+  hasKind('list', value) ? value : [];
 /** Everything that is not a value of the sort key of a case. */
 const wrongKeyFor = (one: Case): readonly unknown[] =>
   notOfKind(readPartOf(sortedBy(readable(one))).kind);
@@ -344,8 +380,32 @@ const OPERATORS: Readonly<
     const start = typeof mid === 'string' ? mid.slice(0, 2) : '';
     return { asked: start, passes: (value) => lowered(value)?.startsWith(start) === true };
   },
+  // Of a list (ADR 0182): one element of the second value; every element
+  // of it; and one of the first value or one of the third.
+  has: ([, mid]) => {
+    const [asked] = elementsOf(mid);
+    return { asked, passes: (value) => elementsOf(value).includes(asked) };
+  },
+  hasAll: ([, mid]) => ({
+    asked: mid,
+    passes: (value) =>
+      value !== null && elementsOf(mid).every((element) => elementsOf(value).includes(element)),
+  }),
+  hasAny: ([low, , high]) => {
+    const asked = [elementsOf(low)[0], elementsOf(high).at(-1)];
+    return {
+      asked,
+      passes: (value) => asked.some((element) => elementsOf(value).includes(element)),
+    };
+  },
   null: () => ({ asked: true, passes: (value) => value === null }),
 };
+
+/** An operator that takes a list of values: one that is wrong stands beside one that is right. */
+const TAKES_A_LIST: readonly FilterOperator[] = ['in', 'hasAll', 'hasAny'];
+/** One value a filter may compare the field of a case with: the first value, or its first element. */
+const rightInAFilter = (one: Case): unknown =>
+  one.kind === 'list' ? elementsOf(one.values[0])[0] : one.values[0];
 
 /** The ids in the order a sort by the field gives: by the value, a document without one last, the id as the last key. */
 function sortedIds(one: Case, direction: 'asc' | 'desc'): string[] {
@@ -465,8 +525,42 @@ describe.each(CASES)('$type: the field "$field"', (one) => {
     });
   });
 
+  if (one.kind === 'list') {
+    describe('an element', () => {
+      test('of another kind is refused at its position, on a create and on an update, and nothing is written', async () => {
+        const [first] = documents;
+        if (first === undefined) throw new Error('no document');
+        for (const wrong of wrongInAFilter(one)) {
+          const value = [rightInAFilter(one), wrong];
+          const expected = {
+            problems: [{ field: one.field, fieldPath: [one.field, 1], rule: 'type' }],
+          };
+          const created = await refusal(
+            createDocument(working(), samples, { name: 'nova', code: 'nova', [one.field]: value }),
+          );
+          expect(created.details, JSON.stringify(wrong)).toMatchObject(expected);
+          const updated = await refusal(
+            updateDocument(
+              working(),
+              samples,
+              { id: first.id, version: 1 },
+              { [one.field]: value },
+            ),
+          );
+          expect(updated.details, JSON.stringify(wrong)).toMatchObject(expected);
+        }
+        expect((await listDocuments(working(), samples, {})).documents).toHaveLength(
+          documents.length,
+        );
+        expect((await readDocument(working(), samples, first.id))[one.field]).toEqual(
+          one.values[0],
+        );
+      });
+    });
+  }
+
   describe('a filter', () => {
-    const operators = filterOperatorsOf(one.type);
+    const operators = operatorsOf(one);
 
     test.each(operators)('"%s" finds what it should', async (operator) => {
       const { asked, passes } = OPERATORS[operator](one.values);
@@ -480,9 +574,9 @@ describe.each(CASES)('$type: the field "$field"', (one) => {
     test.each(operators.filter((operator) => operator !== 'null'))(
       '"%s" refuses a value of another kind, and reads nothing',
       async (operator) => {
-        for (const wrong of wrongFor(one)) {
+        for (const wrong of wrongInAFilter(one)) {
           // In a list, beside a value that is right: every item is checked.
-          const asked = operator === 'in' ? [one.values[0], wrong] : wrong;
+          const asked = TAKES_A_LIST.includes(operator) ? [rightInAFilter(one), wrong] : wrong;
           const error = await refusal(
             listDocuments(working(), samples, { filter: { [one.field]: { [operator]: asked } } }),
           );
@@ -564,7 +658,7 @@ describe('a publish', () => {
       }
 
       // By "eq" where the type has it, and by the first operator it has where it does not.
-      const operators = filterOperatorsOf(one.type);
+      const operators = operatorsOf(one);
       const operator = operators.includes('eq') ? 'eq' : operators[0];
       if (operator === undefined) throw new Error('a type without an operator');
       const { asked, passes } = OPERATORS[operator](one.values);
@@ -577,7 +671,7 @@ describe('a publish', () => {
       );
 
       if (operator !== 'null') {
-        for (const wrong of wrongFor(one)) {
+        for (const wrong of wrongInAFilter(one)) {
           const error = await refusal(
             listDocuments(published(), samples, { filter: { [one.field]: { [operator]: wrong } } }),
           );

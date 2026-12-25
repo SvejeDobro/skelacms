@@ -186,11 +186,14 @@ export function validateCollections(
             `so it must always have a value. Set "required: 'always'" on it.`,
         );
       }
-      if (titleField !== undefined && validationPartOf(titleField.type)?.canBeTitle === false) {
+      if (
+        titleField !== undefined &&
+        validationPartOf(titleField.type)?.canBeTitle(titleField) === false
+      ) {
         report(
           'titleField',
           ERROR_CODES.CONFIG_TITLE_FIELD_TYPE,
-          `"${collection.titleField}" is a field of type "${titleField.type}", whose value is no title: a list could not show it as one line. Name a field of another type.`,
+          `"${collection.titleField}" is a field of type "${titleField.type}" whose value is no title: a list could not show it as one line. Name another field.`,
         );
       }
       if (reachesPublished && titleField?.private === true) {
@@ -217,8 +220,8 @@ export function validateCollections(
         report(
           `defaultSort[${index}].field`,
           ERROR_CODES.CONFIG_DEFAULT_SORT_NOT_SORTABLE,
-          `A list cannot be sorted by "${rule.field}": a list is sorted by a text only when it is at most ${MAX_SORTABLE_TEXT_LENGTH} characters long. ` +
-            `Give the field a maxLength of at most ${MAX_SORTABLE_TEXT_LENGTH}, or sort by another field.`,
+          `A list of documents cannot be sorted by "${rule.field}" as the field is written: a text sorts one only when its maxLength is at most ${MAX_SORTABLE_TEXT_LENGTH}, and a field whose value is a list or a structure sorts none. ` +
+            `Give a text such a maxLength, or sort by another field.`,
         );
       }
     });

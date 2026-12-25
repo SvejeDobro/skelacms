@@ -6,7 +6,7 @@ import type {
   ColumnType,
 } from '../migrations/storage-column.ts';
 import type { EveryFieldDescription, FieldDescriptionByType } from '../reads/field-description.ts';
-import type { PartType, ReadableField } from '../reads/readable-field.ts';
+import type { ListType, PartType, ReadableField } from '../reads/readable-field.ts';
 import type { ReadPart } from '../reads/read-part.ts';
 import type { ScalarValue, ValueByKind } from '../value-kind.ts';
 import type { Clock } from '../writes/clock.ts';
@@ -57,8 +57,30 @@ export interface ValueMembers<Value> {
   readonly split: (value: Value) => Readonly<Record<string, ScalarValue>>;
 }
 
-/** A value of a field of one type. */
+/** A value of a field of one type, or one element of it when the field holds a list. */
 export type ValueOfType<Type extends FieldType> = ValueByKind[ValueKindByType[Type]];
+
+/**
+ * What a field holds when its value is a list (plan repository, ADR 0180):
+ * a list of values of the kind of its type, each checked by generic code
+ * before the part sees them.
+ */
+export interface ListOf<Element> {
+  /** How a query reads the field: a type of its own, with the operators of a list (ADR 0182). */
+  readonly readAs: ListType;
+  /** The most elements a value has. Generic code refuses a longer one before it reads an element. */
+  readonly most: number;
+  /**
+   * Checks the elements against the rules of the field, after the checks
+   * generic code makes: the list is not empty and not too long, and every
+   * element is of the kind. A problem of an element says its position in
+   * `at`; an element has at most one.
+   */
+  readonly checkWrite: (name: string, elements: readonly Element[]) => readonly Found[];
+}
+
+/** What an index of `index: true` is, for a field: one that serves an order, or one that serves the elements of a list. */
+export type IndexMethod = 'btree' | 'gin';
 
 /**
  * What the data layer knows of one field type (plan repository, ADR 0146):
@@ -68,10 +90,17 @@ export type ValueOfType<Type extends FieldType> = ValueByKind[ValueKindByType[Ty
  */
 export interface DataPart<Type extends FieldType> {
   /**
-   * The kind of its value (ADR 0154). Generic code checks it before this
-   * part is handed anything, at every door a value comes in by.
+   * The kind of its value (ADR 0154), or of each element when the field
+   * holds a list. Generic code checks it before this part is handed
+   * anything, at every door a value comes in by.
    */
   readonly kind: ValueKindByType[Type];
+  /**
+   * For a field written so that its value is a list of values of the kind
+   * (ADR 0180, 0181): what the list is. Undefined for a field whose value
+   * is one. Everything that asks whether a field holds a list asks here.
+   */
+  readonly listOf: (field: FieldDefinitionByType[Type]) => ListOf<ValueOfType<Type>> | undefined;
   /** The type of the column of a field: for most types one type, for some a type with what the field says (ADR 0150). */
   readonly columnType: (field: FieldDefinitionByType[Type]) => ColumnType;
   /** The collation its column is declared with, or null for that of the database (ADR 0077). */
@@ -96,8 +125,12 @@ export interface DataPart<Type extends FieldType> {
    * form. A type whose column type has no parameter says no to all.
    */
   readonly isSafeTypeChange: (from: ColumnType, to: ColumnType) => boolean;
-  /** Whether `index: true` is built for it in this slice, when it is not localized (ADR 0100). */
-  readonly canBeIndexed: boolean;
+  /**
+   * What `index: true` builds for a field written like this, when it is
+   * not localized (ADR 0100, 0182), or undefined when it is not built in
+   * this slice. Only a B-tree takes part in an index of a collection.
+   */
+  readonly indexMethod: (field: FieldDefinitionByType[Type]) => IndexMethod | undefined;
   /** What of a definition PostgreSQL cannot store, if anything: the option at fault and why. */
   readonly notStorable: (
     field: FieldDefinitionByType[Type],
@@ -131,7 +164,7 @@ export interface DataPart<Type extends FieldType> {
   /** What a query must know of the field to check a value against it. */
   readonly readable: (
     field: FieldDefinitionByType[Type],
-  ) => Pick<ReadableField, 'options' | 'maxLength' | 'numeric'>;
+  ) => Pick<ReadableField, 'options' | 'maxLength' | 'numeric' | 'maxItems'>;
   /** How a query filters by it, sorts by it and selects it. */
   readonly read: ReadPart<ValueKindByType[Type]>;
 }

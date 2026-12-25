@@ -32,6 +32,15 @@ export interface ValueByKind {
    * goes by it. The statement is given its JSON text, never the value.
    */
   readonly json: JsonValue;
+  /**
+   * A JSON list whose elements are all of one kind (ADR 0180): not null,
+   * not a text that holds a list. The part of the type says the kind of
+   * the elements and how many there may be, and generic code checks both
+   * before the part sees the value. **An empty list is no value.** A list
+   * is bound and read whole, and never compared whole: a filter asks about
+   * its elements.
+   */
+  readonly list: ListValue;
 }
 
 /** A value that is an object: its members by name. */
@@ -40,14 +49,26 @@ export type ObjectValue = Readonly<Record<string, unknown>>;
 /** A value that is JSON: an object or a list. */
 export type JsonValue = Readonly<Record<string, unknown>> | readonly unknown[];
 
+/**
+ * A value that is a list: its elements, each a value a column could hold
+ * by itself. The type `array` widens this by objects when it arrives.
+ */
+export type ListValue = readonly ScalarValue[];
+
+/**
+ * The most elements a list of any type holds (ADR 0180): a position in a
+ * problem stays within what a client reads (0 to 9999, ADR 0170).
+ */
+export const MAX_LIST_ITEMS = 10_000;
+
 export type ValueKind = keyof ValueByKind;
 
 /**
  * The kinds a statement binds as they are, a filter compares and a cursor
- * carries: every kind but an object, whose members are those, and JSON,
- * which a column holds as its text.
+ * carries: every kind but an object, whose members are those, JSON,
+ * which a column holds as its text, and a list, whose elements are those.
  */
-export type ScalarKind = Exclude<ValueKind, 'object' | 'json'>;
+export type ScalarKind = Exclude<ValueKind, 'object' | 'json' | 'list'>;
 
 /** A value of a field, of any kind. */
 export type FieldValue = ValueByKind[ValueKind];
@@ -71,6 +92,9 @@ const IS_OF: { readonly [Kind in ValueKind]: (value: unknown) => value is ValueB
   object: isPlain,
   // The top alone: what is inside it, the part of the type walks.
   json: (value): value is JsonValue => Array.isArray(value) || isPlain(value),
+  // The top alone: the elements are checked one by one, by generic code,
+  // against the kind the part of the type names.
+  list: (value): value is ListValue => Array.isArray(value),
 };
 
 /** How a message names a value of each kind. */
@@ -80,6 +104,7 @@ export const KIND_IN_WORDS: Readonly<Record<ValueKind, string>> = {
   boolean: 'true or false',
   object: 'an object',
   json: 'a JSON object or a JSON list',
+  list: 'a list',
 };
 
 /**

@@ -28,7 +28,7 @@
     },
     "col_m67jtviq": {
       "name": "samples",
-      "hash": "v1:sha256:615ee6b306d24aa49d8e90f30c132f6edfed70b82ceb3b14cb814668627b4fbb",
+      "hash": "v1:sha256:9043cc93c0b73ec280318c38b799e7be8ca3e9d01b34e11eef174ebb05138e42",
       "fields": {
         "fld_5bs44hx6": {
           "name": "weight"
@@ -54,6 +54,15 @@
         "fld_e6rbukeh": {
           "name": "ratio"
         },
+        "fld_ifhvtqsc": {
+          "name": "channels"
+        },
+        "fld_jkm3irsw": {
+          "name": "labels"
+        },
+        "fld_mxkhu94e": {
+          "name": "marks"
+        },
         "fld_n4s5awec": {
           "name": "active"
         },
@@ -65,6 +74,9 @@
         },
         "fld_u5gevden": {
           "name": "code"
+        },
+        "fld_ukzivpkx": {
+          "name": "flags"
         },
         "fld_wavnfaij": {
           "name": "price"

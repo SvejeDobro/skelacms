@@ -90,7 +90,12 @@ export async function createDocument<Collection extends CollectionDefinition>(
           // of the write like one that was sent: the same rules.
           const value = now(clock);
           const found = checkStored(name, field, value);
-          if (found !== undefined) throw writeRefused(collection, [problemAt(name, found)]);
+          if (found.length > 0) {
+            throw writeRefused(
+              collection,
+              found.map((one) => problemAt(name, one)),
+            );
+          }
           sent.set(name, value);
         }
       }

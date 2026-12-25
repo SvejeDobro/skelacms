@@ -159,7 +159,7 @@ export type {
   OptionDescription,
 } from './data/reads/field-description.ts';
 export { readableFields } from './data/reads/readable-fields.ts';
-export type { ReadableField, ReadableType } from './data/reads/readable-field.ts';
+export type { ListType, ReadableField, ReadableType } from './data/reads/readable-field.ts';
 export { isSortable } from './data/reads/sort-key.ts';
 export { DEFAULT_LIMIT } from './data/reads/check-query.ts';
 export type { FilterOperator } from './data/reads/filter-operator.ts';

@@ -9,6 +9,7 @@ export const slugSchema: SchemaPart<'slug'> = {
     maxLength: rules.maxLength,
     pattern: SLUG_PATTERN,
   }),
-  shape: { type: ['string', 'null'] },
+  shape: () => ({ type: ['string', 'null'] }),
   graphqlFilter: 'SlugFilter',
+  graphqlListFilter: undefined,
 };

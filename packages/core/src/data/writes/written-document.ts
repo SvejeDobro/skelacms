@@ -5,8 +5,15 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import type { FieldDefinition } from '../../schema/field-definition.ts';
 import type { InferDocument } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
-import { storedAs } from '../document-values.ts';
-import { type FieldValue, hasKind, type JsonValue, type ScalarKind } from '../value-kind.ts';
+import { storedAs, storedListAs } from '../document-values.ts';
+import {
+  type FieldValue,
+  hasKind,
+  type JsonValue,
+  type ListValue,
+  type ScalarKind,
+  type ValueKind,
+} from '../value-kind.ts';
 import { hasInstantForm } from '../instant.ts';
 import { jsonFromText, jsonText } from '../json-value.ts';
 import { instantText } from '../instant-sql.ts';
@@ -88,8 +95,13 @@ export function columnsOf(
     // `null` clears every column of the field (ADR 0171).
     Object.assign(
       target,
-      withDataPart<Record<string, unknown>>(field, (part) => {
+      withDataPart<Record<string, unknown>>(field, (part, one) => {
         if (part.members === undefined) {
+          // A list is given to the statement as a list, under a cast that
+          // says what it is a list of (ADR 0181).
+          if (part.listOf(one) !== undefined) {
+            return { [column]: hasKind('list', value) ? listAsBound(part.kind, value) : value };
+          }
           // JSON is given to the statement as its text and cast there: the
           // driver would make a list a PostgreSQL array (ADR 0174).
           if (part.kind === 'json') {
@@ -114,6 +126,27 @@ export function columnsOf(
   return { main, localized };
 }
 
+/**
+ * A list as a statement is given it: one parameter, a list, cast to the
+ * type of its column (plan repository, ADR 0181). In an INSERT and in
+ * the SET of an UPDATE PostgreSQL would take the type of the parameter
+ * from the column also without the cast (measured: every test on a
+ * database passes without it); the cast says the type in the statement
+ * itself, so that it does not depend on where the value stands, as in a
+ * filter. The driver writes the array and quotes each element. **Every element is of the kind, here
+ * too:** the driver would make a text of a number, and a second dimension
+ * of a list.
+ */
+function listAsBound(kind: ValueKind, value: ListValue) {
+  if (kind !== 'text') {
+    throw new TypeError('A list that is written is a list of texts.');
+  }
+  if (value.length === 0 || !value.every((element) => hasKind('text', element))) {
+    throw new TypeError('A value that is written has the kind of its field.');
+  }
+  return sql`CAST(${[...value]} AS text[])`;
+}
+
 /** A value that is JSON as a statement is given it: its text, cast to the type of the column. */
 function jsonAsBound(value: JsonValue) {
   return sql`CAST(${jsonText(value)} AS jsonb)`;
@@ -128,6 +161,8 @@ export interface FieldColumn {
   readonly kind: ScalarKind;
   /** Whether that is the JSON text of the value, which is parsed where it is read (ADR 0174). */
   readonly isJsonText: boolean;
+  /** Whether the column holds a list of values of the kind (ADR 0180). */
+  readonly isList: boolean;
   readonly selectedAs: ReadPart<ScalarKind>['selectedAs'];
 }
 
@@ -140,17 +175,22 @@ export interface FieldColumn {
  */
 export function columnsOfField(name: string, field: FieldDefinition): readonly FieldColumn[] {
   const first = columnName(name);
-  return withDataPart<readonly FieldColumn[]>(field, (part) => {
+  return withDataPart<readonly FieldColumn[]>(field, (part, one) => {
     if (part.members === undefined) {
+      const isList = part.listOf(one) !== undefined;
       if (part.kind === 'object') {
         throw new TypeError('A type whose value is an object says the members of the value.');
       }
       const { selectedAs } = part.read;
       // JSON is read as its text, and parsed where the value is made (ADR 0174).
       if (part.kind === 'json') {
-        return [{ column: first, member: null, kind: 'text', isJsonText: true, selectedAs }];
+        return [
+          { column: first, member: null, kind: 'text', isJsonText: true, isList, selectedAs },
+        ];
       }
-      return [{ column: first, member: null, kind: part.kind, isJsonText: false, selectedAs }];
+      return [
+        { column: first, member: null, kind: part.kind, isJsonText: false, isList, selectedAs },
+      ];
     }
     return part.members.list.map((member) => {
       const read = READ_PARTS[member.type];
@@ -159,6 +199,7 @@ export function columnsOfField(name: string, field: FieldDefinition): readonly F
         member: member.name,
         kind: read.kind,
         isJsonText: false,
+        isList: false,
         selectedAs: read.selectedAs,
       };
     });
@@ -180,6 +221,7 @@ export function fieldValue(
   const columns = columnsOfField(name, field);
   const [only] = columns;
   if (only?.member === null) {
+    if (only.isList) return storedListAs(only.kind, row[only.column]);
     if (!only.isJsonText) return storedAs(only.kind, row[only.column]);
     const text = storedAs('text', row[only.column]);
     return text === null ? null : jsonFromText(text);

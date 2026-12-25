@@ -90,7 +90,8 @@ interface FieldReferences<FieldName extends string> {
 /**
  * The field options that refer to something else in the same collection.
  * Inside `defineCollection` they are narrowed too: a slug's source must be
- * a field of the collection, and an enum's default one of its own options.
+ * a field of the collection, and an enum's default one of its own options,
+ * or a list of them where the enum takes several.
  */
 type CheckedFields<Fields extends FieldDefinitions> = {
   readonly [Name in keyof Fields]: Fields[Name] extends SlugField
@@ -99,12 +100,17 @@ type CheckedFields<Fields extends FieldDefinitions> = {
       : { readonly from: MustBeOneOf<keyof Fields & string> }
     : Fields[Name] extends EnumField
       ? Fields[Name] extends { readonly default: infer Default }
-        ? Default extends Fields[Name]['options'][number]['value']
+        ? Default extends DefaultOfEnum<Fields[Name]>
           ? unknown
           : { readonly default: MustBeOneOf<Fields[Name]['options'][number]['value']> }
         : unknown
       : unknown;
 };
+
+/** What the default of an enum may be: one of its options, or with `multiple` a list of them. */
+type DefaultOfEnum<Field extends EnumField> = Field extends { readonly multiple: true }
+  ? readonly Field['options'][number]['value'][]
+  : Field['options'][number]['value'];
 
 /**
  * A type no value has, used to report a wrong value where it is written.

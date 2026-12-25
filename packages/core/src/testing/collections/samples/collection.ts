@@ -160,5 +160,62 @@ export const samples = defineCollection({
       private: true,
       maxBytes: 64,
     },
+    // Several options at once: a list of them, none twice, in the order it
+    // was written (plan repository, ADR 0181). With an index, which for a
+    // list is a GIN index (ADR 0182).
+    labels: {
+      id: 'fld_jkm3irsw',
+      type: 'enum',
+      label: { en: 'Labels', hr: 'Oznake' },
+      multiple: true,
+      index: true,
+      options: [
+        { value: 'new', label: { en: 'New', hr: 'Novo' } },
+        { value: 'sale', label: { en: 'Sale', hr: 'Akcija' } },
+        { value: 'eco', label: { en: 'Eco', hr: 'Eko' } },
+      ],
+    },
+    // Option values with every character that means something in the text
+    // of a PostgreSQL array: a quote, a comma, braces, a backslash, and the
+    // word NULL. Each is one element, written and read as it stands.
+    marks: {
+      id: 'fld_mxkhu94e',
+      type: 'enum',
+      label: { en: 'Marks', hr: 'Znakovi' },
+      multiple: true,
+      options: [
+        { value: 'say "hi"' },
+        { value: 'one,two' },
+        { value: '{curly}' },
+        { value: 'back\\slash' },
+        { value: 'NULL' },
+      ],
+    },
+    // Private, so it has no column in "published", and with a default: a
+    // document nobody answered for is to be reviewed.
+    flags: {
+      id: 'fld_ukzivpkx',
+      type: 'enum',
+      label: { en: 'Flags', hr: 'Zastavice' },
+      multiple: true,
+      private: true,
+      default: ['review'],
+      options: [{ value: 'review' }, { value: 'legal' }, { value: 'urgent' }],
+    },
+    // One list for each locale: where a translation is shown. The one
+    // localized field of the collection, so the collection has a table of
+    // locales.
+    channels: {
+      id: 'fld_ifhvtqsc',
+      type: 'enum',
+      label: { en: 'Channels', hr: 'Kanali' },
+      localized: true,
+      multiple: true,
+      options: [
+        { value: 'web', label: { en: 'Web', hr: 'Web' } },
+        { value: 'newsletter', label: { en: 'Newsletter', hr: 'Bilten' } },
+        { value: 'print', label: { en: 'Print', hr: 'Tisak' } },
+      ],
+    },
   },
 });

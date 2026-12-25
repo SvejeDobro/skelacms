@@ -20,8 +20,9 @@ export const slugData: DataPart<'slug'> = {
     { rule: 'slugFormat', column },
   ],
   isSafeTypeChange: () => false,
+  listOf: () => undefined,
   members: undefined,
-  canBeIndexed: true,
+  indexMethod: () => 'btree',
   notStorable: () => undefined,
   // An empty slug is one to generate, or one nothing will fill in: never "no value" by itself.
   emptyStringIsNoValue: false,
@@ -56,6 +57,7 @@ export const slugData: DataPart<'slug'> = {
     comparedAs: 'bound',
     selectedAs: 'stored',
     canBeEmpty: true,
+    isList: false,
     parts: undefined,
   },
 };

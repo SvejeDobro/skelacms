@@ -24,7 +24,9 @@ import { fieldRules, writableDefinitions } from './writable-fields.ts';
  * fixed order.
  */
 export function writeShapeSchema(collection: CollectionDefinition): JsonSchema {
-  return objectOf(collection, (field) => withSchemaPart(field, (part) => part.shape));
+  return objectOf(collection, (field) =>
+    withSchemaPart(field, (part, one) => part.shape(part.rules(one))),
+  );
 }
 
 /** The object schema of a write, with one property for each writable field. */

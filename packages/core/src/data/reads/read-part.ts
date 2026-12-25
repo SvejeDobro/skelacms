@@ -10,10 +10,17 @@ import type { ValueCheck } from './value-check.ts';
  */
 export interface ReadPart<Kind extends ValueKind> {
   /**
-   * The kind of its value (ADR 0154). `checkValue` of a query checks it
-   * first, for a value of a filter and for a value of a cursor alike.
+   * The kind of a value a query compares it with (ADR 0154): of its value,
+   * or of one element when it holds a list. `checkValue` of a query checks
+   * it first, for a value of a filter and for a value of a cursor alike.
    */
   readonly kind: Kind;
+  /**
+   * Whether its column holds a list of values of the kind (ADR 0180). A
+   * filter then asks about the elements (ADR 0182), a row gives a list,
+   * and no sort or cursor goes by it.
+   */
+  readonly isList: boolean;
   /** Which operators a filter has for it (ADR 0075). */
   readonly operators: readonly FilterOperator[];
   /**
@@ -78,5 +85,11 @@ export interface ValueParts {
 /** The rules of a filter by parts. */
 export type PartsRule = 'currency';
 
-/** The read part of a type of any kind. Its `kind` tells which. */
-export type AnyReadPart = { readonly [Kind in ValueKind]: ReadPart<Kind> }[ValueKind];
+/**
+ * The read part of a type of any kind. Its `kind` tells which. None is of
+ * the kind `list`: nothing is compared with a whole list (ADR 0180), and a
+ * part whose column holds one says the kind of an element.
+ */
+export type AnyReadPart = {
+  readonly [Kind in Exclude<ValueKind, 'list'>]: ReadPart<Kind>;
+}[Exclude<ValueKind, 'list'>];

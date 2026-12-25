@@ -18,6 +18,7 @@ export const datetimeSchema: SchemaPart<'datetime'> = {
     format: 'date-time',
     pattern: INSTANT_PATTERN,
   }),
-  shape: { type: ['string', 'null'] },
+  shape: () => ({ type: ['string', 'null'] }),
   graphqlFilter: 'DatetimeFilter',
+  graphqlListFilter: undefined,
 };

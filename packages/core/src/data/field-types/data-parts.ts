@@ -4,7 +4,7 @@ import type {
   FieldType,
 } from '../../schema/field-definition.ts';
 import type { ColumnType } from '../migrations/storage-column.ts';
-import type { PartType } from '../reads/readable-field.ts';
+import type { ListType, PartType } from '../reads/readable-field.ts';
 import type { AnyReadPart } from '../reads/read-part.ts';
 
 import { booleanData } from './boolean.ts';
@@ -12,7 +12,7 @@ import type { DataPart } from './data-part.ts';
 import { dateData } from './date.ts';
 import { datetimeData } from './datetime.ts';
 import { decimalData } from './decimal.ts';
-import { enumData } from './enum.ts';
+import { enumData, optionListRead } from './enum.ts';
 import { integerData } from './integer.ts';
 import { jsonData } from './json.ts';
 import { amountRead, currencyRead, moneyData } from './money.ts';
@@ -65,6 +65,11 @@ export const PART_READ_PARTS = {
   amountPart: amountRead,
   currencyPart: currencyRead,
 } satisfies Readonly<Record<PartType, AnyReadPart>>;
+
+/** How a query reads each type of list a field may hold (ADR 0182). */
+export const LIST_READ_PARTS = {
+  optionList: optionListRead,
+} satisfies Readonly<Record<ListType, AnyReadPart>>;
 
 /**
  * The members of a value of a type that is held in several columns, each

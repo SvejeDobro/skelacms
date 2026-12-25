@@ -1,18 +1,34 @@
 import { describe, expect, expectTypeOf, test } from 'vitest';
 
 import type { FieldDefinition, FieldType } from '../../schema/field-definition.ts';
-import { SCHEMA_PARTS } from '../../schema/field-types/schema-parts.ts';
-import type { ReadableType } from '../reads/readable-field.ts';
+import { SCHEMA_PARTS, withSchemaPart } from '../../schema/field-types/schema-parts.ts';
+import { samples } from '../../testing/collections/samples/collection.ts';
+import { readableFields } from '../reads/readable-fields.ts';
+import { MAX_LIST_ITEMS } from '../value-kind.ts';
+import { kindOfValue } from '../writes/check-write.ts';
+import type { ListType, ReadableType } from '../reads/readable-field.ts';
 import type { AnyReadPart } from '../reads/read-part.ts';
 import { READ_PARTS } from '../reads/read-parts.ts';
 
 import type { DataPart } from './data-part.ts';
-import { DATA_PARTS, FIELD_READ_PARTS, PART_READ_PARTS, withDataPart } from './data-parts.ts';
+import {
+  DATA_PARTS,
+  FIELD_READ_PARTS,
+  LIST_READ_PARTS,
+  PART_READ_PARTS,
+  withDataPart,
+} from './data-parts.ts';
 import { dateData } from './date.ts';
 import { enumData } from './enum.ts';
 import { integerData } from './integer.ts';
 import { slugData } from './slug.ts';
 import { textData } from './text.ts';
+
+const readableOf = (name: string) => {
+  const field = readableFields(samples, 'working').get(name);
+  if (field === undefined) throw new Error(`"${name}" is no field a query reads.`);
+  return field;
+};
 
 // The registry of the data layer (plan repository, ADR 0146). What must
 // not compile is written out, under `@ts-expect-error`: if one of them
@@ -81,6 +97,8 @@ describe('how a query reads a type', () => {
     expect(Object.keys(READ_PARTS)).toEqual([
       ...Object.keys(DATA_PARTS),
       ...Object.keys(PART_READ_PARTS),
+      // Then the types of list a field may hold (ADR 0182).
+      ...Object.keys(LIST_READ_PARTS),
       'id',
       'time',
     ]);
@@ -95,11 +113,53 @@ describe('the kind of a value (ADR 0154)', () => {
       boolean: ['boolean'],
       object: ['object'],
       json: ['object', 'array'],
+      list: ['array'],
     } as const;
     for (const type of Object.keys(DATA_PARTS) as FieldType[]) {
-      const { kind } = DATA_PARTS[type];
-      expect(DATA_PARTS[type].read.kind, type).toBe(kind);
-      expect(SCHEMA_PARTS[type].shape, type).toEqual({ type: [...jsonType[kind], 'null'] });
+      expect(DATA_PARTS[type].read.kind, type).toBe(DATA_PARTS[type].kind);
+    }
+    // The shape is of a field: one type has two, of one option and of a
+    // list of them (ADR 0181). Every field of the collection that has one
+    // of every type, and of both shapes.
+    const seen = new Set<string>();
+    for (const [name, field] of Object.entries(samples.fields)) {
+      const kind = kindOfValue(field);
+      seen.add(`${field.type}: ${kind}`);
+      expect(
+        withSchemaPart(field, (part, one) => part.shape(part.rules(one))),
+        name,
+      ).toEqual({ type: [...jsonType[kind], 'null'] });
+    }
+    expect([...seen].sort()).toEqual(
+      [
+        ...(Object.keys(DATA_PARTS) as FieldType[]).map(
+          (type) => `${type}: ${DATA_PARTS[type].kind}`,
+        ),
+        'enum: list',
+      ].sort(),
+    );
+  });
+
+  test('a list is read by a type of its own, whose values are of the kind of an element', () => {
+    for (const [name, field] of Object.entries(samples.fields)) {
+      const list = withDataPart<{ readAs: ListType; most: number } | undefined>(
+        field,
+        (part, one) => {
+          const said = part.listOf(one);
+          return said === undefined ? undefined : { readAs: said.readAs, most: said.most };
+        },
+      );
+      if (list === undefined) continue;
+      const read = LIST_READ_PARTS[list.readAs];
+      expect(read.isList, name).toBe(true);
+      expect(read.kind, name).toBe(DATA_PARTS[field.type].kind);
+      expect(read.isSortable(readableOf(name)), name).toBe(false);
+      expect(read.operators, name).toEqual(['has', 'hasAny', 'hasAll', 'null']);
+      expect(list.most, name).toBeLessThanOrEqual(MAX_LIST_ITEMS);
+    }
+    // And no part of a type that holds one value says it holds a list.
+    for (const part of [...Object.values(FIELD_READ_PARTS), ...Object.values(PART_READ_PARTS)]) {
+      expect(part.isList).toBe(false);
     }
   });
 

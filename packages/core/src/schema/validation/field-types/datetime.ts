@@ -52,9 +52,9 @@ export const datetimeValidation: ValidationPart<'datetime'> = {
   check: (field, { path, report }) => {
     checkDatetime(field, path, report);
   },
-  takesUnique: true,
+  takesUnique: () => true,
   takesIndex: () => true,
   isSearchable: false,
   isSortableAsWritten: () => true,
-  canBeTitle: true,
+  canBeTitle: () => true,
 };

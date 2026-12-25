@@ -89,6 +89,9 @@ export function readableFields(
         const field = name === undefined ? undefined : collection.fields[name];
         if (name === undefined || field === undefined) continue;
         const readable = withDataPart(field, (part, one) => part.readable(one));
+        // A field whose value is a list is read as a type of its own, with
+        // the operators of a list (ADR 0182).
+        const listType = withDataPart(field, (part, one) => part.listOf(one)?.readAs);
         // The parts of a value of several columns, each a field of its own
         // for a filter, a sort and the selection (ADR 0168, 0171). A field
         // has all its columns in a table or none (ADR 0156).
@@ -107,7 +110,7 @@ export function readableFields(
         fields.set(name, {
           name,
           column: column.name,
-          type: field.type,
+          type: listType ?? field.type,
           localized,
           ...readable,
           ...(parts === undefined ? {} : { parts: new Map(parts) }),

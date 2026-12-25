@@ -4,7 +4,7 @@ import { icuCollationOf } from '../collation.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { InferDocument, Perspective } from '../../schema/infer-document.ts';
 import type { Tables } from '../database.ts';
-import { notFound, storedAs } from '../document-values.ts';
+import { notFound, storedAs, storedListAs } from '../document-values.ts';
 import { jsonFromText } from '../json-value.ts';
 import { hasInstantForm } from '../instant.ts';
 import { instantText } from '../instant-sql.ts';
@@ -370,7 +370,10 @@ function columnValue(
   field: ReadableField,
   row: Readonly<Record<string, unknown>>,
 ): ScalarValue | null {
-  const { kind } = readPartOf(field);
+  const { kind, isList } = readPartOf(field);
+  if (isList) {
+    throw new TypeError('A value that is a list is read whole, and nothing is compared with it.');
+  }
   if (kind === 'object') {
     throw new TypeError('A value that is an object is read through its parts.');
   }
@@ -388,7 +391,14 @@ function columnValue(
  * amount of one locale and the currency of another.
  */
 function valueOf(field: ReadableField, row: Readonly<Record<string, unknown>>): FieldValue | null {
-  const { kind, parts } = readPartOf(field);
+  const { kind, parts, isList } = readPartOf(field);
+  // A list as the driver gives it, held to the kind of its elements (ADR 0180).
+  if (isList) {
+    if (kind === 'object' || kind === 'json') {
+      throw new TypeError('The elements of a list are of a kind a column holds.');
+    }
+    return storedListAs(kind, row[field.column]);
+  }
   // Selected as text by a cast, and parsed here and nowhere else (ADR 0174).
   if (kind === 'json') {
     const text = storedAs('text', row[field.column]);
@@ -514,6 +524,31 @@ function bound(field: ReadableField, value: ScalarValue) {
   }
 }
 
+/**
+ * The values an operator of a list names, as one parameter: a list, under
+ * a cast that says what it is a list of (ADR 0181, 0182). Beside a
+ * column, in `col @> $1` and `col && $1`, PostgreSQL would give the
+ * parameter the type of the column also without the cast (measured on
+ * 18.7: `text[]`, oid 1009); where nothing stands beside it, it would be
+ * `text`, and the list would arrive as the text of an array. The cast
+ * says the type in the statement itself, so that it does not depend on
+ * where the value stands. The values were checked one by one, each
+ * against the kind and the rules of an element.
+ */
+function boundList(field: ReadableField, values: readonly ScalarValue[]) {
+  const { kind, isList, comparedAs } = readPartOf(field);
+  if (!isList || kind !== 'text' || comparedAs !== 'bound') {
+    throw new TypeError('A list that a filter asks about is a list of texts.');
+  }
+  const texts = values.map((value) => {
+    if (!hasKind('text', value)) {
+      throw new TypeError('A value of a filter has the kind of its field.');
+    }
+    return value;
+  });
+  return sql`CAST(${texts} AS text[])`;
+}
+
 /** One comparison of a column with a bound value. */
 function compared(
   field: ReadableField,
@@ -558,6 +593,16 @@ function translated(
       return compared(condition.field, build, condition.operator, condition.value);
     case 'in':
       return sql<SqlBool>`${columnOf(condition.field, build)} IN (${sql.join(condition.values.map((value) => bound(condition.field, value)))})`;
+    case 'holds': {
+      // `@>` and `&&`, which a GIN index answers; never `= ANY`, which it
+      // does not (ADR 0182). Under `not` a document without a value is
+      // left out, as around every operator: neither is true of no list.
+      const column = columnOf(condition.field, build);
+      const values = boundList(condition.field, condition.values);
+      return condition.which === 'every'
+        ? sql<SqlBool>`${column} @> ${values}`
+        : sql<SqlBool>`${column} && ${values}`;
+    }
     case 'match': {
       const escaped = escapedForLike(condition.value);
       const pattern = condition.operator === 'contains' ? `%${escaped}%` : `${escaped}%`;

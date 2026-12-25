@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { CmsError } from '../../errors/cms-error.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import { articles } from '../../testing/collections/articles/collection.ts';
+import { samples } from '../../testing/collections/samples/collection.ts';
 import type { DatabaseHandle, Tables } from '../database.ts';
 import type { WriteValue } from '../writes/check-write.ts';
 import { runBeforeWrite } from './before-write.ts';
@@ -127,5 +128,44 @@ describe('the hooks before a write', () => {
     await expect(run([failing], { title: 'Naslov', status: 'idea' })).rejects.toThrow(
       'The hook failed.',
     );
+  });
+});
+
+describe('a list that a hook sets (ADR 0180, 0181)', () => {
+  const place = (found: unknown): unknown =>
+    (found as { fieldPath: unknown; rule: string }[]).map(({ fieldPath, rule }) => [
+      fieldPath,
+      rule,
+    ]);
+  const set = (labels: unknown) =>
+    // A hook is code: nothing holds it to the type of a value.
+    run([sets({ labels: labels as WriteValue })], { name: 'a' }, samples);
+
+  test('is written when it is a list of options, in the order the hook gave', async () => {
+    expect((await set(['sale', 'new'])).get('labels')).toEqual(['sale', 'new']);
+  });
+
+  test('with one option twice is refused at the position of the second', async () => {
+    expect(place(await problems(set(['eco', 'sale', 'eco'])))).toEqual([
+      [['labels', 2], 'duplicate'],
+    ]);
+  });
+
+  test('with an element that is no option, or of another kind, or a list, is refused at its position', async () => {
+    expect(place(await problems(set(['eco', 'sale', 'gone'])))).toEqual([
+      [['labels', 2], 'option'],
+    ]);
+    expect(place(await problems(set(['eco', 'sale', 5])))).toEqual([[['labels', 2], 'type']]);
+    expect(place(await problems(set(['eco', 'sale', null])))).toEqual([[['labels', 2], 'type']]);
+    expect(place(await problems(set(['eco', 'sale', ['new']])))).toEqual([[['labels', 2], 'type']]);
+  });
+
+  test('that is a text, also one written as an array of PostgreSQL, is refused as no list', async () => {
+    expect(place(await problems(set('{eco,sale}')))).toEqual([[['labels'], 'type']]);
+    expect(place(await problems(set('eco')))).toEqual([[['labels'], 'type']]);
+  });
+
+  test('that is empty is no value', async () => {
+    expect((await set([])).get('labels')).toBeNull();
   });
 });

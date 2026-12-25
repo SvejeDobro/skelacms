@@ -1,0 +1,49 @@
+.group {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--color-text);
+}
+
+.label {
+  font-weight: 600;
+}
+
+.option {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: fit-content;
+}
+
+/* The box of a checkbox: the input itself is hidden from sight and takes the focus. */
+.box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  background: var(--color-surface);
+}
+
+/* Checked is a mark in the box, never a colour alone (ADR 0139). */
+.option[data-selected] .box::after {
+  content: '';
+  width: 0.3rem;
+  height: 0.6rem;
+  margin-top: -0.125rem;
+  border: solid var(--color-text);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.option[data-focus-visible] .box {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.option[data-invalid] .box {
+  border-color: var(--color-problem);
+  border-width: 2px;
+}

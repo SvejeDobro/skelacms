@@ -22,6 +22,7 @@ export const decimalSchema: SchemaPart<'decimal'> = {
     maxLength: MAX_DECIMAL_LENGTH,
     description: `A decimal with at most ${String(rules.precision - rules.scale)} digits before the point and ${String(rules.scale)} after it.`,
   }),
-  shape: { type: ['string', 'null'] },
+  shape: () => ({ type: ['string', 'null'] }),
   graphqlFilter: 'DecimalFilter',
+  graphqlListFilter: undefined,
 };

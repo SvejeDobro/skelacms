@@ -71,6 +71,12 @@ const field: fc.Arbitrary<Omit<FieldDefinition, 'id'>> = fc.oneof(
   fc
     .uniqueArray(fc.constantFrom(...OPTIONS), { minLength: 1, maxLength: 4 })
     .map((values) => ({ type: 'enum' as const, options: values.map((value) => ({ value })) })),
+  // A list of options (ADR 0181): none twice, at most as many as there are.
+  fc.uniqueArray(fc.constantFrom(...OPTIONS), { minLength: 1, maxLength: 4 }).map((values) => ({
+    type: 'enum' as const,
+    multiple: true as const,
+    options: values.map((value) => ({ value })),
+  })),
   fc.constant({ type: 'date' as const }),
   fc.constant({ type: 'datetime' as const }),
   fc.constant({ type: 'boolean' as const }),
@@ -252,6 +258,13 @@ const value = fc.oneof(
       fc.constantFrom('5', '-1', '0', '5.0'),
       fc.boolean(),
       fc.array(fc.string(), { maxLength: 2 }),
+      // What a list of options takes and what it refuses: the empty list,
+      // which is no value and which the description must not refuse (ADR
+      // 0180, 0181), options in any order, one twice, and an element that
+      // is no text.
+      fc.constant([]),
+      fc.array(fc.constantFrom(...OPTIONS), { maxLength: 5 }),
+      fc.array(fc.constantFrom<unknown>('a', 'b', 5, null, ['a'], true), { maxLength: 3 }),
       // Without the three keys a json value never has: the schema does not state them.
       fc
         .dictionary(fc.string(), fc.string(), { maxKeys: 2 })
@@ -314,6 +327,38 @@ test(
     expect(refused).toBeGreaterThan(100);
   },
 );
+
+test('the empty list is no value to the check, and the description takes it, whether the field is required or not', () => {
+  for (const required of [true, false]) {
+    const given: CollectionDefinition = {
+      schemaVersion: 1,
+      id: 'col_aaaaaaaa',
+      name: 'notes',
+      labels: { singular: { en: 'Note' }, plural: { en: 'Notes' } },
+      drafts: true,
+      fields: {
+        alpha: {
+          id: 'fld_aaaaaaab',
+          type: 'enum',
+          multiple: true,
+          required,
+          options: [{ value: 'a' }, { value: 'b' }],
+        },
+      },
+    };
+    const described = writeDescriptionSchema(given);
+    expect(JSON.stringify(described)).not.toContain('minItems');
+    const bySchema = ajv.compile(described);
+    // As an empty text is for a required text: a draft may lack it (ADR 0069).
+    expect(accepts(given, { alpha: [] })).toBe(true);
+    expect(bySchema({ alpha: [] })).toBe(true);
+    expect(bySchema({ alpha: ['b', 'a'] })).toBe(true);
+    expect(bySchema({ alpha: ['a', 'a'] })).toBe(false);
+    expect(bySchema({ alpha: ['a', 'b', 'a'] })).toBe(false);
+    expect(bySchema({ alpha: 'a' })).toBe(false);
+    ajv.removeSchema();
+  }
+});
 
 test.each(HARMLESS_PATTERNS)(
   'the pattern %s means the same to the check and to Ajv, on every sample',

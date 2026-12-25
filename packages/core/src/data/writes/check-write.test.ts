@@ -624,8 +624,8 @@ describe('the kind of a value (ADR 0154)', () => {
   test('what a row holds is of the kind of its field, or the program is at fault', () => {
     const { count, title } = notes.fields;
     if (count === undefined || title === undefined) throw new Error('no field');
-    expect(checkStored('count', count, 5)).toBeUndefined();
-    expect(checkStored('count', count, 5000)).toMatchObject({ rule: 'max' });
+    expect(checkStored('count', count, 5)).toEqual([]);
+    expect(checkStored('count', count, 5000)).toMatchObject([{ rule: 'max' }]);
     expect(() => checkStored('count', count, '5')).toThrow(TypeError);
     expect(() => checkStored('title', title, 5)).toThrow(TypeError);
   });
@@ -667,5 +667,60 @@ describe('where a problem is (ADR 0170)', () => {
     const steps = result.problems.flatMap((problem) => problem.fieldPath ?? []);
     expect(steps).toEqual(['title', 'status']);
     for (const step of steps) expect(Object.hasOwn(articles.fields, step)).toBe(true);
+  });
+});
+
+describe('a list (ADR 0180)', () => {
+  const tagged = collection({
+    tags: {
+      id: 'fld_aaaaaaab',
+      type: 'enum',
+      multiple: true,
+      options: [{ value: 'a' }, { value: 'b' }, { value: 'c' }],
+    },
+  });
+  const paths = (input: unknown): unknown[] => {
+    const result = check(input, { collection: tagged });
+    return result.ok ? [] : result.problems.map(({ fieldPath, rule }) => [fieldPath, rule]);
+  };
+
+  test('the count is judged before one element is read: a list that is too long has that one problem, at the field', () => {
+    // Four elements for three options, and not one of them an option.
+    expect(paths({ tags: [1, {}, 'x', ['a']] })).toEqual([[['tags'], 'maxItems']]);
+    // An element that would throw if it were read is not read.
+    const trap = new Proxy([0, 1, 2, 3], {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) throw new Error('An element was read.');
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    expect(paths({ tags: trap })).toEqual([[['tags'], 'maxItems']]);
+  });
+
+  test('then each element by its kind, at its position, and the options and repeats only for a list that passed', () => {
+    expect(paths({ tags: ['a', 7, null] })).toEqual([
+      [['tags', 1], 'type'],
+      [['tags', 2], 'type'],
+    ]);
+    expect(paths({ tags: ['a', 'x', 'a'] })).toEqual([
+      [['tags', 1], 'option'],
+      [['tags', 2], 'duplicate'],
+    ]);
+  });
+
+  test('what is no list is refused at the field, and nothing is made into one', () => {
+    for (const value of ['a', '{a,b}', '["a"]', 7, true, { 0: 'a', length: 1 }]) {
+      expect(paths({ tags: value })).toEqual([[['tags'], 'type']]);
+    }
+  });
+
+  test('the empty list is no value, and a list that is taken is a list of its own in the order it was sent', () => {
+    const empty = check({ tags: [] }, { collection: tagged });
+    expect(empty.ok && Object.fromEntries(empty.values)).toEqual({ tags: null });
+    const sent = ['c', 'a'];
+    const taken = check({ tags: sent }, { collection: tagged });
+    const value = taken.ok ? taken.values.get('tags') : undefined;
+    expect(value).toEqual(['c', 'a']);
+    expect(value).not.toBe(sent);
   });
 });

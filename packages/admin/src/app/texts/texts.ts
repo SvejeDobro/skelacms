@@ -162,6 +162,8 @@ export type KnownRule =
   | 'maxLength'
   | 'pattern'
   | 'option'
+  | 'listDuplicate'
+  | 'listMaxItems'
   | 'format'
   | 'formatSlug'
   | 'formatDate'

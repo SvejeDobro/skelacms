@@ -43,6 +43,16 @@ export interface EnumDescription extends EveryFieldDescription {
   readonly type: 'enum';
   /** In the order of the definition. */
   readonly options: readonly OptionDescription[];
+  /** Never said of an enum whose value is one option. */
+  readonly multiple?: never;
+}
+
+/** An enum whose value is a list of its options (plan repository, ADR 0181). */
+export interface EnumListDescription extends EveryFieldDescription {
+  readonly type: 'enum';
+  /** In the order of the definition. */
+  readonly options: readonly OptionDescription[];
+  readonly multiple: true;
 }
 
 export interface DateDescription extends EveryFieldDescription {
@@ -104,7 +114,7 @@ export interface JsonDescription extends EveryFieldDescription {
 export interface FieldDescriptionByType {
   text: TextDescription;
   slug: SlugDescription;
-  enum: EnumDescription;
+  enum: EnumDescription | EnumListDescription;
   date: DateDescription;
   datetime: DatetimeDescription;
   integer: IntegerDescription;

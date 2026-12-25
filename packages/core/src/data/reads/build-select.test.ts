@@ -494,6 +494,8 @@ describe('the collation of a statement', () => {
 
 describe('a decimal and an amount of money in a statement (ADR 0165, 0168)', () => {
   // The collection with a field of every type: "weight" is numeric(6,2).
+  // It has a localized field, so the first parameter of every statement is
+  // the locale of the join.
   function statement(perspective: Perspective, input: Record<string, unknown>, at?: string) {
     const check = (asked: unknown) => {
       const checked = checkQuery({
@@ -540,13 +542,13 @@ describe('a decimal and an amount of money in a statement (ADR 0165, 0168)', () 
       },
     });
 
-    expect(sql).toContain('"m"."weight" = CAST($1 AS numeric)');
-    expect(sql).toContain('"m"."weight" IS DISTINCT FROM CAST($2 AS numeric)');
-    expect(sql).toContain('"m"."weight" >= CAST($3 AS numeric)');
-    expect(sql).toContain('"m"."weight" < CAST($4 AS numeric)');
-    expect(sql).toContain('"m"."weight" IN (CAST($5 AS numeric), CAST($6 AS numeric))');
+    expect(sql).toContain('"m"."weight" = CAST($2 AS numeric)');
+    expect(sql).toContain('"m"."weight" IS DISTINCT FROM CAST($3 AS numeric)');
+    expect(sql).toContain('"m"."weight" >= CAST($4 AS numeric)');
+    expect(sql).toContain('"m"."weight" < CAST($5 AS numeric)');
+    expect(sql).toContain('"m"."weight" IN (CAST($6 AS numeric), CAST($7 AS numeric))');
     // Text, as it was sent: no value became a number on the way.
-    expect(parameters.slice(0, 6)).toEqual(['2.50', '2.51', '-1.50', '10.00', '2.50', '9.99']);
+    expect(parameters.slice(1, 7)).toEqual(['2.50', '2.51', '-1.50', '10.00', '2.50', '9.99']);
     for (const value of ['2.50', '2.51', '-1.50', '10.00', '9.99'])
       expect(sql).not.toContain(value);
   });
@@ -556,9 +558,9 @@ describe('a decimal and an amount of money in a statement (ADR 0165, 0168)', () 
     const { sql, parameters } = statement('published', { sort }, '9.99');
 
     expect(sql).toContain(
-      '("m"."weight" > CAST($1 AS numeric) OR "m"."weight" IS NULL) or ("m"."weight" = CAST($2 AS numeric) and "m"."id" > $3)',
+      '("m"."weight" > CAST($2 AS numeric) OR "m"."weight" IS NULL) or ("m"."weight" = CAST($3 AS numeric) and "m"."id" > $4)',
     );
-    expect(parameters.slice(0, 3)).toEqual(['9.99', '9.99', AN_ID]);
+    expect(parameters.slice(1, 4)).toEqual(['9.99', '9.99', AN_ID]);
     // The order is by the column as it is: its index serves it.
     expect(sql).toContain('order by "m"."weight" asc nulls last, "m"."id" asc nulls last');
   });
@@ -568,8 +570,8 @@ describe('a decimal and an amount of money in a statement (ADR 0165, 0168)', () 
       filter: { and: [{ count: { eq: 5 } }, { day: { eq: '2026-12-24' } }] },
     });
 
-    expect(sql).toContain('"m"."count" = $1');
-    expect(sql).toContain('"m"."day" = $2');
+    expect(sql).toContain('"m"."count" = $2');
+    expect(sql).toContain('"m"."day" = $3');
     expect(sql).not.toContain('CAST($');
   });
 
@@ -600,12 +602,12 @@ describe('a decimal and an amount of money in a statement (ADR 0165, 0168)', () 
     });
 
     expect(sql).toContain(
-      '("m"."price" < CAST($1 AS bigint) and "m"."price" IN (CAST($2 AS bigint), CAST($3 AS bigint)))',
+      '("m"."price" < CAST($2 AS bigint) and "m"."price" IN (CAST($3 AS bigint), CAST($4 AS bigint)))',
     );
-    expect(sql).toContain('("m"."fee_currency" = $4 and "m"."fee" >= CAST($5 AS bigint))');
+    expect(sql).toContain('("m"."fee_currency" = $5 and "m"."fee" >= CAST($6 AS bigint))');
     expect(sql).toContain('"m"."fee" IS NULL');
     // Text, as it was sent: no amount became a number on the way, and none is in the statement.
-    expect(parameters.slice(0, 5)).toEqual(['1000', '5', '7', 'JPY', '-3']);
+    expect(parameters.slice(1, 6)).toEqual(['1000', '5', '7', 'JPY', '-3']);
     expect(sql).not.toMatch(/1000|JPY/);
   });
 
@@ -614,9 +616,77 @@ describe('a decimal and an amount of money in a statement (ADR 0165, 0168)', () 
     const { sql, parameters } = statement('published', { sort }, '2150');
 
     expect(sql).toContain(
-      '("m"."price" > CAST($1 AS bigint) OR "m"."price" IS NULL) or ("m"."price" = CAST($2 AS bigint) and "m"."id" > $3)',
+      '("m"."price" > CAST($2 AS bigint) OR "m"."price" IS NULL) or ("m"."price" = CAST($3 AS bigint) and "m"."id" > $4)',
     );
-    expect(parameters.slice(0, 3)).toEqual(['2150', '2150', AN_ID]);
+    expect(parameters.slice(1, 4)).toEqual(['2150', '2150', AN_ID]);
     expect(sql).toContain('order by "m"."price" asc nulls last, "m"."id" asc nulls last');
+  });
+});
+
+describe('a list in a statement (ADR 0181, 0182)', () => {
+  // "labels" and "marks" are lists of options; "channels" is one for each locale.
+  function statement(input: Record<string, unknown>, locale: 'hr' | 'en' = 'hr') {
+    const checked = checkQuery({
+      collection: samples,
+      perspective: 'published',
+      locale,
+      locales: ['hr', 'en'],
+      defaultLocale: 'hr',
+      input,
+    });
+    if (!checked.ok) throw new Error(JSON.stringify(checked.problems));
+    return buildSelect(contextOf('published', locale), samples, checked.query).compile();
+  }
+
+  test('the column is selected as it is stored: the driver gives the list', () => {
+    const { sql } = statement({});
+    expect(sql).toContain('"m"."labels" as "labels"');
+    expect(sql).toContain('"l"."channels" as "channels"');
+  });
+
+  test('"has" and "hasAll" are "@>" and "hasAny" is "&&", each with one parameter that is a list under a cast', () => {
+    const { sql, parameters } = statement({
+      filter: {
+        and: [
+          { labels: { has: 'eco' } },
+          { labels: { hasAll: ['new', 'sale'] } },
+          { labels: { hasAny: ['eco', 'new'] } },
+        ],
+      },
+    });
+    expect(sql).toContain(
+      '"m"."labels" @> CAST($2 AS text[]) and "m"."labels" @> CAST($3 AS text[]) and "m"."labels" && CAST($4 AS text[])',
+    );
+    expect(parameters.slice(1, 4)).toEqual([['eco'], ['new', 'sale'], ['eco', 'new']]);
+    // Never the form an index of the list cannot answer.
+    expect(sql).not.toMatch(/ANY|IN \(/);
+    for (const value of ['eco', 'new', 'sale']) expect(sql).not.toContain(value);
+  });
+
+  test('a value that is SQL or an array literal is one element of one parameter', () => {
+    const { sql, parameters } = statement({
+      filter: { marks: { hasAny: ['{curly}', 'one,two', 'say "hi"', 'NULL'] } },
+    });
+    expect(sql).toContain('"m"."marks" && CAST($2 AS text[])');
+    expect(parameters[1]).toEqual(['{curly}', 'one,two', 'say "hi"', 'NULL']);
+    expect(sql).not.toMatch(/curly|one,two|say/);
+    expect(sql).not.toContain('NULL');
+  });
+
+  test('"not" is the NOT of SQL around the operator, and "null" asks whether there is a list', () => {
+    const { sql } = statement({
+      filter: {
+        or: [{ not: { labels: { has: 'eco' } } }, { labels: { null: true } }],
+      },
+    });
+    expect(sql).toContain('(not "m"."labels" @> CAST($2 AS text[]) or "m"."labels" IS NULL)');
+  });
+
+  test('a localized list is asked in the row of the locale, and with fallback in the row of the default locale when that one is empty', () => {
+    const own = statement({ filter: { channels: { has: 'web' } } }, 'en');
+    expect(own.sql).toContain('"l"."channels" @> CAST($2 AS text[])');
+    const fallback = statement({ filter: { channels: { has: 'web' } }, fallback: true }, 'en');
+    expect(fallback.sql).toContain('COALESCE("l"."channels", "d"."channels") @> CAST(');
+    expect(fallback.sql).toContain('COALESCE("l"."channels", "d"."channels") as "channels"');
   });
 });

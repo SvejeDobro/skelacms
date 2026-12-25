@@ -7,7 +7,7 @@ import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
 import { hasKind, type ScalarValue } from '../value-kind.ts';
 import { checkValue } from './check-value.ts';
 import { type CursorPosition, fingerprintOf, readCursor } from './cursor.ts';
-import type { Comparison, FilterOperator, TextMatch } from './filter-operator.ts';
+import type { Comparison, FilterOperator, ListMatch, TextMatch } from './filter-operator.ts';
 import type { ReadableField } from './readable-field.ts';
 import { readableFields } from './readable-fields.ts';
 import { filterOperatorsOf, readPartOf } from './read-parts.ts';
@@ -75,6 +75,18 @@ type ConditionShape =
       readonly field: ReadableField;
       readonly operator: TextMatch;
       readonly value: string;
+    }
+  /**
+   * What a filter asks of a field that holds a list (ADR 0182): that the
+   * list holds every one of the values, or at least one of them. `has` is
+   * `every` of one value.
+   */
+  | {
+      readonly kind: 'holds';
+      readonly field: ReadableField;
+      readonly which: 'every' | 'any';
+      /** At least one, each of the kind of an element. */
+      readonly values: readonly ScalarValue[];
     }
   /** Empty is no value or, for text, the empty string (ADR 0079). */
   | { readonly kind: 'empty'; readonly field: ReadableField; readonly isEmpty: boolean };
@@ -550,6 +562,9 @@ class FilterChecker {
       }
       return failed ? undefined : checked({ kind: 'in', field, values });
     }
+    if (operator === 'has' || operator === 'hasAll' || operator === 'hasAny') {
+      return this.holds(field, operator, input, path);
+    }
     const value = this.value(field, input, path);
     if (value === undefined) return undefined;
     if (operator === 'contains' || operator === 'startsWith') {
@@ -561,6 +576,60 @@ class FilterChecker {
       return checked({ kind: 'match', field, operator, value });
     }
     return checked({ kind: 'compare', field, operator, value });
+  }
+
+  /**
+   * An operator of a list (ADR 0182). `has` takes one value. `hasAll` and
+   * `hasAny` take a list of them: at least one, since an empty list would
+   * ask for every document with a value or for none, and at most as many
+   * as a value of the field can hold. Nothing is converted: one value is
+   * no list of one. Each value comes through the one door of a value of a
+   * query, as an item of `in` does.
+   */
+  private holds(
+    field: ReadableField,
+    operator: ListMatch,
+    input: unknown,
+    path: string,
+  ): Condition | undefined {
+    // Only a type whose column holds a list has these operators.
+    if (!readPartOf(field).isList) {
+      this.report(path, 'unknownOperator', 'This operator asks about a list.');
+      return undefined;
+    }
+    if (operator === 'has') {
+      const value = this.value(field, input, path);
+      return value === undefined
+        ? undefined
+        : checked({ kind: 'holds', field, which: 'every', values: [value] });
+    }
+    if (!Array.isArray(input)) {
+      this.report(path, 'notAList', `"${operator}" takes a list of values.`);
+      return undefined;
+    }
+    if (input.length === 0) {
+      this.report(path, 'empty', `"${operator}" takes at least one value.`);
+      return undefined;
+    }
+    const most = field.maxItems ?? MAX_VALUES_IN_A_LIST;
+    if (input.length > most) {
+      this.report(
+        path,
+        'tooManyValues',
+        `"${operator}" takes at most ${most} ${most === 1 ? 'value' : 'values'}: as many as a value of the field can hold.`,
+      );
+      return undefined;
+    }
+    const values: ScalarValue[] = [];
+    let failed = false;
+    for (const [index, item] of (input as unknown[]).entries()) {
+      const value = this.value(field, item, `${path}[${index}]`);
+      if (value === undefined) failed = true;
+      else values.push(value);
+    }
+    return failed
+      ? undefined
+      : checked({ kind: 'holds', field, which: operator === 'hasAll' ? 'every' : 'any', values });
   }
 
   /** A value of the type of the field, as it will be bound. */

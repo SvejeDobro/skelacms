@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { FieldDescriptionByType, FieldType } from '@skelacms/sdk';
+import type { FieldDescription, FieldDescriptionByType, FieldType } from '@skelacms/sdk';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 
@@ -73,14 +73,35 @@ function descriptions(): string[] {
   );
 }
 
+/**
+ * A second shape of a type: a field of the same type whose control is
+ * another one by an option of the field. Every test below runs for it too.
+ */
+const OTHER_SHAPES = {
+  // A list of options is a group of checkboxes (ADR 0184).
+  'enum, multiple': {
+    field: { ...SAMPLES.enum, multiple: true, sortable: false },
+    saved: '["small"]',
+  },
+} satisfies Record<string, { field: FieldDescription; saved: string }>;
+type Shape = FieldType | keyof typeof OTHER_SHAPES;
+const sampleOf = (shape: Shape): FieldDescription =>
+  shape in OTHER_SHAPES
+    ? OTHER_SHAPES[shape as keyof typeof OTHER_SHAPES].field
+    : SAMPLES[shape as FieldType];
+const savedOf = (shape: Shape): string =>
+  shape in OTHER_SHAPES
+    ? OTHER_SHAPES[shape as keyof typeof OTHER_SHAPES].saved
+    : SAVED[shape as FieldType];
+
 function show(
-  type: FieldType,
+  type: Shape,
   isPrivate: boolean,
   saved: string,
   required: boolean,
   placed: readonly PlacedProblem[] = [],
 ): void {
-  const field = { ...SAMPLES[type], private: isPrivate, required };
+  const field: FieldDescription = { ...sampleOf(type), private: isPrivate, required };
   render(
     <>
       {withFormPart(field, (part, one) =>
@@ -107,8 +128,8 @@ function show(
 
 const TYPES = Object.keys(FORM_PARTS) as FieldType[];
 // Every shape a control has: empty and with a value, required and not (a boolean changes its control by both).
-const SHAPES = TYPES.flatMap((type) =>
-  ['', SAVED[type]].flatMap((saved) =>
+const SHAPES = [...TYPES, ...(Object.keys(OTHER_SHAPES) as Shape[])].flatMap((type: Shape) =>
+  ['', savedOf(type)].flatMap((saved) =>
     [false, true].map((required) => [type, saved, required] as const),
   ),
 );

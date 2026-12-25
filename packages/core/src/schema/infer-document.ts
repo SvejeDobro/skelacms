@@ -24,8 +24,12 @@ type FieldValue<Field extends FieldDefinition> = FieldValueByType<Field>[Field['
 type FieldValueByType<Field extends FieldDefinition> = EveryFieldType<{
   text: string;
   slug: string;
-  /** One of the values of its options, as the definition writes them. */
-  enum: Field extends EnumField ? Field['options'][number]['value'] : never;
+  /** One of the values of its options, as the definition writes them; with `multiple`, a list of them. */
+  enum: Field extends EnumField
+    ? Field extends { readonly multiple: true }
+      ? readonly Field['options'][number]['value'][]
+      : Field['options'][number]['value']
+    : never;
   /** `YYYY-MM-DD`. */
   date: string;
   /** An instant in UTC with milliseconds, as `2026-12-14T21:30:00.000Z`. */

@@ -36,9 +36,9 @@ export const booleanValidation: ValidationPart<'boolean'> = {
       );
     }
   },
-  takesUnique: false,
+  takesUnique: () => false,
   takesIndex: () => false,
   isSearchable: false,
   isSortableAsWritten: () => true,
-  canBeTitle: true,
+  canBeTitle: () => true,
 };

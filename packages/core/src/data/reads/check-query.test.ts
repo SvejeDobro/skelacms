@@ -79,6 +79,8 @@ function plain(condition: Condition | undefined): unknown {
       return [condition.field.name, condition.operator, condition.value];
     case 'in':
       return [condition.field.name, 'in', condition.values];
+    case 'holds':
+      return [condition.field.name, condition.which, condition.values];
     case 'empty':
       return [condition.field.name, condition.isEmpty ? 'empty' : 'not empty'];
   }

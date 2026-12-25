@@ -168,9 +168,9 @@ export const moneyValidation: ValidationPart<'money'> = {
     checkMoney(field, at);
   },
   // Not on the field and not in a `unique` of the collection (ADR 0149, 0171).
-  takesUnique: false,
+  takesUnique: () => false,
   takesIndex: hasOneCurrency,
   isSearchable: false,
   isSortableAsWritten: hasOneCurrency,
-  canBeTitle: true,
+  canBeTitle: () => true,
 };
