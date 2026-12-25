@@ -186,6 +186,93 @@ describe('a CHECK that rows refuse', () => {
   });
 });
 
+// The operator runs the query after the migration was rolled back: the
+// database is as it was before it. A migration may rename what its new
+// rule is on, and the query must name it as the database does then.
+describe('a rule on something the same migration renames', () => {
+  const renamedField = {
+    sku: FIELDS.sku,
+    supplier: FIELDS.supplier,
+    teaser: FIELDS.teaser,
+    headline: { ...FIELDS.title, maxLength: 20 } } satisfies FieldDefinitions;
+
+  test('a field renamed and shortened: the query names the column as it is after the rollback, and runs', async () => {
+    const long = await insert('title', `'${MARK} ${'x'.repeat(40)}'`);
+    await insert('title', "'short'");
+
+    const error = await failed(second(products(renamedField)));
+    expect(error.details).toMatchObject({
+      schema: 'content',
+      table: 'products',
+      constraint: `${ID}_${TITLE}_max_length_check`,
+      columns: ['title'],
+      rule: 'maxLength',
+      query:
+        'SELECT "id" FROM "content"."products" WHERE NOT (pg_catalog.char_length("title") <= 20);',
+    });
+    expect(error.message).toContain('"title" must be at most 20 characters');
+    expect(JSON.stringify([error.message, error.details])).not.toContain('headline');
+    expect(await installation.asSuperuser(queryOf(error))).toEqual([{ id: long }]);
+  });
+
+  test('a collection renamed, with a shorter length: the query names the table as it is after the rollback, and runs', async () => {
+    const long = await insert('title', `'${MARK} ${'x'.repeat(40)}'`);
+
+    const error = await failed(
+      second({
+        ...products({ ...FIELDS, title: { ...FIELDS.title, maxLength: 20 } }),
+        name: 'articles',
+      }),
+    );
+    expect(error.details).toMatchObject({ schema: 'content', table: 'products', columns: ['title'] });
+    expect(JSON.stringify([error.message, error.details])).not.toContain('articles');
+    expect(await installation.asSuperuser(queryOf(error))).toEqual([{ id: long }]);
+  });
+
+  test('a localized field renamed and shortened: the same in the locale table', async () => {
+    const id = await insert('title', "'a'");
+    await installation.asSuperuser(
+      `insert into content.products__locales (_document_id, _locale, teaser)
+       values ('${id}', 'hr', '${MARK} ${'x'.repeat(40)}')`,
+    );
+
+    const error = await failed(
+      second(products({
+          title: FIELDS.title,
+          sku: FIELDS.sku,
+          supplier: FIELDS.supplier,
+          lead: { ...FIELDS.teaser, maxLength: 20 },
+        })),
+    );
+    expect(error.details).toMatchObject({ table: 'products__locales', columns: ['teaser'] });
+    expect(await installation.asSuperuser(queryOf(error))).toEqual([
+      { _document_id: id, _locale: 'hr' },
+    ]);
+  });
+
+  test('a field renamed and made unique, beside another renamed: the query names the column as it is, and runs', async () => {
+    await insert('sku, supplier, title', `'${MARK}', 'acme', 'a'`);
+    await insert('sku, supplier, title', `'${MARK}', 'acme', 'b'`);
+
+    const error = await failed(
+      second(
+        products(
+          {
+            title: FIELDS.title,
+            teaser: FIELDS.teaser,
+            code: { ...FIELDS.sku, unique: true },
+            vendor: FIELDS.supplier,
+          },
+          {},
+        ),
+      ),
+    );
+    expect(error.details).toMatchObject({ table: 'products', columns: ['sku'], rule: 'unique' });
+    expect(JSON.stringify([error.message, error.details])).not.toMatch(/"code"|vendor/);
+    expect(await installation.asSuperuser(queryOf(error))).toEqual([{ sku: MARK, count: '2' }]);
+  });
+});
+
 describe('a unique index that rows refuse', () => {
   const KEY = compositeName(ID, 'key', [SKU, SUPPLIER]);
 
