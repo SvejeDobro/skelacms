@@ -1,5 +1,5 @@
 import { createAdminClient, type AdminClient, type AdminDocument } from '@skelacms/sdk';
-import { type Browser, chromium, devices, type Locator } from 'playwright';
+import { type Browser, chromium, devices, type Locator, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 
 import { type AdminPage, openAdminPage } from './testing/admin-page.ts';
@@ -56,6 +56,19 @@ const create = async (title: string, more: Record<string, string> = {}): Promise
   );
 
 const PREFERENCES = 'skelacms.admin.preferences';
+
+/**
+ * Presses "Save" and waits for the answer of the server to that save. For a
+ * second save of one form: "Saved." of the save before is still on the
+ * screen, so waiting for that text alone says nothing of this save, and a
+ * read right after it may come before the save.
+ */
+const saveAgain = async (page: Page, form: Locator): Promise<void> => {
+  const answered = page.waitForResponse((response) => response.request().method() === 'PATCH');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await answered;
+  await form.getByRole('status').getByText('Saved.').waitFor();
+};
 
 const done = async (admin: AdminPage, expectedErrors: readonly RegExp[] = []): Promise<void> => {
   expect(await admin.violations()).toEqual([]);
@@ -638,8 +651,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
 
       // Emptied, with only spaces left, it is no value.
       await internal.fill('   ');
-      await form.getByRole('button', { name: 'Save' }).click();
-      await form.getByRole('status').getByText('Saved.').waitFor();
+      await saveAgain(page, form);
       expect(valueOf(await client.read('samples', id, { locale: 'hr' }))).toMatchObject({
         internal: null,
         _version: 3,
@@ -943,11 +955,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       });
 
       for (const name of ['New', 'Sale', 'Eco']) await tick(labels, name);
-      await form.getByRole('button', { name: 'Save' }).click();
-      await page
-        .getByText('There is nothing to save: nothing was changed.')
-        .waitFor({ state: 'hidden' });
-      await form.getByRole('status').getByText('Saved.').waitFor();
+      await saveAgain(page, form);
       expect(await read(document.id)).toMatchObject({ labels: null, _version: 3 });
       await done(admin);
     });
