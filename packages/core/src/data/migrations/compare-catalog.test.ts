@@ -438,13 +438,26 @@ const ours = (
   schema: string,
 ): Pick<
   CatalogRelation,
-  'owner' | 'isOwnedByOwnerRole' | 'hasRowSecurity' | 'policies' | 'triggers' | 'grants'
+  | 'owner'
+  | 'isOwnedByOwnerRole'
+  | 'hasRowSecurity'
+  | 'policies'
+  | 'triggers'
+  | 'rules'
+  | 'options'
+  | 'viewDefinition'
+  | 'reads'
+  | 'grants'
 > => ({
   owner: 'acme_owner',
   isOwnedByOwnerRole: true,
   hasRowSecurity: false,
   policies: [],
   triggers: [],
+  rules: [],
+  options: [],
+  viewDefinition: null,
+  reads: [],
   grants: [
     ...['DELETE', 'INSERT', 'SELECT', 'UPDATE'].map((privilege) => grant('admin', privilege)),
     ...(schema === 'published' ? [grant('delivery', 'SELECT')] : []),

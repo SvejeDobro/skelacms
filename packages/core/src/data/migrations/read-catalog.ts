@@ -8,9 +8,16 @@ import type { Queryable } from '../queryable.ts';
 //
 // Everything is asked for by name and by number, never as text that depends
 // on the session: no regclass output, whose form follows the search path.
-// Role names are passed as values. The two texts that PostgreSQL writes itself, the definition of a
-// constraint and of an index, are shown to the reader, and only the
-// definition of a CHECK is ever read back.
+// Role names are passed as values. The texts that PostgreSQL writes itself, the definition of a
+// constraint, of an index and of a view, are shown to the reader, and only the
+// definition of a CHECK and of a view is ever read back.
+//
+// The definition of a view is the one text here that follows the search
+// path: PostgreSQL writes the table of a view with its schema only when
+// the path does not hold that schema. So the table a view reads is never
+// taken from that text. It is asked of pg_depend, by number: the relations
+// the rules of the view depend on. The text gives the form and the names
+// of the columns, which do not follow the path.
 
 /** The schemas a storage model describes. */
 export const STORAGE_SCHEMAS = ['content', 'published'] as const;
@@ -78,9 +85,20 @@ export interface CatalogIndex {
   readonly definition: string;
 }
 
-/** A privilege held by one of the roles a storage model grants to, or by PUBLIC. */
+/** A rule of a relation (`pg_rewrite`). A view is one: `_RETURN`, on select, instead. */
+export interface CatalogRule {
+  readonly name: string;
+  /** `1` select, `2` update, `3` insert, `4` delete. */
+  readonly event: string;
+  readonly isInstead: boolean;
+}
+
+/**
+ * A privilege held by one of the roles a storage model grants to, or by
+ * PUBLIC; on a view, by any role but its owner (`other`).
+ */
 export interface CatalogGrant {
-  readonly grantee: 'admin' | 'delivery' | 'public';
+  readonly grantee: 'admin' | 'delivery' | 'public' | 'other';
   /** The name of the role, or `PUBLIC`. */
   readonly role: string;
   /** As PostgreSQL names it: `SELECT`, `INSERT`, `TRUNCATE`, `MAINTAIN`. */
@@ -108,12 +126,28 @@ export interface CatalogRelation {
   readonly policies: readonly string[];
   /** Triggers that someone created. Those PostgreSQL keeps for foreign keys are not read. */
   readonly triggers: readonly string[];
+  /** Every rule of the relation. A table has none; a view has the one that makes it a view. */
+  readonly rules: readonly CatalogRule[];
+  /** The options it was created or altered with (`reloptions`), as `name=value`. */
+  readonly options: readonly string[];
+  /** Of a view: what `pg_get_viewdef` writes. Null for everything else. */
+  readonly viewDefinition: string | null;
+  /**
+   * Of a view: every relation its rules depend on but the view itself
+   * (`pg_depend`), as `schema.name`, sorted. What the view reads, whatever
+   * the search path of the session makes of its text. Empty for everything else.
+   */
+  readonly reads: readonly string[];
   /**
    * What the admin role, the delivery role and PUBLIC hold, on the relation
-   * and on single columns. Grants to other roles are not read here: what a
-   * login user may reach is asked of the database by `checkServerConnections`.
+   * and on single columns. Grants on a table to other roles are not read
+   * here: what a login user may reach is asked of the database by
+   * `checkServerConnections`. **On a view every grant is read, whoever it
+   * is for, but the owner's own** (ADR 0189): a view reads `content` as its
+   * owner, so a grant on it gives whatever it returns.
    */
   readonly grants: readonly CatalogGrant[];
+  /** Of a table, and of a view: there the columns it returns. */
   readonly columns: readonly CatalogColumn[];
   readonly constraints: readonly CatalogConstraint[];
   readonly indexes: readonly CatalogIndex[];
@@ -152,6 +186,8 @@ export async function readCatalog(
     hasRowSecurity: boolean;
     policies: string[];
     triggers: string[];
+    options: string[];
+    viewDefinition: string | null;
   }>(
     `select n.nspname::text as schema, c.relname::text as name, c.relkind::text as kind,
             (c.relkind = 'r' and c.relpersistence = 'p' and not c.relispartition
@@ -160,11 +196,37 @@ export async function readCatalog(
             (c.relrowsecurity or c.relforcerowsecurity) as "hasRowSecurity",
             array(select p.polname::text from pg_policy p where p.polrelid = c.oid order by 1) as policies,
             array(select t.tgname::text from pg_trigger t
-                  where t.tgrelid = c.oid and not t.tgisinternal order by 1) as triggers
+                  where t.tgrelid = c.oid and not t.tgisinternal order by 1) as triggers,
+            coalesce(c.reloptions, '{}')::text[] as options,
+            case when c.relkind = 'v' then pg_get_viewdef(c.oid) end as "viewDefinition"
      from pg_class c join pg_namespace n on n.oid = c.relnamespace
        join pg_roles o on o.oid = c.relowner
      where n.nspname = any($1) and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
      order by 1, 2`,
+    [schemas],
+  );
+  const rules = await client.query<CatalogRule & Owned>(
+    `select n.nspname::text as schema, c.relname::text as "table", w.rulename::text as name,
+            w.ev_type::text as event, w.is_instead as "isInstead"
+     from pg_rewrite w
+       join pg_class c on c.oid = w.ev_class
+       join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = any($1)
+     order by 1, 2, 3`,
+    [schemas],
+  );
+  const reads = await client.query<{ read: string } & Owned>(
+    `select distinct n.nspname::text as schema, c.relname::text as "table",
+            rn.nspname::text || '.' || rc.relname::text as read
+     from pg_rewrite w
+       join pg_class c on c.oid = w.ev_class
+       join pg_namespace n on n.oid = c.relnamespace
+       join pg_depend d on d.classid = 'pg_catalog.pg_rewrite'::regclass and d.objid = w.oid
+         and d.refclassid = 'pg_catalog.pg_class'::regclass and d.refobjid <> c.oid
+       join pg_class rc on rc.oid = d.refobjid
+       join pg_namespace rn on rn.oid = rc.relnamespace
+     where n.nspname = any($1) and c.relkind = 'v'
+     order by 1, 2, 3`,
     [schemas],
   );
   const columns = await client.query<CatalogColumn & Owned>(
@@ -181,7 +243,7 @@ export async function readCatalog(
        left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
        left join pg_collation co on co.oid = a.attcollation
        left join pg_namespace cn on cn.oid = co.collnamespace
-     where n.nspname = any($1) and c.relkind in ('r', 'p') and a.attnum > 0 and not a.attisdropped
+     where n.nspname = any($1) and c.relkind in ('r', 'p', 'v') and a.attnum > 0 and not a.attisdropped
      order by 1, 2, a.attnum`,
     [schemas],
   );
@@ -265,18 +327,21 @@ export async function readCatalog(
   // for the owner and nothing for anyone else. Grantee 0 is PUBLIC.
   const grants = await client.query<CatalogGrant & Owned>(
     `select g.schema, g."table",
-            case when g.grantee = 0 then 'public' when r.rolname = $2 then 'admin' else 'delivery' end as grantee,
+            case when g.grantee = 0 then 'public' when r.rolname = $2 then 'admin'
+                 when r.rolname = $3 then 'delivery' else 'other' end as grantee,
             coalesce(r.rolname::text, 'PUBLIC') as role,
             g.privilege, g."column", g."isGrantable"
      from (
        select n.nspname::text as schema, c.relname::text as "table", null::text as "column",
-              a.grantee, a.privilege_type::text as privilege, a.is_grantable as "isGrantable"
+              a.grantee, a.privilege_type::text as privilege, a.is_grantable as "isGrantable",
+              (c.relkind = 'v' and a.grantee <> c.relowner) as "isOnView"
        from pg_class c join pg_namespace n on n.oid = c.relnamespace,
             aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) as a
        where n.nspname = any($1) and c.relkind in ('r', 'p', 'v', 'm', 'f')
        union all
        select n.nspname::text, c.relname::text, t.attname::text,
-              a.grantee, a.privilege_type::text, a.is_grantable
+              a.grantee, a.privilege_type::text, a.is_grantable,
+              (c.relkind = 'v' and a.grantee <> c.relowner)
        from pg_attribute t
          join pg_class c on c.oid = t.attrelid
          join pg_namespace n on n.oid = c.relnamespace,
@@ -285,7 +350,8 @@ export async function readCatalog(
          and t.attnum > 0 and not t.attisdropped and t.attacl is not null
      ) as g
        left join pg_roles r on r.oid = g.grantee
-     where g.grantee = 0 or r.rolname = $2 or r.rolname = $3
+     -- On a view, every grant but the owner's own (ADR 0189).
+     where g.grantee = 0 or r.rolname = $2 or r.rolname = $3 or g."isOnView"
      order by 1, 2, 3, 4, 5, 6 nulls first`,
     [schemas, roles.admin, roles.delivery],
   );
@@ -303,6 +369,14 @@ export async function readCatalog(
     hasRowSecurity: relation.hasRowSecurity,
     policies: relation.policies,
     triggers: relation.triggers,
+    rules: of(rules.rows, relation.schema, relation.name).map((rule) => ({
+      name: rule.name,
+      event: rule.event,
+      isInstead: rule.isInstead,
+    })),
+    options: relation.options,
+    viewDefinition: relation.viewDefinition,
+    reads: of(reads.rows, relation.schema, relation.name).map((row) => row.read),
     grants: of(grants.rows, relation.schema, relation.name).map((grant) => ({
       grantee: grant.grantee,
       role: grant.role,
