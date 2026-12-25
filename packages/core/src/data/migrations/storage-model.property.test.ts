@@ -121,6 +121,7 @@ describe('the storage hash, for generated definitions', () => {
         expect(diffStorageModels(left, right, { retired: new Set() })).toEqual({
           problems: [],
           operations: [],
+          madePublic: [],
         });
       }),
       RUNS,

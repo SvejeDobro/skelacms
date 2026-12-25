@@ -112,9 +112,53 @@ export interface StorageTable {
   readonly grants: readonly StorageGrant[];
 }
 
+/** A column a view returns: a column of its table, by its key and under its own name. */
+export interface StorageViewColumn {
+  readonly key: string;
+  readonly name: string;
+}
+
+/**
+ * What is granted on a view: `SELECT` to the delivery role, and that is
+ * the only value there is (plan repository, ADR 0187). PostgreSQL would
+ * let a row be written through such a view, and a view reads `content` as
+ * its owner, so no other grant can be written in a model.
+ */
+export interface StorageViewGrant {
+  readonly role: 'delivery';
+  readonly privileges: readonly ['select'];
+}
+
+/**
+ * A view of `published` over one table of `content` (plan repository, ADR
+ * 0187, 0188): named columns of that table, under their own names, and
+ * nothing else. It is how the delivery role reads a collection without
+ * drafts that is delivered.
+ *
+ * A view has no type, no constraint and no index of its own: each column
+ * is the column of the table with the same key.
+ */
+export interface StorageView {
+  /** The collection id, with `/locales` for the view of locales: the key of the table it reads. */
+  readonly key: string;
+  readonly schema: 'published';
+  readonly name: string;
+  /** The table of `content` it reads, by its name. */
+  readonly table: string;
+  /** In the order the view returns them. */
+  readonly columns: readonly StorageViewColumn[];
+  readonly grants: readonly StorageViewGrant[];
+}
+
 export interface StorageModel {
   readonly modelVersion: 1;
   readonly tables: readonly StorageTable[];
+  /**
+   * The views, sorted by name (ADR 0188). Left out of a model that has
+   * none: such a model is word for word what it was before views, and so
+   * is its hash.
+   */
+  readonly views?: readonly StorageView[];
 }
 
 /** The database before the first migration. */
@@ -741,5 +785,20 @@ export function normalizeStorageModel(model: StorageModel): StorageModel {
         privileges: [...grant.privileges],
       })),
     })),
+    // Only where there is one (ADR 0156, 0188): a model without a view is written as it always was.
+    ...(model.views === undefined || model.views.length === 0
+      ? {}
+      : {
+          views: model.views.map((view) => ({
+            key: view.key,
+            schema: view.schema,
+            name: view.name,
+            table: view.table,
+            columns: view.columns.map((column) => ({ key: column.key, name: column.name })),
+            grants: view.grants.map(
+              (grant): StorageViewGrant => ({ role: grant.role, privileges: ['select'] }),
+            ),
+          })),
+        }),
   };
 }

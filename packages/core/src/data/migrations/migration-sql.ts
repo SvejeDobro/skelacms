@@ -2,8 +2,8 @@ import { escapeIdentifier, escapeLiteral } from 'pg';
 
 import { decimalWithScale, fitsNumeric, isDecimal } from '../decimal.ts';
 import { isInstant } from '../instant.ts';
-import type { StorageOperation } from './diff-storage.ts';
-import type { ColumnDefault, GrantedRole, StorageColumn, StorageConstraint, StorageIndex, StorageSchema, StorageTable, TablePrivilege } from './storage-model.ts';
+import type { MadePublic, StorageOperation } from './diff-storage.ts';
+import type { ColumnDefault, GrantedRole, StorageColumn, StorageConstraint, StorageIndex, StorageSchema, StorageTable, StorageView, TablePrivilege } from './storage-model.ts';
 import { decimalsOfCheck, isNumericColumnType, numericOf, type CheckRule, type ColumnCarry, type ColumnCollation, type ColumnType, type PlainColumnType } from './storage-column.ts';
 
 // SQL from the operations of a migration (plan repository, ADR 0050, 0053).
@@ -276,7 +276,12 @@ function createTableSql(table: StorageTable): string[] {
  * would end the comment and start a statement. Only printable ASCII gets through.
  */
 function comment(text: string): string {
-  return `-- ${text.replace(/[^\x20-\x7e]/g, '?')}`;
+  return `-- ${printable(text)}`;
+}
+
+/** A text with everything that is not printable ASCII replaced. */
+function printable(text: string): string {
+  return text.replace(/[^\x20-\x7e]/g, '?');
 }
 
 function operationSql(operation: StorageOperation): string[] {
@@ -330,7 +335,47 @@ function operationSql(operation: StorageOperation): string[] {
     }
     case 'createIndex':
       return [indexSql(operation.schema, operation.table, operation.index)];
+    case 'dropView':
+      // Without CASCADE and without IF EXISTS (ADR 0188): what an operator
+      // built on the view stops the migration, and is never dropped with it.
+      return [`DROP VIEW ${qualified(operation.schema, operation.name)};`];
+    case 'createView':
+      return createViewSql(operation.view);
   }
+}
+
+/**
+ * A view and its grant (plan repository, ADR 0187). **These two statements
+ * are the only form a view is ever written in:** named columns of one
+ * table of `content`, under their own names. No `*`, no other name for a
+ * column, no expression, no `WHERE`, no join and no option; `SELECT` to
+ * the delivery role and nothing to anyone else.
+ */
+function createViewSql(view: StorageView): string[] {
+  if (view.columns.length === 0) throw new TypeError('A view returns one column or more.');
+  const name = qualified(view.schema, view.name);
+  return [
+    `CREATE VIEW ${name} AS SELECT ${list(view.columns.map((column) => column.name))} FROM ${qualified('content', view.table)};`,
+    ...view.grants.map(
+      (grant) => `GRANT SELECT ON TABLE ${name} TO ${ROLE_PLACEHOLDERS[grant.role]};`,
+    ),
+  ];
+}
+
+/**
+ * What a migration makes public, one sentence each (plan repository, ADR
+ * 0188): the comment at the top of the SQL, and what the command that
+ * writes the migration prints. A name in it is data: only printable ASCII
+ * gets through, as in every comment.
+ */
+export function publicSentences(madePublic: readonly MadePublic[]): string[] {
+  return madePublic.map((made) =>
+    printable(
+      made.kind === 'rows'
+        ? `Public from this migration on: every row of ${made.table}, through ${made.view}, with the columns ${made.columns.join(', ')}.`
+        : `Public from this migration on: the column ${made.column} of ${made.table}, through ${made.view}, in every row.`,
+    ),
+  );
 }
 
 /**
@@ -339,8 +384,16 @@ function operationSql(operation: StorageOperation): string[] {
  *
  * Roles appear as the placeholders of ADR 0051, so the text is the same for
  * every installation and cannot be run before the runner fills them in.
+ *
+ * @param madePublic what the operations make public that was there before
+ *   (ADR 0188): each is a comment line in the first paragraph
  */
-export function renderMigrationSql(operations: readonly StorageOperation[]): string {
+export function renderMigrationSql(
+  operations: readonly StorageOperation[],
+  madePublic: readonly MadePublic[] = [],
+): string {
   const statements = operations.flatMap(operationSql);
-  return statements.length === 0 ? '' : `${statements.join('\n\n')}\n`;
+  if (statements.length === 0) return '';
+  const notes = publicSentences(madePublic).map(comment);
+  return `${[...(notes.length === 0 ? [] : [notes.join('\n')]), ...statements].join('\n\n')}\n`;
 }

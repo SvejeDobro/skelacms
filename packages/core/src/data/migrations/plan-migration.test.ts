@@ -11,7 +11,15 @@ import {
   planMigration,
 } from './plan-migration.ts';
 import { hashStorageModel } from './storage-hash.ts';
-import { ARTICLE_FIELDS, ARTICLES, articlesWith, modelOf } from './testing/storage-fixtures.ts';
+import { EMPTY_STORAGE_MODEL } from './storage-model.ts';
+import { migrationBetween } from './testing/migration-chain.ts';
+import {
+  ARTICLE_FIELDS,
+  ARTICLES,
+  articlesWith,
+  modelOf,
+  withViews,
+} from './testing/storage-fixtures.ts';
 
 const LOCALES = ['hr', 'en'];
 type Files = { name: string; content: string }[];
@@ -400,6 +408,30 @@ describe('a drop is written only for a retired id', () => {
     expect(next.destructive).toBe(4);
     expect(next.files[0].content).toContain('DROP TABLE "content"."articles"');
     expect(readMigrations([...FIRST, ...next.files]).problems).toEqual([]);
+  });
+
+  test('views of the last snapshot that the definitions do not ask for are dropped, and not as something destructive (ADR 0188)', () => {
+    // No definition can ask for a view yet. A snapshot that has them is
+    // written by hand here, as the builder of the model will write it.
+    const plain = articlesWith(ARTICLE_FIELDS, { drafts: false });
+    const files = migrationBetween(
+      1,
+      'create_articles',
+      EMPTY_STORAGE_MODEL,
+      withViews(modelOf(plain), plain),
+    );
+
+    const next = pending(plan([plain], locked([[plain]]), files, 'no_views'));
+
+    expect(next.destructive).toBe(0);
+    const [, , , ...statements] = next.files[0].content.split('\n').filter((line) => line !== '');
+    expect(statements).toEqual([
+      'DROP VIEW "published"."articles";',
+      'DROP VIEW "published"."articles__locales";',
+    ]);
+    expect(next.files[0].content).not.toMatch(/Destructive|CASCADE|IF EXISTS/);
+    expect(next.files[1].content).not.toContain('views');
+    expect(readMigrations([...files, ...next.files]).problems).toEqual([]);
   });
 
   test('a field with a new id and the same name is a drop and an add, never an empty migration', () => {
