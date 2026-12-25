@@ -73,6 +73,7 @@ export const moneyData: DataPart<'money'> = {
     },
   },
   isSafeTypeChange: () => false,
+  carriesOver: () => undefined,
   // Only a field with one currency takes `index`: the config validator
   // refuses it on any other (ADR 0149).
   indexMethod: () => 'btree',

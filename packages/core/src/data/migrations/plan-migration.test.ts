@@ -164,33 +164,163 @@ describe('what stops it, in order', () => {
   });
 });
 
-describe('a change of "multiple" on a field that exists (ADR 0181, 0183)', () => {
+describe('a change of "multiple" on a field that exists (ADR 0183)', () => {
   const OPTIONS = [{ value: 'web' }, { value: 'print' }];
-  const one = articlesWith({
-    ...ARTICLE_FIELDS,
-    channel: { id: 'fld_aaaaaaaa', type: 'enum', options: OPTIONS },
-  });
-  const several = articlesWith({
-    ...ARTICLE_FIELDS,
-    channel: { id: 'fld_aaaaaaaa', type: 'enum', multiple: true, options: OPTIONS },
-  });
+  const CHANNEL = { id: 'fld_aaaaaaaa', type: 'enum', options: OPTIONS } as const;
+  const withChannel = (channel: Record<string, unknown>, name = 'channel'): unknown =>
+    articlesWith({ ...ARTICLE_FIELDS, [name]: channel });
+  const one = withChannel(CHANNEL);
+  const several = withChannel({ ...CHANNEL, multiple: true });
   const firstOf = (collection: unknown): Files => [
     ...pending(plan([collection], locked([[collection]]), [], 'create_articles')).files,
   ];
+  const change = (from: unknown, to: unknown): MigrationPlan =>
+    plan([to], locked([[from], [to]]), firstOf(from));
+  /** The statements of a migration, without its header. */
+  const statementsOf = (result: MigrationPlan): string[] =>
+    pending(result).files[0].content.split('\n\n').slice(1).map((statement) => statement.trim());
+  const ALTER = (schema: string, column = 'channel'): string =>
+    `ALTER TABLE "${schema}"."articles" ALTER COLUMN "${column}" TYPE text[] COLLATE pg_catalog."C" USING CASE WHEN "${column}" IS NULL THEN NULL ELSE ARRAY["${column}"] END;`;
+
+  test('from one option to a list, alone: the rule of one option goes, the type changes with every value carried, the rules of a list come', () => {
+    expect(statementsOf(change(one, several))).toEqual([
+      'ALTER TABLE "content"."articles" DROP CONSTRAINT "col_7d5ycgx6_fld_aaaaaaaa_options_check";',
+      'ALTER TABLE "published"."articles" DROP CONSTRAINT "col_7d5ycgx6_fld_aaaaaaaa_options_check";',
+      ALTER('content'),
+      ALTER('published'),
+      'ALTER TABLE "content"."articles" ADD CONSTRAINT "col_7d5ycgx6_fld_aaaaaaaa_list_check" CHECK (pg_catalog.cardinality("channel") > 0 AND pg_catalog.array_ndims("channel") = 1 AND pg_catalog.array_lower("channel", 1) = 1);',
+      'ALTER TABLE "content"."articles" ADD CONSTRAINT "col_7d5ycgx6_fld_aaaaaaaa_options_check" CHECK ("channel" <@ ARRAY[\'print\', \'web\']::text[]);',
+      'ALTER TABLE "published"."articles" ADD CONSTRAINT "col_7d5ycgx6_fld_aaaaaaaa_list_check" CHECK (pg_catalog.cardinality("channel") > 0 AND pg_catalog.array_ndims("channel") = 1 AND pg_catalog.array_lower("channel", 1) = 1);',
+      'ALTER TABLE "published"."articles" ADD CONSTRAINT "col_7d5ycgx6_fld_aaaaaaaa_options_check" CHECK ("channel" <@ ARRAY[\'print\', \'web\']::text[]);',
+    ]);
+    const result = pending(change(one, several));
+    expect(result.destructive).toBe(0);
+    expect(readMigrations([...firstOf(one), ...result.files]).problems).toEqual([]);
+  });
+
+  test('with "index: true": both B-tree indexes are dropped before the type changes, and the GIN index is created last', () => {
+    const statements = statementsOf(
+      change(withChannel({ ...CHANNEL, index: true }), withChannel({ ...CHANNEL, index: true, multiple: true })),
+    );
+    const kinds = statements.map((statement) =>
+      statement.startsWith('DROP INDEX')
+        ? 'drop index'
+        : statement.includes(' DROP CONSTRAINT ')
+          ? 'drop constraint'
+          : statement.includes(' TYPE text[] ')
+            ? 'change type'
+            : statement.includes(' ADD CONSTRAINT ')
+              ? 'add constraint'
+              : statement.includes(' USING gin ')
+                ? 'create gin'
+                : statement,
+    );
+    expect(kinds).toEqual([
+      ...Array<string>(2).fill('drop constraint'),
+      ...Array<string>(4).fill('drop index'),
+      ...Array<string>(2).fill('change type'),
+      ...Array<string>(4).fill('add constraint'),
+      ...Array<string>(2).fill('create gin'),
+    ]);
+  });
+
+  test('a localized field changes in the tables of locales', () => {
+    const statements = statementsOf(
+      change(
+        withChannel({ ...CHANNEL, localized: true }),
+        withChannel({ ...CHANNEL, localized: true, multiple: true }),
+      ),
+    );
+    expect(statements.filter((statement) => statement.includes(' TYPE '))).toEqual([
+      ALTER('content').replace('"articles"', '"articles__locales"'),
+      ALTER('published').replace('"articles"', '"articles__locales"'),
+    ]);
+  });
+
+  test('with a rename of the field it is one migration: the rename first, and everything after it by the new name', () => {
+    const statements = statementsOf(change(one, withChannel({ ...CHANNEL, multiple: true }, 'channels')));
+    expect(statements.slice(0, 2)).toEqual([
+      'ALTER TABLE "content"."articles" RENAME COLUMN "channel" TO "channels";',
+      'ALTER TABLE "published"."articles" RENAME COLUMN "channel" TO "channels";',
+    ]);
+    expect(statements.filter((statement) => statement.includes(' TYPE '))).toEqual([
+      ALTER('content', 'channels'),
+      ALTER('published', 'channels'),
+    ]);
+    expect(statements.slice(2).join('\n')).not.toContain('"channel"');
+  });
+
+  const refusedWith = (from: unknown, to: unknown): string[] => {
+    const result = refused(change(from, to));
+    expect(result.configProblems).toEqual([]);
+    expect(
+      result.migrationProblems.every(
+        (problem) => problem.code === ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED,
+      ),
+    ).toBe(true);
+    return result.migrationProblems.map((problem) => `${problem.subject}: ${problem.message}`);
+  };
+
+  test('from a list to one option: no migration is written', () => {
+    expect(refusedWith(several, one)).toEqual([
+      'content.articles.channel: The column "channel" would change its type from text[] to text. No field type says that this change keeps every stored value as it is, so no migration is written for it.',
+      'published.articles.channel: The column "channel" would change its type from text[] to text. No field type says that this change keeps every stored value as it is, so no migration is written for it.',
+    ]);
+  });
 
   test.each([
-    ['from one option to a list', one, several, 'text', 'text[]'],
-    ['from a list to one option', several, one, 'text[]', 'text'],
-  ])('%s: no migration is written, and the problem says which column and which types', (_name, from, to, was, becomes) => {
-    const result = refused(plan([to], locked([[from], [to]]), firstOf(from)));
-
-    expect(result.configProblems).toEqual([]);
-    expect(result.migrationProblems.map((problem) => [problem.code, problem.subject])).toEqual([
-      [ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED, 'content.articles.channel'],
-      [ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED, 'published.articles.channel'],
+    ['an option added', [...OPTIONS, { value: 'radio' }]],
+    ['an option taken away', [{ value: 'web' }]],
+    ['an option replaced', [{ value: 'web' }, { value: 'radio' }]],
+  ])('together with a change of the options it is refused before any SQL, and the problem asks for two migrations: %s', (_name, options) => {
+    const message =
+      'The column "channel" would change its type from text to text[] in the same migration that changes its options. Do it in two migrations: one changes "multiple" and nothing else of the field but its name, the other changes the options.';
+    expect(refusedWith(one, withChannel({ ...CHANNEL, multiple: true, options }))).toEqual([
+      `content.articles.channel: ${message}`,
+      `published.articles.channel: ${message}`,
     ]);
-    expect(result.migrationProblems[0]?.message).toBe(
-      `The column "channel" would change its type from ${was} to ${becomes}. No field type says that this change keeps every stored value as it is, so no migration is written for it.`,
+  });
+
+  test('the options in another order, and another label, are no change of the options', () => {
+    const relabelled = withChannel({
+      ...CHANNEL,
+      multiple: true,
+      options: [{ value: 'print', label: { en: 'Paper' } }, { value: 'web' }],
+    });
+    expect(statementsOf(change(one, relabelled)).filter((statement) => statement.includes(' TYPE '))).toHaveLength(2);
+  });
+
+  test('together with a change of "localized" it is refused, and the problems say that these are two migrations', () => {
+    const problems = refusedWith(one, withChannel({ ...CHANNEL, multiple: true, localized: true }));
+    expect(problems).toEqual([
+      'fld_aaaaaaaa: The field fld_aaaaaaaa changed "localized". Moving its values between the main table and the locale table is a data migration, which the migration engine does not write yet.',
+      'fld_aaaaaaaa: The field fld_aaaaaaaa would also change the type of its column from text to text[] in this migration. That change is written alone or with a rename of the field, never with a change of "localized" or "private": they are two migrations.',
+    ]);
+  });
+
+  test.each([
+    ['became private', {}, { private: true }],
+    ['is no longer private', { private: true }, {}],
+  ])('together with a change of "private" it is refused, and the problems say that these are two migrations: %s', (_name, was, becomes) => {
+    const problems = refusedWith(
+      withChannel({ ...CHANNEL, ...was }),
+      withChannel({ ...CHANNEL, multiple: true, ...becomes }),
+    );
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain('private');
+    expect(problems[1]).toBe(
+      'fld_aaaaaaaa: The field fld_aaaaaaaa would also change the type of its column from text to text[] in this migration. That change is written alone or with a rename of the field, never with a change of "localized" or "private": they are two migrations.',
+    );
+  });
+
+  test('a field with "unique: true" cannot make the change: the validator refuses the definition', () => {
+    const from = withChannel({ ...CHANNEL, unique: true });
+    const to = withChannel({ ...CHANNEL, unique: true, multiple: true });
+    const result = refused(plan([to], locked([[from]]), firstOf(from)));
+
+    expect(result.migrationProblems).toEqual([]);
+    expect(result.configProblems.map((problem) => problem.message)).toContain(
+      'An enum with "multiple" does not take "unique": its value is a list, and a list is never compared whole.',
     );
   });
 });

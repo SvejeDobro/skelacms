@@ -1,6 +1,7 @@
 import type { FieldDefinitionByType, FieldType } from '../../schema/field-definition.ts';
 import type {
   CheckRule,
+  ColumnCarry,
   ColumnCollation,
   ColumnSuffix,
   ColumnType,
@@ -125,6 +126,14 @@ export interface DataPart<Type extends FieldType> {
    * form. A type whose column type has no parameter says no to all.
    */
   readonly isSafeTypeChange: (from: ColumnType, to: ColumnType) => boolean;
+  /**
+   * How every value of a column of the first type is carried into one of
+   * the second, where the value changes its shape and none is lost and no
+   * row can refuse it (ADR 0183), or undefined: the change is then not
+   * this part's to make. The answer is a name of a closed list of
+   * expressions, never SQL, and depends on the two types alone.
+   */
+  readonly carriesOver: (from: ColumnType, to: ColumnType) => ColumnCarry | undefined;
   /**
    * What `index: true` builds for a field written like this, when it is
    * not localized (ADR 0100, 0182), or undefined when it is not built in

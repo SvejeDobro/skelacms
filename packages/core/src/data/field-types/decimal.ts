@@ -54,6 +54,7 @@ export const decimalData: DataPart<'decimal'> = {
   // More digits after the point, and as many before it or more: no row
   // refuses and no stored value changes (ADR 0164).
   isSafeTypeChange: (from, to) => numericHoldsEveryValueOf(from, to),
+  carriesOver: () => undefined,
   listOf: () => undefined,
   members: undefined,
   indexMethod: () => 'btree',

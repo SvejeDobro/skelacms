@@ -92,6 +92,10 @@ export const enumData: DataPart<'enum'> = {
         ]
       : [{ rule: 'oneOf', column, values: sortedValuesOf(field) }],
   isSafeTypeChange: () => false,
+  // One option becomes a list of that one option (ADR 0183): no value is
+  // lost and no row can refuse it. The other way a list of two has no
+  // single value, so it is not named, and is refused.
+  carriesOver: (from, to) => (from === 'text' && to === 'text[]' ? 'listOfOne' : undefined),
   members: undefined,
   // A list is served by a GIN index, which answers what its filter asks
   // and orders nothing (ADR 0182).

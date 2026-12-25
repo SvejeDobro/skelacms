@@ -20,6 +20,7 @@ export const slugData: DataPart<'slug'> = {
     { rule: 'slugFormat', column },
   ],
   isSafeTypeChange: () => false,
+  carriesOver: () => undefined,
   listOf: () => undefined,
   members: undefined,
   indexMethod: () => 'btree',

@@ -12,6 +12,7 @@ export const booleanData: DataPart<'boolean'> = {
   checks: () => [],
   // Refused by the config validator before the storage model is asked.
   isSafeTypeChange: () => false,
+  carriesOver: () => undefined,
   listOf: () => undefined,
   members: undefined,
   indexMethod: () => undefined,

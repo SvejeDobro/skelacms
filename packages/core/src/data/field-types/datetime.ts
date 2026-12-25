@@ -29,6 +29,7 @@ export const datetimeData: DataPart<'datetime'> = {
           },
         ],
   isSafeTypeChange: () => false,
+  carriesOver: () => undefined,
   listOf: () => undefined,
   members: undefined,
   indexMethod: () => 'btree',

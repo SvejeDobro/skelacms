@@ -19,6 +19,7 @@ export const textData: DataPart<'text'> = {
   ],
   // It would need one collation per locale.
   isSafeTypeChange: () => false,
+  carriesOver: () => undefined,
   listOf: () => undefined,
   members: undefined,
   indexMethod: () => undefined,
