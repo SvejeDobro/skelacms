@@ -59,7 +59,7 @@ const everything = defineCollection({
 /** Every member a description may have. A new one is added here on purpose, or the test fails. */
 const MEMBERS = {
   project: ['collections', 'defaultLocale', 'locales', 'timeZone'],
-  collection: ['defaultSort', 'drafts', 'fields', 'labels', 'name', 'titleField'],
+  collection: ['defaultSort', 'delivery', 'drafts', 'fields', 'labels', 'name', 'titleField'],
   field: [
     'filterable',
     'from',
@@ -92,6 +92,7 @@ describe('the description of a project', () => {
             plural: { en: 'Articles', hr: 'Članci' },
           },
           drafts: true,
+          delivery: false,
           titleField: 'title',
           defaultSort: [{ field: 'publishedOn', direction: 'desc' }],
           fields: [
@@ -196,6 +197,18 @@ describe('the description of a project', () => {
     expect([...seen.collection].sort()).toEqual(MEMBERS.collection);
     expect([...seen.field].sort()).toEqual(MEMBERS.field);
     expect([...seen.option].sort()).toEqual(MEMBERS.option);
+  });
+
+  // ADR 0186: the form of such a collection says that a save is public at once.
+  test('says "delivery" of a collection without drafts that is delivered, and of no other', () => {
+    const said = (change: object): unknown =>
+      describeProject({ ...PROJECT, collections: [{ ...articles, ...change }] }).collections[0]
+        ?.delivery;
+
+    expect(said({ drafts: false, delivery: true })).toBe(true);
+    expect(said({ drafts: false, delivery: false })).toBe(false);
+    expect(said({ drafts: false })).toBe(false);
+    expect(said({})).toBe(false);
   });
 
   test('says that a field has a default, by a literal or from a source, and never the default (ADR 0153)', () => {

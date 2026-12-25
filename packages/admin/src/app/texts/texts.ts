@@ -44,6 +44,12 @@ export interface Texts<Language extends UiLanguage> {
   readonly newDocument: string;
   readonly backToList: string;
   readonly save: string;
+  /**
+   * Beside the button that saves, in a collection without drafts that is
+   * delivered (plan repository, ADR 0186): there a save is public at once.
+   * It is what the button is described by, so it is read with the button.
+   */
+  readonly publicOnSave: string;
   readonly saved: string;
   readonly noChanges: string;
   readonly notSaved: string;

@@ -1,5 +1,5 @@
 import type { CollectionDescription, FieldDescription } from '@skelacms/sdk';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { FORM_PARTS, withFormPart } from '../field-types/form-parts.ts';
 import { useSpeech } from '../texts/texts-context.tsx';
@@ -49,6 +49,7 @@ export function MergeScreen({
   const [missing, setMissing] = useState<readonly string[]>([]);
   const heading = useRef<HTMLHeadingElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
+  const saveNote = useId();
 
   const differences = differencesOf(base, theirs, mine, collection.fields);
   const mineChanged = differences.some(({ by }) => by !== 'theirs');
@@ -156,8 +157,18 @@ export function MergeScreen({
         );
       })}
 
+      {/* This button saves too, and such a save is public at once (ADR 0186). */}
+      {collection.delivery && mineChanged ? (
+        <p id={saveNote} className={styles['saveNote']}>
+          {texts.publicOnSave}
+        </p>
+      ) : null}
       <div className={styles['actions']}>
-        <Button variant="primary" onPress={confirm}>
+        <Button
+          variant="primary"
+          onPress={confirm}
+          {...(collection.delivery && mineChanged ? { describedBy: saveNote } : {})}
+        >
           {mineChanged ? texts.mergeSave : texts.mergeContinue}
         </Button>
         <Button onPress={onBack}>{texts.mergeBack}</Button>

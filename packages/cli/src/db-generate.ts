@@ -88,6 +88,12 @@ export function dbGenerate(options: DbGenerateOptions, io: CliIo): number {
       `${plan.destructive === 1 ? '1 statement drops' : `${plan.destructive} statements drop`} a column or a table, for ids that were retired. Each is marked "Destructive" in the SQL. The data in them is lost when the migration is applied.`,
     );
   }
+  // What was private or not served at all and is public once the migration
+  // is applied: the sentences at the top of the SQL, word for word (ADR 0188).
+  if (plan.madePublic.length > 0) {
+    io.out('');
+    for (const sentence of plan.madePublic) io.out(sentence);
+  }
   io.out('');
   io.out('Read the SQL before you commit both files. You may edit the SQL to move data, as');
   io.out('long as the tables it leaves are the same; the snapshot is never edited. Apply it');

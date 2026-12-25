@@ -9,8 +9,21 @@ import { deliveryRoutes } from './delivery-routes.ts';
 
 /** No statement is sent in these tests: only the table of routes is read. */
 const database = undefined as unknown as DeliveryHandle;
-const collection = (name: string, drafts: boolean): CollectionDefinition =>
-  ({ name, drafts, fields: {} }) as unknown as CollectionDefinition;
+let made = 0;
+const collection = (name: string, drafts: boolean, delivery?: boolean): CollectionDefinition => ({
+  schemaVersion: 1,
+  id: `col_aaaaaaa${String((made += 1))}`,
+  name,
+  labels: { singular: { en: name }, plural: { en: name } },
+  drafts,
+  ...(delivery === undefined ? {} : { delivery }),
+  fields: {},
+});
+const ROUTES = (name: string): string[] => [
+  `GET /${name}`,
+  `POST /${name}/search`,
+  `GET /${name}/:id`,
+];
 
 function routesOf(collections: readonly CollectionDefinition[]): string[] {
   const app = fastify({ exposeHeadRoutes: false });
@@ -44,5 +57,21 @@ describe('the routes of the delivery API', () => {
       'GET /articles/:id',
     ]);
     expect(routesOf([collection('settings', false)])).toEqual([]);
+  });
+
+  // ADR 0186.
+  test('one that says "delivery: true" has the three routes of a collection with drafts, and no other', () => {
+    expect(routesOf([collection('stores', false, true)])).toEqual(ROUTES('stores'));
+    expect(
+      routesOf([
+        collection('settings', false),
+        collection('stores', false, true),
+        collection('articles', true),
+      ]),
+    ).toEqual([...ROUTES('stores'), ...ROUTES('articles')]);
+  });
+
+  test('"delivery: false" is no delivery: no route', () => {
+    expect(routesOf([collection('settings', false, false)])).toEqual([]);
   });
 });

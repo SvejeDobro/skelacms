@@ -6,6 +6,7 @@ import {
 } from '../../data/migrations/database-names.ts';
 import { ERROR_CODES } from '../../errors/error-codes.ts';
 import { MAX_SORTABLE_TEXT_LENGTH } from '../field-rules.ts';
+import { reachesPublished } from '../reaches-published.ts';
 import {
   GRAPHQL_TYPE_NAME_SHAPE,
   graphqlNameClashes,
@@ -171,10 +172,21 @@ export function validateCollections(
       }
     };
 
-    // Nothing public is derived from a private field (ADR 0074). A
-    // collection reaches "published" when it has drafts; `delivery: true`
-    // joins this when that option exists (ADR 0033).
-    const reachesPublished = collection.drafts;
+    // A collection with drafts is delivered by publishing. "delivery"
+    // beside it would say that twice, or deny it: refused whatever its
+    // value (ADR 0186).
+    if (collection.drafts && collection.delivery !== undefined) {
+      report(
+        'delivery',
+        ERROR_CODES.CONFIG_DELIVERY_WITH_DRAFTS,
+        '"delivery" is an option of a collection without drafts. This one has drafts, and the delivery API serves what was published of it. Remove "delivery".',
+      );
+    }
+
+    // Nothing public is derived from a private field (ADR 0074), in a
+    // collection that has anything in "published": one with drafts, and one
+    // without that is delivered (ADR 0186).
+    const isPublic = reachesPublished(collection);
     if (collection.titleField !== undefined) {
       checkFieldReference(collection.titleField, 'titleField');
       const titleField = fields.get(collection.titleField);
@@ -196,7 +208,7 @@ export function validateCollections(
           `"${collection.titleField}" is a field of type "${titleField.type}" whose value is no title: a list could not show it as one line. Name another field.`,
         );
       }
-      if (reachesPublished && titleField?.private === true) {
+      if (isPublic && titleField?.private === true) {
         report(
           'titleField',
           ERROR_CODES.CONFIG_PRIVATE_TITLE_FIELD,
@@ -207,7 +219,7 @@ export function validateCollections(
     }
     collection.defaultSort?.forEach((rule, index) => {
       checkFieldReference(rule.field, `defaultSort[${index}].field`);
-      if (reachesPublished && fields.get(rule.field)?.private === true) {
+      if (isPublic && fields.get(rule.field)?.private === true) {
         report(
           `defaultSort[${index}].field`,
           ERROR_CODES.CONFIG_PRIVATE_DEFAULT_SORT,

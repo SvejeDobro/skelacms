@@ -22,7 +22,7 @@ import { type CheckedQuery, checkQuery, type Condition, queryRefused } from './c
 import type { Comparison } from './filter-operator.ts';
 import { writeCursor } from './cursor.ts';
 import type { ReadableField } from './readable-field.ts';
-import { readableFields, schemaOf } from './readable-fields.ts';
+import { isReadIn, schemaOf } from './readable-fields.ts';
 import { readPartOf } from './read-parts.ts';
 import type { SortKey } from './sort-key.ts';
 
@@ -57,20 +57,35 @@ type PrivateFields<Collection extends CollectionDefinition> =
 /**
  * A document as a read returns it, in the locale of the context (ADR 0062, 0088).
  *
- * In `published` it has no private field and no version counter, and it
- * says when it was published. In `working` it is what a write returns:
- * with `_version` and, in a collection with drafts, `_status` and
- * `_publishedAt`.
+ * In `published` it has no private field and no version counter, and in
+ * a collection with drafts it says when it was published. In `working` it
+ * is what a write returns: with `_version` and, in a collection with
+ * drafts, `_status` and `_publishedAt`.
  */
 export type ReadDocument<
   Collection extends CollectionDefinition,
   P extends Perspective,
 > = P extends 'published'
-  ? Omit<SystemFields, '_version'> & { readonly _publishedAt: string } & Omit<
-        InferDocument<Collection, 'published'>,
-        'id' | PrivateFields<Collection>
-      >
+  ? Omit<SystemFields, '_version'> &
+      PublishedAtOf<Collection> &
+      Omit<InferDocument<Collection, 'published'>, 'id' | PrivateFields<Collection>>
   : WrittenDocument<Collection>;
+
+/**
+ * When a document in `published` was published, for a collection with
+ * drafts; nothing for one without (plan repository, ADR 0186). Such a
+ * collection has no publish: its document there, when it is delivered, is
+ * the saved one, and has no such time. A collection whose type does not
+ * say may have it.
+ */
+export type PublishedAtOf<Collection extends CollectionDefinition> =
+  Collection extends CollectionDefinition<string, infer Drafts>
+    ? [Drafts] extends [true]
+      ? { readonly _publishedAt: string }
+      : [Drafts] extends [false]
+        ? unknown
+        : { readonly _publishedAt?: string }
+    : never;
 
 export interface DocumentList<Document> {
   readonly documents: readonly Document[];
@@ -100,7 +115,7 @@ function boundTo(context: RequestContext) {
  *
  * @param input `{ filter?, sort?, limit?, after?, fallback? }`, as a caller sent it; `after` is the `nextCursor` of the page before, and `fallback: true` gives an empty localized field the value of the default locale
  * @throws CmsError `VALIDATION_FAILED` when the query is refused; nothing is read
- * @throws CmsError `NOT_FOUND` when the collection has nothing in this perspective: one without drafts, in `published` (ADR 0185); nothing is read
+ * @throws CmsError `NOT_FOUND` when the collection has nothing in this perspective: one without drafts that is not delivered, in `published` (ADR 0185, 0186); nothing is read
  * @throws CmsError `DB_QUERY_FAILED` when the database fails
  */
 export async function listDocuments<
@@ -112,11 +127,12 @@ export async function listDocuments<
   input: unknown,
 ): Promise<DocumentList<ReadDocument<Collection, Context['perspective']>>> {
   // A collection that has nothing in the schema of this perspective is not
-  // there: a collection without drafts in `published` (ADR 0185). The
-  // answer is that of a document that does not exist, before the query is
-  // read and before any SQL. The list of the storage model decides, the one
-  // that says what a query may name (ADR 0074): no field, no collection.
-  if (readableFields(collection, context.perspective).size === 0) throw notFound(collection);
+  // there: a collection without drafts in `published` that is not
+  // delivered (ADR 0185, 0186). The answer is that of a document that does
+  // not exist, before the query is read and before any SQL. The list of
+  // the storage model decides, the one that says what a query may name
+  // (ADR 0074): no field, no collection.
+  if (!isReadIn(collection, context.perspective)) throw notFound(collection);
   const checked = checkQuery({
     collection,
     perspective: context.perspective,

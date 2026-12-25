@@ -29,6 +29,8 @@ export const en: Texts<'en'> = {
   newDocument: 'New document',
   backToList: 'Back to the list',
   save: 'Save',
+  publicOnSave:
+    'Saving is public at once. This collection has no drafts: everyone can read what you save, except the private fields.',
   saved: 'Saved.',
   noChanges: 'There is nothing to save: nothing was changed.',
   notSaved: 'Not saved. See what is wrong at the fields below.',

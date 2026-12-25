@@ -23,6 +23,11 @@ export interface CollectionDescription {
   readonly name: string;
   readonly labels: { readonly singular: LocalizedText; readonly plural: LocalizedText };
   readonly drafts: boolean;
+  /**
+   * Whether a save is public at once: a collection without drafts that is
+   * delivered (ADR 0186). The form says so beside its button.
+   */
+  readonly delivery: boolean;
   readonly titleField?: string;
   readonly defaultSort?: readonly SortRule[];
   /** In the order of the definition, which is the order of a form. */
@@ -82,6 +87,7 @@ export function describeProject(project: ProjectToDescribe): ProjectDescription 
         plural: { ...collection.labels.plural },
       },
       drafts: collection.drafts,
+      delivery: collection.delivery === true,
       ...(collection.titleField === undefined ? {} : { titleField: collection.titleField }),
       ...(collection.defaultSort === undefined
         ? {}

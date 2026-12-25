@@ -119,6 +119,7 @@ export const COLLECTION_CHECKS = {
   name: isString,
   labels: (value) => passes(LABELS_CHECKS, value),
   drafts: isBoolean,
+  delivery: isBoolean,
   titleField: optional(isString),
   defaultSort: optional(listOf((rule) => passes(SORT_RULE_CHECKS, rule))),
   // By the type of each field: the part of the type has its checks (ADR 0146).

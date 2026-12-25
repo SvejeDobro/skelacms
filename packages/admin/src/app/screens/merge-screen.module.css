@@ -34,6 +34,10 @@
   padding-block-end: var(--space-2);
 }
 
+.saveNote {
+  margin: 0;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

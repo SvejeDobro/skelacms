@@ -1,12 +1,12 @@
 # The delivery API
 
-The delivery API is the public, read-only API of a skela cms server, over REST and over GraphQL. It serves the **published** state of a project and nothing else: no draft, no change that was not published, no private field. It has no login. A storefront, a site generator or a browser reads it.
+The delivery API is the public, read-only API of a skela cms server, over REST and over GraphQL. It serves the **published** state of a project and nothing else: no draft, no change that was not published, no private field. Of a collection without drafts that is delivered it serves what was saved ("A collection without drafts"). It has no login. A storefront, a site generator or a browser reads it.
 
 It lives under `/api`. The admin API, which reads and writes the working state, is a different API under `/admin/api`.
 
 ## Routes
 
-A collection that has a published state (`drafts: true`) has three routes. Any other path, and any other method, is `404`.
+A collection that has a published state has three routes: one with `drafts: true`, and one with `drafts: false` and `delivery: true` ("A collection without drafts"). Any other path, and any other method, is `404`.
 
 | Request                         | Answers                                                  |
 | ------------------------------- | -------------------------------------------------------- |
@@ -17,6 +17,20 @@ A collection that has a published state (`drafts: true`) has three routes. Any o
 A document holds `id`, `_createdAt`, `_updatedAt`, `_publishedAt` and its public fields. Times are ISO 8601 in UTC with milliseconds. A field without a value is `null`.
 
 A document that is not published is answered exactly as an id that no document has: `404`, `NOT_FOUND`.
+
+### A collection without drafts
+
+**In a collection with `drafts: false` and `delivery: true` every save is public at once.** There is no publish between an editor and a reader: the delivery API reads the saved row, in the request after the save. Nothing is public while a save is refused, and nothing is public "later". The admin says so at the button that saves.
+
+- **A private field is not public,** as in any collection: it is in no answer, and a filter or a sort by it is answered as one by a field that does not exist.
+- **A save that changes only a private field still moves `_updatedAt`,** which a reader sees. A reader can tell that something of the document changed, and when, never what.
+- **A document has no `_publishedAt`.** It holds `id`, `_createdAt`, `_updatedAt` and its public fields, and `_publishedAt` is no field of a filter or a sort. Without a sort of its own, the collection is listed by `_createdAt`, newest first.
+- **Who saved a document, and its version, are never public.**
+- **Without `delivery: true` the delivery API does not have the collection:** every path of it is answered as a path of a collection that does not exist, and no schema names it. `delivery: false` says the same as leaving the option out.
+- **Turning the option on makes every row saved before public** when the migration is applied, and so does taking `private` off a field. `skelacms db generate` says so, in the words of the comment at the top of the migration it writes.
+- **Beside `drafts: true` the option is refused,** with either value (`CONFIG_DELIVERY_WITH_DRAFTS`): such a collection is delivered by publishing.
+
+The option of a collection is not `delivery` of `skelacms.config.ts`, which holds the settings of this API ("Browsers").
 
 ## Parameters
 
@@ -73,7 +87,7 @@ An error is `application/problem+json` (RFC 9457) with a `code`, a `status` and 
 
 ## GraphQL
 
-The same published state is read with `POST /api/graphql`. The schema is made from the collections of the project: a collection `articles` gives the queries `articles` (a list) and `articlesById`, with the arguments `locale`, `fallback`, `filter`, `sort`, `limit` and `after` that mean what the parameters above mean. The schema has no mutation, and introspection is on.
+The same published state is read with `POST /api/graphql`. The schema is made from the collections of the project: a collection `articles` gives the queries `articles` (a list) and `articlesById`, with the arguments `locale`, `fallback`, `filter`, `sort`, `limit` and `after` that mean what the parameters above mean. The schema has no mutation, and introspection is on. A collection without drafts that is delivered has the same two queries, and its type, its filter and its sort have no `_publishedAt`. When no collection of a project is in the delivery API, there is no schema: `POST /api/graphql` is `404` like any other path.
 
 ```graphql
 query {

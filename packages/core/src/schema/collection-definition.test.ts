@@ -98,6 +98,41 @@ describe('what the type of a definition rejects', () => {
     });
   });
 
+  test('"delivery" beside "drafts: true", whatever its value (ADR 0186)', () => {
+    const delivered = defineCollection({
+      schemaVersion: 1,
+      id: 'col_aaaaaaaa',
+      name: 'notes',
+      labels,
+      drafts: false,
+      delivery: true,
+      fields: {},
+    });
+    expectTypeOf(delivered.delivery).toEqualTypeOf<boolean | undefined>();
+    expectTypeOf(delivered).toExtend<CollectionDefinition>();
+
+    defineCollection({
+      schemaVersion: 1,
+      id: 'col_aaaaaaaa',
+      name: 'notes',
+      labels,
+      drafts: true,
+      // @ts-expect-error -- a collection with drafts is delivered by publishing
+      delivery: true,
+      fields: {},
+    });
+    defineCollection({
+      schemaVersion: 1,
+      id: 'col_aaaaaaaa',
+      name: 'notes',
+      labels,
+      drafts: true,
+      // @ts-expect-error -- and "false" is refused as "true" is
+      delivery: false,
+      fields: {},
+    });
+  });
+
   test('an option that belongs to another field type', () => {
     defineCollection({
       schemaVersion: 1,

@@ -35,6 +35,7 @@ const collection = (drafts: boolean): CollectionDescription => ({
   name: 'articles',
   labels: { singular: { en: 'Article' }, plural: { en: 'Articles' } },
   drafts,
+  delivery: false,
   fields: FIELDS,
 });
 

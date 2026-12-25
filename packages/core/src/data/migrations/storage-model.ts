@@ -2,6 +2,7 @@ import { ERROR_CODES } from '../../errors/error-codes.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import { compositeOrder } from '../../schema/composite-names.ts';
 import type { FieldDefinition } from '../../schema/field-definition.ts';
+import { reachesPublished } from '../../schema/reaches-published.ts';
 import { compareText } from '../compare-text.ts';
 import type { IndexMethod } from '../field-types/data-part.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
@@ -180,12 +181,13 @@ export function isFieldKey(key: string): boolean {
   return key.startsWith('fld_');
 }
 
-/** The collection a table belongs to. */
-export function collectionIdOf(table: StorageTable): string {
+/** The collection a table belongs to, or a view. */
+export function collectionIdOf(table: Pick<StorageTable, 'key'>): string {
   return table.key.split('/')[0] ?? table.key;
 }
 
-export function isLocaleTable(table: StorageTable): boolean {
+/** Whether a table is the locale table of its collection, or a view the view of locales. */
+export function isLocaleTable(table: Pick<StorageTable, 'key'>): boolean {
   return table.key.endsWith('/locales');
 }
 
@@ -249,6 +251,19 @@ const ADMIN_GRANT: StorageGrant = {
   privileges: ['select', 'insert', 'update', 'delete'],
 };
 const DELIVERY_GRANT: StorageGrant = { role: 'delivery', privileges: ['select'] };
+const VIEW_GRANT: StorageViewGrant = { role: 'delivery', privileges: ['select'] };
+
+/**
+ * The system columns a view returns, each by its name (plan repository,
+ * ADR 0187). **Written out, and never "every system column but some":** a
+ * system column that is added to a table later reaches no view until its
+ * name is added here. So a view has no `_version`, no `_created_by` and
+ * no `_updated_by`, and a view of locales not the `id` of its row.
+ */
+const VIEW_SYSTEM_COLUMNS = {
+  main: ['id', '_created_at', '_updated_at'],
+  locales: ['_document_id', '_locale'],
+} as const;
 
 /** What one field contributes to the table it lives in. */
 interface FieldStorage {
@@ -512,7 +527,44 @@ function table(
   };
 }
 
-function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): StorageTable[] {
+/**
+ * The view of `published` over a table of `content` (ADR 0187): the
+ * system columns named above and every column of every field that is not
+ * private, in the order of the table. A private field gives no column, as
+ * it gives none to a table of `published`.
+ */
+function viewOf(
+  table: StorageTable,
+  system: readonly string[],
+  fields: readonly FieldStorage[],
+): StorageView {
+  const visible = new Set(
+    fields
+      .filter((field) => !field.isPrivate)
+      .flatMap((field) => field.columns.map((column) => column.key)),
+  );
+  return {
+    key: table.key,
+    schema: 'published',
+    name: table.name,
+    table: table.name,
+    columns: table.columns
+      .filter((column) => system.includes(column.name) || visible.has(column.key))
+      .map((column) => ({ key: column.key, name: column.name })),
+    grants: [VIEW_GRANT],
+  };
+}
+
+/** What a collection puts into the database. */
+interface CollectionStorage {
+  readonly tables: StorageTable[];
+  readonly views: StorageView[];
+}
+
+function storageOfCollection(
+  definition: CollectionDefinition,
+  problems: ConfigProblem[],
+): CollectionStorage {
   const notSupported = (path: string, message: string): void => {
     problems.push({
       collection: definition.name,
@@ -591,9 +643,8 @@ function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): 
   ];
 
   // A collection without drafts has no publish (ADR 0185): one table, in
-  // "content", without the columns that record a published state, and
-  // nothing in "published". Whether a view stands there is another matter
-  // (ADR 0186), and none does yet.
+  // "content", without the columns that record a published state, and no
+  // table in "published". One that is delivered has views there, below.
   const schemas: readonly StorageSchema[] = definition.drafts
     ? ['content', 'published']
     : ['content'];
@@ -653,6 +704,25 @@ function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): 
     }
   }
 
+  // A collection without drafts that is delivered (ADR 0186): a view of
+  // "published" over each of its tables. The view of locales is there only
+  // when a localized field is public: one that would return nothing but
+  // which locales a document has rows in is not made (ADR 0187).
+  const views: StorageView[] = [];
+  if (!definition.drafts && reachesPublished(definition)) {
+    for (const built of tables) {
+      const ofLocales = isLocaleTable(built);
+      if (ofLocales && localized.every((field) => field.isPrivate)) continue;
+      views.push(
+        viewOf(
+          built,
+          VIEW_SYSTEM_COLUMNS[ofLocales ? 'locales' : 'main'],
+          ofLocales ? localized : shared,
+        ),
+      );
+    }
+  }
+
   // PostgreSQL would cut a longer name without a word, and two long names
   // could then meet in one (ADR 0053).
   const tooLong = new Set<string>();
@@ -675,7 +745,7 @@ function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): 
       message: `The name "${name}" is ${identifierBytes(name)} bytes long. PostgreSQL allows ${MAX_IDENTIFIER_BYTES} and would cut it silently. Use a shorter name for the collection or the field.`,
     });
   }
-  return tables;
+  return { tables, views };
 }
 
 /**
@@ -692,13 +762,21 @@ export function buildStorageModel(
   collections: readonly CollectionDefinition[],
 ): StorageModelResult {
   const problems: ConfigProblem[] = [];
-  const tables = collections.flatMap((definition) => tablesOf(definition, problems));
+  const built = collections.map((definition) => storageOfCollection(definition, problems));
   if (problems.length > 0) return { problems, model: undefined };
 
+  const tables = built.flatMap((one) => one.tables);
   tables.sort(
     (left, right) => compareText(left.schema, right.schema) || compareText(left.name, right.name),
   );
-  return { problems, model: { modelVersion: 1, tables } };
+  // A model without a view has no "views" at all: it is word for word what
+  // it was before there were views, and so is its hash (ADR 0188).
+  const views = built.flatMap((one) => one.views);
+  views.sort((left, right) => compareText(left.name, right.name));
+  return {
+    problems,
+    model: { modelVersion: 1, tables, ...(views.length === 0 ? {} : { views }) },
+  };
 }
 
 function normalizeConstraint(constraint: StorageConstraint): StorageConstraint {

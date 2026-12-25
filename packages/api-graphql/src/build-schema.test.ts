@@ -419,6 +419,119 @@ test('a collection without drafts has no publish, no status, and no place in the
   ).toEqual(['articles', 'articlesById']);
 });
 
+describe('a collection without drafts that is delivered (ADR 0186)', () => {
+  const shops = defineCollection({
+    schemaVersion: 1,
+    id: 'col_dddddddd',
+    name: 'shops',
+    labels: { singular: { en: 'Shop' }, plural: { en: 'Shops' } },
+    drafts: false,
+    delivery: true,
+    graphql: { typeName: 'Shop' },
+    fields: {
+      name: { id: 'fld_ddddddde', type: 'text', required: 'always', maxLength: 100 },
+      hours: { id: 'fld_dddddddf', type: 'text', localized: true, maxLength: 100 },
+      ownerPhone: { id: 'fld_dddddddg', type: 'text', private: true, maxLength: 100 },
+      staffNote: { id: 'fld_dddddddh', type: 'text', localized: true, private: true },
+    },
+  });
+  // The same, and it says "delivery: false": the delivery API does not have it.
+  const kept = defineCollection({
+    schemaVersion: 1,
+    id: 'col_eeeeeeee',
+    name: 'depots',
+    labels: { singular: { en: 'Depot' }, plural: { en: 'Depots' } },
+    drafts: false,
+    delivery: false,
+    graphql: { typeName: 'Depot' },
+    fields: {
+      name: { id: 'fld_eeeeeeef', type: 'text', required: 'always', maxLength: 100 },
+      hours: { id: 'fld_eeeeeeeg', type: 'text', localized: true, maxLength: 100 },
+      ownerPhone: { id: 'fld_eeeeeeeh', type: 'text', private: true, maxLength: 100 },
+      staffNote: { id: 'fld_eeeeeeei', type: 'text', localized: true, private: true },
+    },
+  });
+  const set: CollectionDefinition[] = [articles, shops, kept];
+  const ofDelivery = buildSchema({ api: 'delivery', collections: set, resolvers: nothing });
+  const text = printSchema(ofDelivery);
+
+  test('the definitions are valid, and both schemas are', () => {
+    expect(validateCollections(set, { locales: ['en'] })).toEqual([]);
+    expect(validateSchema(ofDelivery)).toEqual([]);
+    expect(
+      validateSchema(buildSchema({ api: 'admin', collections: set, resolvers: nothing })),
+    ).toEqual([]);
+  });
+
+  test('the delivery schema has its two queries, and none of the one that says "delivery: false"', () => {
+    expect(fieldsOf(ofDelivery, 'Query')).toEqual([
+      'articles',
+      'articlesById',
+      'shops',
+      'shopsById',
+    ]);
+    expect(text).not.toMatch(/depot/i);
+  });
+
+  test('a document is its id, the two times and its public fields: no time of a publish, no version, no private field', () => {
+    expect(fieldsOf(ofDelivery, 'Shop').sort()).toEqual([
+      '_createdAt',
+      '_updatedAt',
+      'hours',
+      'id',
+      'name',
+    ]);
+    const type = ofDelivery.getType('Shop') as GraphQLObjectType;
+    expect(String(type.getFields()['_createdAt']?.type)).toBe('String!');
+    expect(String(type.getFields()['_updatedAt']?.type)).toBe('String!');
+    expect(text).not.toMatch(/ownerPhone|staffNote/);
+  });
+
+  test('"_publishedAt" is no field of its filter or of its sort, and stays one of a collection with drafts', () => {
+    expect(fieldsOf(ofDelivery, 'ShopFilter').sort()).toEqual([
+      '_createdAt',
+      '_updatedAt',
+      'and',
+      'hours',
+      'id',
+      'name',
+      'not',
+      'or',
+    ]);
+    expect(valuesOf(ofDelivery, 'ShopSortField').sort()).toEqual([
+      '_createdAt',
+      '_updatedAt',
+      'hours',
+      'id',
+      'name',
+    ]);
+    expect(fieldsOf(ofDelivery, 'ArticleFilter')).toContain('_publishedAt');
+    expect(valuesOf(ofDelivery, 'ArticleSortField')).toContain('_publishedAt');
+  });
+
+  test('the admin schema has both, as it has every collection without drafts: a version, the private fields, no publish', () => {
+    const ofAdmin = buildSchema({ api: 'admin', collections: set, resolvers: nothing });
+
+    for (const type of ['Shop', 'Depot']) {
+      expect(fieldsOf(ofAdmin, type).sort()).toEqual([
+        '_createdAt',
+        '_updatedAt',
+        '_version',
+        'hours',
+        'id',
+        'name',
+        'ownerPhone',
+        'staffNote',
+      ]);
+    }
+    expect(
+      Object.keys(ofAdmin.getMutationType()?.getFields() ?? {}).filter((name) =>
+        /shop|depot/i.test(name),
+      ),
+    ).toEqual(['createShop', 'updateShop', 'createDepot', 'updateDepot']);
+  });
+});
+
 describe('the validator and the builder agree on names (ADR 0120)', () => {
   // Names and type names chosen to collide with each other and with GraphQL.
   const NAMES = [
