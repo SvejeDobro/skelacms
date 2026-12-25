@@ -1428,6 +1428,153 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
     });
   });
 
+  describe('a collection without drafts (ADR 0185)', () => {
+    const subscriber = async (name: string): Promise<AdminDocument> =>
+      valueOf(
+        await client.create(
+          'subscribers',
+          {
+            name,
+            email: `${name.split(' ')[0]?.toLowerCase() ?? ''}@example.test`,
+            list: 'press',
+            greeting: 'Bok',
+          },
+          { locale: 'hr' },
+        ),
+      );
+    const openSubscriber = async (document: AdminDocument): Promise<AdminPage> => {
+      const admin = await open(`/admin/collections/subscribers/${document.id}?locale=hr`);
+      await admin.page.getByRole('textbox', { name: /^Name/ }).waitFor();
+      return admin;
+    };
+
+    test('the form has no status and no button to publish, and "required" is said without "to publish"', async () => {
+      const admin = await openSubscriber(await subscriber('Ana Anić'));
+      const { page } = admin;
+
+      expect(await page.getByRole('main').ariaSnapshot()).toMatchInlineSnapshot(`
+        "- main:
+          - heading "Ana Anić" [level=1]
+          - link "Back to the list":
+            - /url: /admin/collections/subscribers?locale=hr
+          - text: Content language
+          - combobox "Content language":
+            - option "hr" [selected]
+            - option "en"
+          - status
+          - text: Name (required)
+          - textbox "Name (required)": Ana Anić
+          - text: 8 / 100 E-mail (required)
+          - textbox "E-mail (required)": ana@example.test
+          - text: For editors only. It is never published. 16 / 200 List (required)
+          - combobox "List (required)":
+            - option "Not chosen"
+            - option "Newsletter"
+            - option "Press" [selected]
+            - option "Partners"
+          - text: Greeting (required)
+          - textbox "Greeting (required)": Bok
+          - text: 3 / 100 Note
+          - textbox "Note"
+          - button "Save""
+      `);
+      expect(await page.getByRole('main').locator('dl').count()).toBe(0);
+      expect(await page.getByRole('button', { name: /publish/i }).count()).toBe(0);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin);
+    });
+
+    test('the list has no column for a status', async () => {
+      await subscriber('Iva Ivić');
+      const admin = await open('/admin/collections/subscribers?locale=hr');
+      const { page } = admin;
+      await page.getByRole('table').waitFor();
+
+      expect(await page.getByRole('row').first().ariaSnapshot()).toMatchInlineSnapshot(`
+        "- row "Title Last changed (Europe/Zagreb)":
+          - columnheader "Title"
+          - columnheader "Last changed (Europe/Zagreb)""
+      `);
+      expect(
+        await page
+          .getByRole('row', { name: /Iva Ivić/ })
+          .getByRole('cell')
+          .count(),
+      ).toBe(1);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin);
+    });
+
+    test('a save that another save got ahead of is decided as for any collection, and nothing of it needs a status', async () => {
+      const document = await subscriber('Ema Emić');
+      const admin = await openSubscriber(document);
+      const { page } = admin;
+      valueOf(
+        await client.update(
+          'subscribers',
+          { id: document.id, version: document._version },
+          { name: 'Ema Emić Horvat', note: 'Zvala je.' },
+          { locale: 'hr' },
+        ),
+      );
+
+      await page.getByRole('textbox', { name: /^Name/ }).fill('Ema E. Emić');
+      await page.getByRole('textbox', { name: /^Greeting/ }).fill('Dobar dan');
+      await page.getByRole('button', { name: 'Save' }).click();
+      const region = page.getByRole('region', { name: 'Another save changed this document' });
+      await region.waitFor();
+
+      expect(await isFocused(region.getByRole('heading', { level: 2 }))).toBe(true);
+      expect(await region.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- region "Another save changed this document":
+          - heading "Another save changed this document" [level=2]
+          - paragraph: Nothing is saved yet. This is what changed since you opened the document; confirm to save.
+          - alert
+          - group "Name":
+            - text: Name
+            - paragraph: "You and the other save both changed this. Choose which value to keep. It was: Ema Emić"
+            - 'radio "Keep mine: Ema E. Emić"'
+            - text: "Keep mine: Ema E. Emić"
+            - 'radio "Take the other: Ema Emić Horvat"'
+            - text: "Take the other: Ema Emić Horvat"
+          - heading "Greeting" [level=3]
+          - paragraph: Only you changed this. Your value will be saved.
+          - term: It was
+          - definition: Bok
+          - term: Yours
+          - definition: Dobar dan
+          - heading "Note" [level=3]
+          - paragraph: Only the other save changed this. Its value will be kept.
+          - term: It was
+          - definition: (empty)
+          - term: The other
+          - definition: Zvala je.
+          - button "Save with these values"
+          - button "Back to my changes""
+      `);
+      expect(await page.getByRole('main').locator('dl').filter({ hasText: 'Status' }).count()).toBe(
+        0,
+      );
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await region.getByRole('radio', { name: /^Take the other/ }).focus();
+      await page.keyboard.press('Space');
+      await region.getByRole('button', { name: 'Save with these values' }).click();
+      await page.locator('form').getByRole('status').getByText('Saved.').waitFor();
+
+      expect(await page.getByRole('button', { name: /publish/i }).count()).toBe(0);
+      const saved = valueOf(await client.read('subscribers', document.id, { locale: 'hr' }));
+      expect(saved).toMatchObject({
+        name: 'Ema Emić Horvat',
+        greeting: 'Dobar dan',
+        note: 'Zvala je.',
+        _version: 3,
+      });
+      expect(saved._status).toBeUndefined();
+      await done(admin, [/status of 412/]);
+    });
+  });
+
   describe('leaving the form with unsaved changes', () => {
     test('asks in a dialog of ours: focus enters, Escape stays, focus returns, and a yes leaves', async () => {
       const admin = await openForm(await create('Sencha'));

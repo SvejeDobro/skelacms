@@ -478,14 +478,6 @@ function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): 
     });
   };
 
-  if (!definition.drafts) {
-    notSupported(
-      'drafts',
-      'A collection without drafts cannot be migrated yet: it needs a view in "published", which the migration engine does not create yet.',
-    );
-    return [];
-  }
-
   // An option that promises something the database does not hold yet is
   // refused, not ignored: whoever sets "versions" expects versions. Each one
   // arrives with the pull request that builds it, and changes the model then.
@@ -554,12 +546,21 @@ function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): 
     },
   ];
 
+  // A collection without drafts has no publish (ADR 0185): one table, in
+  // "content", without the columns that record a published state, and
+  // nothing in "published". Whether a view stands there is another matter
+  // (ADR 0186), and none does yet.
+  const schemas: readonly StorageSchema[] = definition.drafts
+    ? ['content', 'published']
+    : ['content'];
   const tables: StorageTable[] = [];
-  for (const schema of ['content', 'published'] as const) {
+  for (const schema of schemas) {
     const systemColumns =
       schema === 'published'
         ? [...WORKING_COLUMNS, ...PUBLISHED_COLUMNS]
-        : [...WORKING_COLUMNS, ...PUBLISHED_STATE_COLUMNS];
+        : definition.drafts
+          ? [...WORKING_COLUMNS, ...PUBLISHED_STATE_COLUMNS]
+          : WORKING_COLUMNS;
     // The indexes every collection has (ADR 0100): the system times, each
     // with the id. The times are never empty, so one index serves both
     // directions. In "content" _published_at can be empty and no query
@@ -591,7 +592,8 @@ function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): 
       ),
     );
     // The locale table exists when the collection has a localized field, in
-    // both schemas alike, also when every localized field is private.
+    // every schema the collection has a table in, also when every localized
+    // field is private.
     if (localized.length > 0) {
       tables.push(
         table(
@@ -637,9 +639,8 @@ function tablesOf(definition: CollectionDefinition, problems: ConfigProblem[]): 
  *
  * The definitions must have passed the value check. What the migration
  * engine cannot express yet is reported as a problem that names it, never
- * approximated or ignored: a collection without drafts, an index on a
- * localized field or on text,
- * and the options search, versions and branchable.
+ * approximated or ignored: an index on a localized field or on text, and
+ * the options search, versions and branchable.
  *
  * The function reads no file and no database.
  */

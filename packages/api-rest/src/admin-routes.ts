@@ -14,6 +14,7 @@ import {
   workingContext,
   type WorkingContext,
 } from '@skelacms/core';
+import { withoutDrafts } from '@skelacms/core/internal';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { readFromUrl, type Refuse, versionOf } from './read-parameters.ts';
@@ -162,6 +163,20 @@ export function adminRoutes(options: AdminRoutesOptions): (scope: FastifyInstanc
         void reply.header('ETag', etagOf(document._version));
         return { data: document };
       });
+
+      // A collection without drafts has the two routes too, and they answer
+      // that there is nothing to publish (ADR 0185): a plain 404 could not
+      // be told from a mistyped path. Which routes a collection has is
+      // decided here, as in the delivery API; the answer is the core's, and
+      // nothing of the request is read for it.
+      if (!collection.drafts) {
+        for (const action of ['publish', 'unpublish'] as const) {
+          scope.post(`${path}/:id/${action}`, () => {
+            throw withoutDrafts(collection);
+          });
+        }
+        continue;
+      }
 
       scope.post<{ Params: { id: string } }>(`${path}/:id/publish`, async (request, reply) => {
         const { locale } = readFromUrl(request.query, refuse, 'write');

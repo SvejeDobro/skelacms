@@ -2,6 +2,7 @@ import { describe, expectTypeOf, test } from 'vitest';
 
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { articles } from '../../testing/collections/articles/collection.ts';
+import type { subscribers } from '../../testing/collections/subscribers/collection.ts';
 import type { DocumentStatus, WrittenDocument } from '../writes/written-document.ts';
 import type { ReadDocument } from './read-documents.ts';
 
@@ -46,6 +47,19 @@ describe('a collection without drafts', () => {
     expectTypeOf<Entry['_version']>().toEqualTypeOf<number>();
     expectTypeOf<Entry>().not.toHaveProperty('_status');
     expectTypeOf<Entry>().not.toHaveProperty('_publishedAt');
+  });
+});
+
+// The collection of the test project that the tests over HTTP hold the
+// same of (packages/server/src/without-drafts.integration.test.ts).
+describe('the test collection without drafts (ADR 0185)', () => {
+  test('a document read or written has no status and no time of a publish', () => {
+    type Subscriber = ReadDocument<typeof subscribers, 'working'>;
+    expectTypeOf<Subscriber['_version']>().toEqualTypeOf<number>();
+    expectTypeOf<Subscriber>().not.toHaveProperty('_status');
+    expectTypeOf<Subscriber>().not.toHaveProperty('_publishedAt');
+    expectTypeOf<WrittenDocument<typeof subscribers>>().not.toHaveProperty('_status');
+    expectTypeOf<WrittenDocument<typeof subscribers>>().not.toHaveProperty('_publishedAt');
   });
 });
 

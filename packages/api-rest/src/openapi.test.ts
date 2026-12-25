@@ -92,9 +92,6 @@ describe('the OpenAPI document has the routes of the API, and no other', () => {
 
   test('of the admin API', () => {
     const routes = routesOf(
-      // Only what a server can start with: the routes describe their
-      // collections when they are mounted (ADR 0128), and a collection
-      // without drafts cannot be stored yet.
       adminRoutes({
         ...common,
         collections: [articles],
@@ -113,11 +110,34 @@ describe('the OpenAPI document has the routes of the API, and no other', () => {
     expect(routes).toHaveLength(8);
   });
 
+  // A collection without drafts (ADR 0185): the two routes are mounted,
+  // because they answer that there is nothing to publish, and the document
+  // does not list them, because nothing can be done there.
+  test('a collection without drafts has the publish routes, and the document does not list them', () => {
+    const routes = routesOf(
+      adminRoutes({
+        ...common,
+        collections: [settings],
+        database: undefined as unknown as AdminHandle,
+        actorOf: () => ({ kind: 'system' }),
+      }),
+    );
+    const refusing = ['POST /settings/{id}/publish', 'POST /settings/{id}/unpublish'];
+
+    expect(routes).toEqual(expect.arrayContaining(refusing));
+    expect(operationsOf('admin', [settings])).toEqual(
+      routes.filter((route) => route !== 'GET /collections' && !refusing.includes(route)),
+    );
+    expect(operationsOf('admin', [settings])).toHaveLength(5);
+  });
+
   test('routes of a collection that cannot be stored yet are not mounted: the server stops', () => {
+    const searched = { ...settings, search: { fields: [] } } as unknown as CollectionDefinition;
     expect(() =>
       routesOf(
         adminRoutes({
           ...common,
+          collections: [searched],
           database: undefined as unknown as AdminHandle,
           actorOf: () => ({ kind: 'system' }),
         }),

@@ -187,7 +187,8 @@ export function openApiDocument(input: OpenApiInput): Json {
             },
           }),
     };
-    if (api === 'admin') {
+    // Only a collection with drafts has something to publish (ADR 0185).
+    if (api === 'admin' && collection.drafts) {
       paths[`${path}/{id}/publish`] = {
         post: {
           parameters: [ID, IF_MATCH, ...query(WRITE_PARAMETERS)],

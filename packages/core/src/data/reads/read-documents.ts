@@ -22,7 +22,7 @@ import { type CheckedQuery, checkQuery, type Condition, queryRefused } from './c
 import type { Comparison } from './filter-operator.ts';
 import { writeCursor } from './cursor.ts';
 import type { ReadableField } from './readable-field.ts';
-import { schemaOf } from './readable-fields.ts';
+import { readableFields, schemaOf } from './readable-fields.ts';
 import { readPartOf } from './read-parts.ts';
 import type { SortKey } from './sort-key.ts';
 
@@ -100,6 +100,7 @@ function boundTo(context: RequestContext) {
  *
  * @param input `{ filter?, sort?, limit?, after?, fallback? }`, as a caller sent it; `after` is the `nextCursor` of the page before, and `fallback: true` gives an empty localized field the value of the default locale
  * @throws CmsError `VALIDATION_FAILED` when the query is refused; nothing is read
+ * @throws CmsError `NOT_FOUND` when the collection has nothing in this perspective: one without drafts, in `published` (ADR 0185); nothing is read
  * @throws CmsError `DB_QUERY_FAILED` when the database fails
  */
 export async function listDocuments<
@@ -110,6 +111,12 @@ export async function listDocuments<
   collection: Collection,
   input: unknown,
 ): Promise<DocumentList<ReadDocument<Collection, Context['perspective']>>> {
+  // A collection that has nothing in the schema of this perspective is not
+  // there: a collection without drafts in `published` (ADR 0185). The
+  // answer is that of a document that does not exist, before the query is
+  // read and before any SQL. The list of the storage model decides, the one
+  // that says what a query may name (ADR 0074): no field, no collection.
+  if (readableFields(collection, context.perspective).size === 0) throw notFound(collection);
   const checked = checkQuery({
     collection,
     perspective: context.perspective,

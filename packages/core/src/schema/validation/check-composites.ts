@@ -33,7 +33,7 @@ const takes = (kind: CompositeKind, field: FieldDefinition): boolean => {
  *   will not do for it.
  */
 export function checkComposites(
-  collection: Pick<CollectionDefinition, 'id' | 'unique' | 'indexes'>,
+  collection: Pick<CollectionDefinition, 'id' | 'drafts' | 'unique' | 'indexes'>,
   at: {
     readonly fields: CheckedFields;
     readonly fieldNames: readonly string[];
@@ -112,9 +112,11 @@ export function checkComposites(
               : `"${name}", a field of type "${field.type}" as it is written, takes no part in an index of a collection: no order goes by its values.`,
           );
         }
-        // Also in a collection without drafts (ADR 0157): whether such a
-        // collection may do it is for the ADR on views to decide, not for code.
-        if (kind === 'key' && field.private === true) {
+        // Only in a collection with drafts (ADR 0157, 0190): there the
+        // constraint must hold in "published" too, where a private field has
+        // no column. A collection without drafts has one table, and the
+        // reason does not exist.
+        if (kind === 'key' && field.private === true && collection.drafts) {
           refuse(
             where,
             ERROR_CODES.CONFIG_PRIVATE_UNIQUE_FIELD,

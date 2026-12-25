@@ -380,7 +380,7 @@ test('two collections that give one field are refused, never built with one of t
   );
 });
 
-test('a collection without drafts is refused as the core refuses it: it has no tables yet', () => {
+test('a collection without drafts has no publish, no status, and no place in the delivery API (ADR 0185)', () => {
   const settings = defineCollection({
     schemaVersion: 1,
     id: 'col_cccccccc',
@@ -390,10 +390,26 @@ test('a collection without drafts is refused as the core refuses it: it has no t
     fields: { siteName: { id: 'fld_cccccccd', type: 'text' } },
   });
 
-  expect(() => buildSchema({ api: 'admin', collections: [settings], resolvers: nothing })).toThrow(
-    'cannot be read',
+  const admin = buildSchema({
+    api: 'admin',
+    collections: [articles, settings],
+    resolvers: nothing,
+  });
+  const mutations = Object.keys(admin.getMutationType()?.getFields() ?? {});
+  // A create and an update, and nothing that publishes.
+  expect(mutations.filter((name) => /setting/i.test(name)).sort()).toEqual([
+    'createSettings',
+    'updateSettings',
+  ]);
+  expect(mutations.filter((name) => /publish/i.test(name)).sort()).toEqual([
+    'publishArticle',
+    'unpublishArticle',
+  ]);
+  const members = Object.keys(
+    (admin.getType('Settings') as GraphQLObjectType | undefined)?.getFields() ?? {},
   );
-  // The delivery API does not have it at all, so nothing is asked about it.
+  expect(members.sort()).toEqual(['_createdAt', '_updatedAt', '_version', 'id', 'siteName']);
+  // The delivery API does not have it at all.
   expect(
     Object.keys(
       buildSchema({ api: 'delivery', collections: [articles, settings], resolvers: nothing })

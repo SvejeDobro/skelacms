@@ -140,6 +140,37 @@ describe('the list of a collection', () => {
     expect(list.mock.calls[0]?.[1]).not.toHaveProperty('after');
   });
 
+  // ADR 0185: such a collection has no publish, so a document of it has no
+  // status. The column is not there, rather than there and empty.
+  test('a collection without drafts has no column for a status', async () => {
+    const first = PROJECT.collections[0];
+    if (first === undefined) throw new Error('The project of this test has a collection.');
+    const history = createMemoryHistory({ initialEntries: ['/admin/collections/articles'] });
+    const { _status, _publishedAt, ...saved } = article(1, 'Zeleni čaj', 'draft');
+    expect([_status, _publishedAt]).toEqual(['draft', null]);
+    render(
+      <App
+        client={{
+          ...client(() => done([saved])),
+          collections: () =>
+            Promise.resolve({ ...PROJECT, collections: [{ ...first, drafts: false }] }),
+        }}
+        queryClient={createQueryClient()}
+        history={history}
+      />,
+    );
+
+    const table = await screen.findByRole('table', { name: '1 document shown' });
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Title', 'Last changed (Europe/Zagreb)']);
+    expect(within(table).getAllByRole('cell')).toHaveLength(1);
+    expect(within(table).getByRole('rowheader', { name: 'Zeleni čaj' })).toBeDefined();
+    expect(within(table).queryByText('Draft')).toBeNull();
+  });
+
   // WCAG 3.1.2: the interface is English, the titles are in the locale of the list.
   test('says the language of each title, and not of the words for a document without one', async () => {
     open(

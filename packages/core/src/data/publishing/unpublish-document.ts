@@ -12,6 +12,7 @@ import {
   publishedTables,
   recordPublished,
 } from './publish-statements.ts';
+import { withoutDrafts } from './without-drafts.ts';
 
 /**
  * Unpublishes a document: removes it from the published snapshot, in one
@@ -26,6 +27,7 @@ import {
  * changed. Unpublishing what is not published succeeds and changes nothing.
  *
  * @returns the document as a read of the working state returns it, in the locale of the context
+ * @throws CmsError `VALIDATION_FAILED` when the collection has no drafts (rule `noDrafts`); nothing is asked of the database
  * @throws CmsError `NOT_FOUND` when there is no document with that id
  * @throws CmsError `DB_QUERY_FAILED` when the database fails; nothing is changed
  */
@@ -34,6 +36,8 @@ export async function unpublishDocument<Collection extends CollectionDefinition>
   collection: Collection,
   target: unknown,
 ): Promise<ReadDocument<Collection, 'working'>> {
+  // Before anything of the request is read, and before any SQL (ADR 0185).
+  if (!collection.drafts) throw withoutDrafts(collection);
   const tables = publishedTables(collection);
   const id = target;
   if (typeof id !== 'string' || !UUID_AS_SENT.test(id)) throw notFound(collection);

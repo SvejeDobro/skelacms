@@ -9,6 +9,7 @@ import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
 import { bootstrapDatabase } from '../bootstrap-database.ts';
 import type { InstallationRoles } from '../role-names.ts';
 import { samples } from '../../testing/collections/samples/collection.ts';
+import { subscribers } from '../../testing/collections/subscribers/collection.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { runMigrations } from './run-migrations.ts';
 import { hashStorageModel } from './storage-hash.ts';
@@ -689,12 +690,16 @@ describe('the migration of the collections of this repository', () => {
     expect(files.slice(0, 2)).toEqual(['0001_create_articles.sql', '0002_create_samples.sql']);
     expect(result.migrations.map((migration) => migration.file)).toEqual(files);
     // The definitions of today, not the ones of the day the files were generated.
-    expect(result.storageHash).toBe(hashStorageModel(modelOf(ARTICLES, samples)));
+    expect(result.storageHash).toBe(hashStorageModel(modelOf(ARTICLES, samples, subscribers)));
+    // "subscribers" has no drafts: its two tables are in "content", and
+    // nothing of it is in "published" (ADR 0185).
     expect(await tables()).toEqual([
       'content.articles',
       'content.articles__locales',
       'content.samples',
       'content.samples__locales',
+      'content.subscribers',
+      'content.subscribers__locales',
       'published.articles',
       'published.articles__locales',
       'published.samples',
@@ -710,6 +715,18 @@ describe('the migration of the collections of this repository', () => {
     await expect(delivery.query('select 1 from content.articles__locales')).rejects.toThrow(
       /permission denied/,
     );
+  });
+
+  test('of a collection without drafts that user reads nothing: nothing is in published, and content is closed', async () => {
+    await migrate(committed());
+    await expect(delivery.query('select 1 from published.subscribers')).rejects.toMatchObject({
+      code: '42P01',
+    });
+    for (const table of ['subscribers', 'subscribers__locales']) {
+      await expect(delivery.query(`select 1 from content.${table}`)).rejects.toMatchObject({
+        code: '42501',
+      });
+    }
   });
 });
 

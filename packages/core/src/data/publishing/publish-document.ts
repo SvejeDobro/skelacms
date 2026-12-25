@@ -9,6 +9,7 @@ import type { WriteProblem } from '../writes/check-write.ts';
 import { type DocumentVersion, versionProblem } from '../writes/document-version.ts';
 import { writeFailed } from '../writes/write-failures.ts';
 import { checkPublish, type StoredRow } from './check-publish.ts';
+import { withoutDrafts } from './without-drafts.ts';
 import {
   deletePublished,
   insertPublishedLocale,
@@ -46,7 +47,7 @@ import {
  * - it is not a save: `_version` and `_updated_at` stay as they are.
  *
  * @returns the document as a read of the working state returns it, in the locale of the context
- * @throws CmsError `VALIDATION_FAILED` when the version is none, or the document may not be published as it is; nothing is written
+ * @throws CmsError `VALIDATION_FAILED` when the version is none, or the document may not be published as it is, or the collection has no drafts (rule `noDrafts`); nothing is written
  * @throws CmsError `NOT_FOUND` when there is no document with that id
  * @throws CmsError `VERSION_CONFLICT` when the document has another version; the details hold it
  * @throws CmsError `UNIQUE_VIOLATION` when a published document already has a unique value; nothing is written
@@ -58,6 +59,8 @@ export async function publishDocument<Collection extends CollectionDefinition>(
   collection: Collection,
   target: DocumentVersion,
 ): Promise<ReadDocument<Collection, 'working'>> {
+  // Before anything of the request is read, and before any SQL (ADR 0185).
+  if (!collection.drafts) throw withoutDrafts(collection);
   const tables = publishedTables(collection);
 
   // What arrives here came from a request, whatever the types say.
