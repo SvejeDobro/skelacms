@@ -41,6 +41,7 @@ const PROJECT: ProjectDescription = {
         plural: { en: 'Articles', hr: 'Članci' },
       },
       drafts: true,
+      delivery: false,
       titleField: 'title',
       fields: [
         {
@@ -1576,5 +1577,57 @@ describe('publish and unpublish (ADR 0083, 0085, 0088)', () => {
     expect(screen.queryByText('Status')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDefined();
+    // It is not delivered: a save is public nowhere, and nothing says it is.
+    expect(screen.queryByText(/public at once/)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Save' }).getAttribute('aria-describedby'),
+    ).toBeNull();
+  });
+
+  // ADR 0186.
+  test('a collection without drafts that is delivered says that a save is public at once, as what the button is described by', async () => {
+    const history = createMemoryHistory({ initialEntries: [PATH] });
+    const first = PROJECT.collections[0];
+    if (first === undefined) throw new Error('The project of this test has a collection.');
+    const client: AdminClient = {
+      collections: () =>
+        Promise.resolve({
+          ...PROJECT,
+          collections: [{ ...first, drafts: false, delivery: true }],
+        }),
+      list: () => Promise.resolve({ ok: true, value: { documents: [] } }),
+      read: () =>
+        ok({
+          id: ID,
+          _version: 3,
+          _createdAt: TEA._createdAt,
+          _updatedAt: TEA._updatedAt,
+          title: 'Zeleni čaj',
+        }),
+      create: never,
+      update: never,
+      publish: never,
+      unpublish: never,
+    };
+    render(<App client={client} queryClient={createQueryClient()} history={history} />);
+
+    await field(/^Title/);
+    const sentence =
+      'Saving is public at once. This collection has no drafts: everyone can read what you save, except the private fields.';
+    const save = screen.getByRole('button', { name: 'Save' });
+    const described = save.getAttribute('aria-describedby') ?? '';
+    expect(described).not.toBe('');
+    expect(document.getElementById(described)?.textContent).toBe(sentence);
+    expect(screen.getAllByText(sentence)).toHaveLength(1);
+  });
+
+  test('a collection with drafts says no such thing: a save there is a draft', async () => {
+    open(PATH);
+
+    await field(/^Title/);
+    expect(screen.queryByText(/public at once/)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Save' }).getAttribute('aria-describedby'),
+    ).toBeNull();
   });
 });

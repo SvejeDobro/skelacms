@@ -33,6 +33,8 @@ export const hr: Texts<'hr'> = {
   newDocument: 'Novi dokument',
   backToList: 'Natrag na popis',
   save: 'Spremi',
+  publicOnSave:
+    'Spremanje je odmah javno. Ova kolekcija nema nacrte: ono što spremiš mogu pročitati svi, osim privatnih polja.',
   saved: 'Spremljeno.',
   noChanges: 'Nema se što spremiti: ništa nije promijenjeno.',
   notSaved: 'Nije spremljeno. Pogledaj što nije u redu uz polja ispod.',
