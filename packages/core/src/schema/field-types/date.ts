@@ -13,6 +13,7 @@ export const dateSchema: SchemaPart<'date'> = {
   // That the day exists, and the limits of the field, are rules no JSON
   // Schema states: the data layer checks them.
   describeWrite: () => ({ type: ['string', 'null'], format: 'date', pattern: DATE_PATTERN }),
-  shape: { type: ['string', 'null'] },
+  shape: () => ({ type: ['string', 'null'] }),
   graphqlFilter: 'DateFilter',
+  graphqlListFilter: undefined,
 };

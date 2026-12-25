@@ -864,6 +864,132 @@ describe('enum fields', () => {
   });
 });
 
+describe('enum fields with "multiple" (ADR 0181)', () => {
+  const OPTIONS = [{ value: 'a' }, { value: 'b' }, { value: 'c' }];
+  const list = (more: Record<string, unknown> = {}): FieldDefinition =>
+    untyped({ id: 'fld_aaaaaaac', type: 'enum', multiple: true, options: OPTIONS, ...more });
+  const withList = (more: Record<string, unknown> = {}, rest: Partial<CollectionDefinition> = {}) =>
+    collection({
+      fields: { title: { id: 'fld_aaaaaaab', type: 'text' }, tags: list(more) },
+      ...rest,
+    });
+
+  test('is valid, also required, localized, private, with an index of its own and with a default that is a list', () => {
+    expect(found(withList())).toEqual([]);
+    expect(found(withList({ required: true, localized: true }))).toEqual([]);
+    expect(found(withList({ private: true, default: ['b', 'a'] }))).toEqual([]);
+    expect(found(withList({ index: true }))).toEqual([]);
+    expect(found(withList({ multiple: false, default: 'a', unique: true }))).toEqual([]);
+  });
+
+  test('"multiple" is true or false', () => {
+    expect(found(withList({ multiple: 'yes' }))).toEqual([
+      'fields.tags.multiple: CONFIG_INVALID_OPTION_VALUE',
+    ]);
+  });
+
+  test('at most 1000 options', () => {
+    const options = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ value: `v${String(index)}` }));
+    expect(found(withList({ options: options(1000) }))).toEqual([]);
+    expect(found(withList({ options: options(1001) }))).toEqual([
+      'fields.tags.options: CONFIG_INVALID_LIMIT',
+    ]);
+    // An enum of one value has no such limit.
+    expect(found(withList({ multiple: false, options: options(1001) }))).toEqual([]);
+  });
+
+  test('takes no "unique"', () => {
+    expect(found(withList({ unique: true }))).toEqual([
+      'fields.tags.unique: CONFIG_OPTION_NOT_FOR_FIELD_TYPE',
+    ]);
+  });
+
+  test('a default is a list of options, not empty, none twice: the rules of a write', () => {
+    expect(found(withList({ default: 'a' }))).toEqual([
+      'fields.tags.default: CONFIG_INVALID_DEFAULT',
+    ]);
+    expect(found(withList({ default: [] }))).toEqual([
+      'fields.tags.default: CONFIG_INVALID_DEFAULT',
+    ]);
+    expect(found(withList({ default: ['a', 'x'] }))).toEqual([
+      'fields.tags.default[1]: CONFIG_INVALID_DEFAULT',
+    ]);
+    expect(found(withList({ default: ['a', 'b', 'a'] }))).toEqual([
+      'fields.tags.default[2]: CONFIG_INVALID_DEFAULT',
+    ]);
+    // And a list is no default of an enum of one value.
+    expect(found(withList({ multiple: false, default: ['a'] }))).toEqual([
+      'fields.tags.default: CONFIG_INVALID_DEFAULT',
+    ]);
+  });
+
+  const said = (given: CollectionDefinition): unknown[] =>
+    validateCollections([given], options).map((problem) => [problem.path, problem.code]);
+  const always = { required: 'always' };
+
+  test('is no title, orders no list, and no slug is made from it', () => {
+    expect(said(withList(always, { titleField: 'tags' }))).toEqual([
+      ['titleField', 'CONFIG_TITLE_FIELD_TYPE'],
+    ]);
+    expect(said(withList({}, { defaultSort: [{ field: 'tags', direction: 'asc' }] }))).toEqual([
+      ['defaultSort[0].field', 'CONFIG_DEFAULT_SORT_NOT_SORTABLE'],
+    ]);
+    expect(
+      said(
+        collection({
+          fields: {
+            title: { id: 'fld_aaaaaaab', type: 'text' },
+            tags: list(),
+            slug: { id: 'fld_aaaaaaad', type: 'slug', from: 'tags' },
+          },
+        }),
+      ),
+    ).toEqual([['fields.slug.from', 'CONFIG_SLUG_SOURCE_NOT_TEXT']]);
+    // The same field with one value is a title and orders a list.
+    expect(
+      said(
+        withList(
+          { ...always, multiple: false },
+          { titleField: 'tags', defaultSort: [{ field: 'tags', direction: 'asc' }] },
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test('is in no "unique" and no index over several fields, and the message does not say what is untrue of the type', () => {
+    const inUnique = validateCollections(
+      [withList({}, { unique: [{ fields: ['title', 'tags'] }] })],
+      options,
+    );
+    expect(inUnique.map((problem) => [problem.path, problem.code])).toEqual([
+      ['unique[0].fields[1]', 'CONFIG_OPTION_NOT_FOR_FIELD_TYPE'],
+    ]);
+    expect(inUnique[0]?.message).toBe(
+      '"tags", a field of type "enum" as it is written, takes no part in a "unique" of a collection: its values are not compared whole.',
+    );
+    const inIndex = validateCollections(
+      [withList({}, { indexes: [{ fields: ['title', 'tags'] }] })],
+      options,
+    );
+    expect(inIndex.map((problem) => [problem.path, problem.code])).toEqual([
+      ['indexes[0].fields[1]', 'CONFIG_OPTION_NOT_FOR_FIELD_TYPE'],
+    ]);
+    expect(inIndex[0]?.message).toBe(
+      '"tags", a field of type "enum" as it is written, takes no part in an index of a collection: no order goes by its values.',
+    );
+    // The same field with one value is in both.
+    expect(
+      said(
+        withList(
+          { multiple: false },
+          { unique: [{ fields: ['title', 'tags'] }], indexes: [{ fields: ['tags', 'title'] }] },
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe('date fields', () => {
   test.each([
     [{ min: '2026-02-30' }, 'fields.day.min: CONFIG_INVALID_LIMIT'],

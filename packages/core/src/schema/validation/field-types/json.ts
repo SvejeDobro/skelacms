@@ -50,9 +50,9 @@ export const jsonValidation: ValidationPart<'json'> = {
       );
     }
   },
-  takesUnique: false,
+  takesUnique: () => false,
   takesIndex: () => false,
   isSearchable: false,
   isSortableAsWritten: () => false,
-  canBeTitle: false,
+  canBeTitle: () => false,
 };

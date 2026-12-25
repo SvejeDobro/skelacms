@@ -46,6 +46,9 @@ export const MAX_SORTABLE_TEXT_LENGTH = 200;
  */
 export const MAX_ENUM_VALUE_LENGTH = MAX_SORTABLE_TEXT_LENGTH;
 
+/** The most options an enum with `multiple` has (plan repository, ADR 0181): also the most elements of a value. */
+export const MAX_OPTIONS_OF_A_LIST = 1000;
+
 /**
  * The limit of a slug field: its own, or the one every slug has.
  *
@@ -123,7 +126,12 @@ export interface FieldRulesByType {
     readonly pattern?: string;
   };
   readonly slug: { readonly type: 'slug'; readonly maxLength: number };
-  readonly enum: { readonly type: 'enum'; readonly options: readonly string[] };
+  readonly enum: {
+    readonly type: 'enum';
+    readonly options: readonly string[];
+    /** Whether a value is a list of options (ADR 0181). */
+    readonly multiple: boolean;
+  };
   readonly date: { readonly type: 'date'; readonly min?: string; readonly max?: string };
   readonly datetime: { readonly type: 'datetime'; readonly min?: string; readonly max?: string };
   readonly integer: { readonly type: 'integer'; readonly min: number; readonly max: number };

@@ -5,6 +5,7 @@ import type { SchemaPart } from './schema-part.ts';
 export const booleanSchema: SchemaPart<'boolean'> = {
   rules: () => ({ type: 'boolean' }),
   describeWrite: () => ({ type: ['boolean', 'null'] }),
-  shape: { type: ['boolean', 'null'] },
+  shape: () => ({ type: ['boolean', 'null'] }),
   graphqlFilter: 'BooleanFilter',
+  graphqlListFilter: undefined,
 };

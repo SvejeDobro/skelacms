@@ -116,9 +116,9 @@ export const decimalValidation: ValidationPart<'decimal'> = {
   check: (field, { path, report }) => {
     checkDecimal(field, path, report);
   },
-  takesUnique: true,
+  takesUnique: () => true,
   takesIndex: () => true,
   isSearchable: false,
   isSortableAsWritten: () => true,
-  canBeTitle: true,
+  canBeTitle: () => true,
 };

@@ -12,8 +12,9 @@ export const jsonSchema: SchemaPart<'json'> = {
     type: ['object', 'array', 'null'],
     description: `Any JSON object or list, at most ${String(rules.maxBytes)} bytes as JSON text without spaces and at most 10 levels deep. All of it is published unless the field is private.`,
   }),
-  shape: { type: ['object', 'array', 'null'] },
+  shape: () => ({ type: ['object', 'array', 'null'] }),
   graphqlFilter: 'JsonFilter',
+  graphqlListFilter: undefined,
 };
 
 /** The name of the scalar a GraphQL schema gives the value (ADR 0151, 0176). No collection may give it. */

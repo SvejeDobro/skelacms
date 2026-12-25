@@ -24,7 +24,7 @@ const OPTION: Readonly<Record<CompositeKind, 'unique' | 'indexes'>> = {
 
 const takes = (kind: CompositeKind, field: FieldDefinition): boolean => {
   const part = validationPartOf(field.type);
-  return (kind === 'key' ? part?.takesUnique : part?.takesIndex(field)) === true;
+  return (kind === 'key' ? part?.takesUnique(field) : part?.takesIndex(field)) === true;
 };
 
 /**
@@ -108,8 +108,8 @@ export function checkComposites(
             where,
             ERROR_CODES.CONFIG_OPTION_NOT_FOR_FIELD_TYPE,
             kind === 'key'
-              ? `"${name}" is a field of type "${field.type}", which cannot be unique, alone or with other fields.`
-              : `"${name}" is a field of type "${field.type}", which takes no index, alone or with other fields.`,
+              ? `"${name}", a field of type "${field.type}" as it is written, takes no part in a "unique" of a collection: its values are not compared whole.`
+              : `"${name}", a field of type "${field.type}" as it is written, takes no part in an index of a collection: no order goes by its values.`,
           );
         }
         // Also in a collection without drafts (ADR 0157): whether such a

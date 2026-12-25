@@ -28,8 +28,9 @@ export const moneySchema: SchemaPart<'money'> = {
     required: ['amount', 'currency'],
     additionalProperties: false,
   }),
-  shape: { type: ['object', 'null'] },
+  shape: () => ({ type: ['object', 'null'] }),
   graphqlFilter: 'MoneyFilter',
+  graphqlListFilter: undefined,
 };
 
 /**

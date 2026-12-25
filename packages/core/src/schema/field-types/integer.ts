@@ -17,6 +17,7 @@ export const integerSchema: SchemaPart<'integer'> = {
     maximum: rules.max,
   }),
   // The kind, and no more: that the number is whole is a rule of the data layer.
-  shape: { type: ['number', 'null'] },
+  shape: () => ({ type: ['number', 'null'] }),
   graphqlFilter: 'IntegerFilter',
+  graphqlListFilter: undefined,
 };

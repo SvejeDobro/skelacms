@@ -32,14 +32,16 @@ export interface ValidationPart<Type extends FieldType> {
   /** The rules of the options of this type. The field has passed the shape check. */
   readonly check: (field: FieldDefinitionByType[Type], at: FieldAt) => void;
   /**
-   * Whether a field of this type takes `unique`, on the field and as one
-   * of the fields of a `unique` of the collection (ADR 0157).
+   * Whether a field written like this takes `unique`, on the field and as
+   * one of the fields of a `unique` of the collection (ADR 0157): for one
+   * type it depends on an option of the field (ADR 0181). The argument
+   * has passed the shape check.
    */
-  readonly takesUnique: boolean;
+  readonly takesUnique: (field: object) => boolean;
   /**
-   * The same for `index` and the `indexes` of the collection, of a field
-   * written like this: for one type it depends on an option of the field
-   * (ADR 0149). The argument has passed the shape check.
+   * Whether a field written like this is one of the fields of an entry of
+   * `indexes` of the collection: whether an order goes by it (ADR 0149,
+   * 0182). The argument has passed the shape check.
    */
   readonly takesIndex: (field: object) => boolean;
   /** Whether full-text search can index a field of this type. */
@@ -51,9 +53,9 @@ export interface ValidationPart<Type extends FieldType> {
    */
   readonly isSortableAsWritten: (field: Readonly<Record<string, unknown>>) => boolean;
   /**
-   * Whether a field of this type can be the `titleField` of its
+   * Whether a field written like this can be the `titleField` of its
    * collection: whether its value is a line an editor reads a document by
-   * (ADR 0151).
+   * (ADR 0151, 0181). The argument has passed the shape check.
    */
-  readonly canBeTitle: boolean;
+  readonly canBeTitle: (field: object) => boolean;
 }

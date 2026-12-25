@@ -1,11 +1,11 @@
-import type { PartType } from '../../data/reads/readable-field.ts';
+import type { ListType, PartType } from '../../data/reads/readable-field.ts';
 import type { FieldDefinition, FieldDefinitionByType, FieldType } from '../field-definition.ts';
 
 import { booleanSchema } from './boolean.ts';
 import { dateSchema } from './date.ts';
 import { datetimeSchema } from './datetime.ts';
 import { decimalSchema } from './decimal.ts';
-import { enumSchema } from './enum.ts';
+import { ENUM_LIST_GRAPHQL_FILTER, enumSchema } from './enum.ts';
 import { integerSchema } from './integer.ts';
 import { JSON_GRAPHQL_SCALAR, jsonSchema } from './json.ts';
 import { MONEY_GRAPHQL_NAMES, moneySchema } from './money.ts';
@@ -70,6 +70,11 @@ export const GRAPHQL_VALUE_NAMES: Readonly<
 export const GRAPHQL_PART_FILTER_NAMES: Readonly<Record<PartType, string>> = {
   amountPart: MONEY_GRAPHQL_NAMES.amountFilter,
   currencyPart: MONEY_GRAPHQL_NAMES.currencyFilter,
+};
+
+/** The name of the GraphQL filter of every type of list a field may hold (ADR 0182). */
+export const GRAPHQL_LIST_FILTER_NAMES: Readonly<Record<ListType, string>> = {
+  optionList: ENUM_LIST_GRAPHQL_FILTER,
 };
 
 /** What is done with a field and the part of its type. */

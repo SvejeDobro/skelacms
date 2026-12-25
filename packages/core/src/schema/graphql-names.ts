@@ -1,5 +1,6 @@
 import {
   GRAPHQL_FILTER_NAMES,
+  GRAPHQL_LIST_FILTER_NAMES,
   GRAPHQL_PART_FILTER_NAMES,
   GRAPHQL_SCALAR_NAMES,
   GRAPHQL_VALUE_NAMES,
@@ -47,6 +48,8 @@ export const SHARED_GRAPHQL_TYPES = {
     ...GRAPHQL_FILTER_NAMES,
     // Of the parts of a value of several columns (ADR 0168).
     ...GRAPHQL_PART_FILTER_NAMES,
+    // Of a field whose value is a list (ADR 0182).
+    ...GRAPHQL_LIST_FILTER_NAMES,
     // Of the system fields, which are no field types.
     id: 'IdFilter',
     time: 'TimeFilter',

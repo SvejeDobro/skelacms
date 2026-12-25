@@ -67,8 +67,17 @@ export interface EnumOption {
 export interface EnumField extends FieldBase {
   readonly type: 'enum';
   readonly options: readonly EnumOption[];
-  /** One of the option values. `defineCollection` checks that it is. */
-  readonly default?: string;
+  /**
+   * With `true` the value is a list of option values, none twice, in the
+   * order it was written (plan repository, ADR 0181); an empty list is no
+   * value. Such a field has at most 1000 options and takes no `unique`.
+   */
+  readonly multiple?: boolean;
+  /**
+   * One of the option values, or with `multiple` a list of them that is
+   * not empty and names none twice. `defineCollection` checks that it is.
+   */
+  readonly default?: string | readonly string[];
 }
 
 export interface DateField extends FieldBase {
