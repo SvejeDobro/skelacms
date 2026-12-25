@@ -345,6 +345,17 @@ describe('the difference: a view is dropped and created, never altered (ADR 0188
     ]);
   });
 
+  test('a private field renamed: the view does not read it, and is made again all the same', () => {
+    // PostgreSQL would let this rename pass under the view. The rule is one
+    // for every change of a column, so that nobody has to know which pass.
+    const { note, ...rest } = FIELDS;
+    expect(done(BEFORE, delivered({ ...rest, remark: note }))).toEqual([
+      'drop view published.orders',
+      'rename content.orders.note to remark',
+      `create view published.orders (${MAIN})`,
+    ]);
+  });
+
   test('a field retired', () => {
     expect(done(BEFORE, delivered(leaving('state')), [STATE])).toEqual([
       'drop view published.orders',
