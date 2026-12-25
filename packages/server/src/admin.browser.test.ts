@@ -1575,6 +1575,159 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
     });
   });
 
+  // A save of such a collection is public at once: there is no publish
+  // between the form and a reader. An editor who cannot see the screen has
+  // to hear that at the button that does it, so the sentence is what the
+  // button is described by, and a reader says it after the name of the button.
+  describe('a collection without drafts that is delivered (ADR 0186)', () => {
+    const PUBLIC_ON_SAVE =
+      'Saving is public at once. This collection has no drafts: everyone can read what you save, except the private fields.';
+    const store = async (name: string): Promise<AdminDocument> =>
+      valueOf(
+        await client.create(
+          'stores',
+          { name, city: 'Zagreb', hours: 'Pon-pet 8-20', contact: 'voditelj@example.test' },
+          { locale: 'hr' },
+        ),
+      );
+    const openStore = async (
+      document: AdminDocument,
+      options: Parameters<typeof openAdminPage>[1] = {},
+    ): Promise<AdminPage> => {
+      const admin = await open(`/admin/collections/stores/${document.id}?locale=hr`, options);
+      await admin.page.getByRole('textbox').first().waitFor();
+      return admin;
+    };
+    const publicNameOf = async (id: string): Promise<unknown> =>
+      ((await server.call(`/api/stores/${id}`)).body.data as Record<string, unknown> | undefined)?.[
+        'name'
+      ];
+
+    test('the form says that a save is public at once, and the button to save is described by that sentence', async () => {
+      const admin = await openStore(await store('Ilica 1'));
+      const { page } = admin;
+      const save = page.getByRole('button', { name: 'Save' });
+
+      expect(await page.getByRole('main').ariaSnapshot()).toMatchInlineSnapshot(`
+        "- main:
+          - heading "Ilica 1" [level=1]
+          - link "Back to the list":
+            - /url: /admin/collections/stores?locale=hr
+          - text: Content language
+          - combobox "Content language":
+            - option "hr" [selected]
+            - option "en"
+          - status
+          - text: Name (required)
+          - textbox "Name (required)": Ilica 1
+          - text: 7 / 100 City
+          - textbox "City": Zagreb
+          - text: 6 / 100 Opening hours
+          - textbox "Opening hours": Pon-pet 8-20
+          - text: 12 / 200 Contact of the manager
+          - textbox "Contact of the manager": voditelj@example.test
+          - text: For editors only. It is never published. 21 / 200 Briefing for the staff
+          - textbox "Briefing for the staff"
+          - text: For editors only. It is never published.
+          - paragraph: "Saving is public at once. This collection has no drafts: everyone can read what you save, except the private fields."
+          - button "Save""
+      `);
+      expect(await descriptionOf(save)).toBe(PUBLIC_ON_SAVE);
+      // One sentence, once: before the button, in the order a reader goes through the form.
+      expect(await page.getByText(PUBLIC_ON_SAVE).count()).toBe(1);
+      expect(await page.getByRole('main').locator('dl').count()).toBe(0);
+      expect(await page.getByRole('button', { name: /publish/i }).count()).toBe(0);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin);
+    });
+
+    test('a save from the form is read through the delivery API at once, and a save that the form refuses is not', async () => {
+      const document = await store('Ilica 2');
+      const admin = await openStore(document);
+      const { page } = admin;
+      const name = page.getByRole('textbox', { name: /^Name/ });
+
+      await name.fill('');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.locator('form').getByRole('alert').first().waitFor();
+      expect(await publicNameOf(document.id)).toBe('Ilica 2');
+
+      await name.fill('Ilica 2a');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.locator('form').getByRole('status').getByText('Saved.').waitFor();
+      expect(await publicNameOf(document.id)).toBe('Ilica 2a');
+      // And the sentence is still what the button says after a save.
+      expect(await descriptionOf(page.getByRole('button', { name: 'Save' }))).toBe(PUBLIC_ON_SAVE);
+      await done(admin);
+    });
+
+    test('in Croatian the sentence is Croatian', async () => {
+      const admin = await openStore(await store('Ilica 3'), { locale: 'hr-HR' });
+      const { page } = admin;
+
+      expect(
+        await descriptionOf(page.getByRole('button', { name: 'Spremi' })),
+      ).toMatchInlineSnapshot(
+        `"Spremanje je odmah javno. Ova kolekcija nema nacrte: ono što spremiš mogu pročitati svi, osim privatnih polja."`,
+      );
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin);
+    });
+
+    test('the screen that decides a save another save got ahead of says it at its button too, since that button saves', async () => {
+      const document = await store('Ilica 4');
+      const admin = await openStore(document);
+      const { page } = admin;
+      valueOf(
+        await client.update(
+          'stores',
+          { id: document.id, version: document._version },
+          { city: 'Split' },
+          { locale: 'hr' },
+        ),
+      );
+
+      await page.getByRole('textbox', { name: /^Name/ }).fill('Ilica 4a');
+      await page.getByRole('button', { name: 'Save' }).click();
+      const region = page.getByRole('region', { name: 'Another save changed this document' });
+      await region.waitFor();
+      const confirm = region.getByRole('button', { name: 'Save with these values' });
+
+      expect(await descriptionOf(confirm)).toBe(PUBLIC_ON_SAVE);
+      expect(await region.getByText(PUBLIC_ON_SAVE).count()).toBe(1);
+      // Nothing is saved, so nothing is public, until that button is pressed.
+      expect(await publicNameOf(document.id)).toBe('Ilica 4');
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await confirm.click();
+      await page.locator('form').getByRole('status').getByText('Saved.').waitFor();
+      expect(await publicNameOf(document.id)).toBe('Ilica 4a');
+      await done(admin, [/status of 412/]);
+    });
+
+    test('a collection without drafts that is not delivered has no such sentence, and neither has one with drafts', async () => {
+      const subscriber = valueOf(
+        await client.create(
+          'subscribers',
+          { name: 'Mia Mijić', email: 'mia@example.test', list: 'press', greeting: 'Bok' },
+          { locale: 'hr' },
+        ),
+      );
+      for (const path of [
+        `/admin/collections/subscribers/${subscriber.id}?locale=hr`,
+        `/admin/collections/articles/${(await create('Bez rečenice')).id}?locale=hr`,
+      ]) {
+        const admin = await open(path);
+        const save = admin.page.getByRole('button', { name: 'Save' });
+        await save.waitFor();
+
+        expect(await descriptionOf(save)).toBe('');
+        expect(await admin.page.getByText(/public at once/).count()).toBe(0);
+        await done(admin);
+      }
+    });
+  });
+
   // An editor of English is refused for Croatian (ADR 0191): a save is
   // asked about the row it leaves, and a localized field is required in
   // the default language. The field on the screen is filled, so what a

@@ -3,6 +3,7 @@ import { createServer } from 'node:net';
 import {
   bootstrapDatabase,
   type DatabaseOptions,
+  type InstallationRoles,
   type StartedServer,
   startUp,
 } from '@skelacms/core';
@@ -68,12 +69,14 @@ export interface Answer {
 
 export interface RunningServer {
   readonly installation: TestInstallation;
+  /** The roles of the installation, for a test that makes a login user of its own. */
+  readonly roles: InstallationRoles;
   readonly started: StartedServer;
   readonly out: ReturnType<typeof captureLog>;
   /** Where it listens, for a test that writes a request by hand. */
   readonly base: string;
   readonly call: (path: string, init?: RequestInit) => Promise<Answer>;
-  /** Stops the server and removes the installation; resolves to the exit code. */
+  /** Stops the server, and removes the installation when the server was started with it; resolves to the exit code. */
   readonly stop: () => Promise<number>;
 }
 
@@ -91,6 +94,50 @@ async function freePort(): Promise<number> {
 }
 
 /**
+ * A project a test holds in memory, in place of the files of the test
+ * project: for a test that changes definitions and migrates, step by step.
+ */
+export interface ProjectInMemory {
+  /** What `skelacms.config.ts` would export. Not trusted: the startup checks it. */
+  readonly config: unknown;
+  /** The content of the schema lockfile. */
+  readonly lockfileText: string | undefined;
+  /** The files of the migrations directory. */
+  readonly migrationFiles: readonly { readonly name: string; readonly content: string }[];
+}
+
+/** A bootstrapped installation with the two users of a server, before any server runs on it. */
+export interface TestDatabase {
+  readonly installation: TestInstallation;
+  readonly roles: InstallationRoles;
+  readonly adminUrl: string;
+  readonly deliveryUrl: string;
+}
+
+export interface ServerOptions {
+  /** More variables of the environment, as an operator would set them. */
+  readonly variables?: Readonly<Record<string, string>>;
+  /** Shorter limits for the delivery pool, for a test that must not wait for the real ones. */
+  readonly deliveryPool?: DatabaseOptions;
+  /** A directory to read the built admin from, when it is not the real build. */
+  readonly adminDirectory?: string;
+  /** The project the server runs, when it is not the test project on disk. */
+  readonly project?: ProjectInMemory;
+}
+
+/** @param name the name of the test installation, unique among the integration test files */
+export async function createTestDatabase(name: string): Promise<TestDatabase> {
+  const installation = await createTestInstallation(name);
+  const { roles } = await bootstrapDatabase({ connectionString: installation.deployUrl });
+  const adminUrl = await installation.createLoginUser('server', [roles.admin]);
+  const deliveryUrl = await installation.createLoginUser('api', [roles.delivery]);
+  return { installation, roles, adminUrl, deliveryUrl };
+}
+
+/**
+ * The server of the test project on an installation of its own, which is
+ * removed when the server stops.
+ *
  * @param name the name of the test installation, unique among the integration test files
  * @param variables more variables of the environment, as an operator would set them
  * @param deliveryPool shorter limits for the delivery pool, for a test that must not wait for the real ones
@@ -102,11 +149,41 @@ export async function startTestServer(
   deliveryPool?: DatabaseOptions,
   adminDirectory?: string,
 ): Promise<RunningServer> {
+  const database = await createTestDatabase(name);
+  let server: RunningServer;
+  try {
+    server = await startServerOn(database, {
+      variables,
+      ...(deliveryPool === undefined ? {} : { deliveryPool }),
+      ...(adminDirectory === undefined ? {} : { adminDirectory }),
+    });
+  } catch (error) {
+    // A server that did not start leaves no installation behind.
+    await database.installation.dispose();
+    throw error;
+  }
+  return {
+    ...server,
+    stop: async () => {
+      const code = await server.stop();
+      await database.installation.dispose();
+      return code;
+    },
+  };
+}
+
+/**
+ * A server on an installation that is there. **Stopping it leaves the
+ * installation**, which whoever made it removes: a test starts one server
+ * after another on the same database, as a deployment does.
+ */
+export async function startServerOn(
+  database: TestDatabase,
+  options: ServerOptions = {},
+): Promise<RunningServer> {
+  const { installation, roles, adminUrl, deliveryUrl } = database;
+  const { variables = {}, deliveryPool, adminDirectory, project } = options;
   const out = captureLog();
-  const installation = await createTestInstallation(name);
-  const { roles } = await bootstrapDatabase({ connectionString: installation.deployUrl });
-  const adminUrl = await installation.createLoginUser('server', [roles.admin]);
-  const deliveryUrl = await installation.createLoginUser('api', [roles.delivery]);
   const port = await freePort();
 
   const servers: StartedServer[] = [];
@@ -126,9 +203,22 @@ export async function startTestServer(
       },
       out,
       ...(adminDirectory === undefined ? {} : { adminDirectory }),
-      ...(deliveryPool === undefined
+      ...(deliveryPool === undefined && project === undefined
         ? {}
-        : { start: (input) => startUp({ ...input, pools: { delivery: deliveryPool } }) }),
+        : {
+            start: (input) =>
+              startUp({
+                ...input,
+                ...(project === undefined
+                  ? {}
+                  : {
+                      config: project.config,
+                      lockfileText: project.lockfileText,
+                      readMigrationFiles: () => Promise.resolve(project.migrationFiles),
+                    }),
+                ...(deliveryPool === undefined ? {} : { pools: { delivery: deliveryPool } }),
+              }),
+          }),
       onStop: (handler) => {
         stopServer = handler;
       },
@@ -141,18 +231,12 @@ export async function startTestServer(
       },
     });
   });
-  try {
-    await Promise.race([
-      listening,
-      exited.then((code) =>
-        Promise.reject(new Error(`The server ended with ${String(code)}: ${out.text()}`)),
-      ),
-    ]);
-  } catch (error) {
-    // A server that did not start leaves no installation behind.
-    await installation.dispose();
-    throw error;
-  }
+  await Promise.race([
+    listening,
+    exited.then((code) =>
+      Promise.reject(new Error(`The server ended with ${String(code)}: ${out.text()}`)),
+    ),
+  ]);
   const [started] = servers;
   if (started === undefined) throw new Error('The server did not start.');
   out.clear();
@@ -160,6 +244,7 @@ export async function startTestServer(
   const base = `http://127.0.0.1:${String(port)}`;
   return {
     installation,
+    roles,
     started,
     out,
     base,
@@ -174,9 +259,7 @@ export async function startTestServer(
     },
     stop: async () => {
       stopServer?.();
-      const code = await exited;
-      await installation.dispose();
-      return code;
+      return exited;
     },
   };
 }
