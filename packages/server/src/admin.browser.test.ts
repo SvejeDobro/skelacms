@@ -1,5 +1,5 @@
 import { createAdminClient, type AdminClient, type AdminDocument } from '@skelacms/sdk';
-import { type Browser, chromium, devices } from 'playwright';
+import { type Browser, chromium, devices, type Locator } from 'playwright';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 
 import { type AdminPage, openAdminPage } from './testing/admin-page.ts';
@@ -290,6 +290,42 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - text: "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. Internal"
         - textbox "Internal"
         - text: "For editors only. It is never published. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order."
+        - group "Labels":
+          - text: Labels
+          - checkbox "New"
+          - text: New
+          - checkbox "Sale"
+          - text: Sale
+          - checkbox "Eco"
+          - text: Eco
+        - group "Marks":
+          - text: Marks
+          - checkbox "say \\"hi\\""
+          - text: say "hi"
+          - checkbox "one,two"
+          - text: one,two
+          - 'checkbox "{curly}"'
+          - text: "{curly}"
+          - checkbox "back\\\\slash"
+          - text: back\\slash
+          - checkbox "NULL"
+          - text: "NULL"
+        - group "Flags":
+          - text: Flags For editors only. It is never published.
+          - checkbox "review"
+          - text: review
+          - checkbox "legal"
+          - text: legal
+          - checkbox "urgent"
+          - text: urgent
+        - group "Channels":
+          - text: Channels
+          - checkbox "Web"
+          - text: Web
+          - checkbox "Newsletter"
+          - text: Newsletter
+          - checkbox "Print"
+          - text: Print
         - button "Save""
       `);
 
@@ -373,6 +409,42 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
         - text: "Everything typed here is published, all of it. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order. Internal"
         - textbox "Internal"
         - text: "For editors only. It is never published. JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order."
+        - group "Labels":
+          - text: Labels
+          - checkbox "New"
+          - text: New
+          - checkbox "Sale"
+          - text: Sale
+          - checkbox "Eco"
+          - text: Eco
+        - group "Marks":
+          - text: Marks
+          - checkbox "say \\"hi\\""
+          - text: say "hi"
+          - checkbox "one,two"
+          - text: one,two
+          - 'checkbox "{curly}"'
+          - text: "{curly}"
+          - checkbox "back\\\\slash"
+          - text: back\\slash
+          - checkbox "NULL"
+          - text: "NULL"
+        - group "Flags":
+          - text: Flags For editors only. It is never published.
+          - checkbox "review" [checked]
+          - text: review
+          - checkbox "legal"
+          - text: legal
+          - checkbox "urgent"
+          - text: urgent
+        - group "Channels":
+          - text: Channels
+          - checkbox "Web"
+          - text: Web
+          - checkbox "Newsletter"
+          - text: Newsletter
+          - checkbox "Print"
+          - text: Print
         - button "Save"
         - button "Publish""
       `);
@@ -709,6 +781,301 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
   // The other snapshots are English. This one is what a Croatian reader has to
   // work with (ADR 0138): the texts of ours and the ones the component
   // library brings (the parts of the date) on one screen, with a problem.
+  describe('a list of options (ADR 0184)', () => {
+    type Described = Record<string, unknown> & {
+      options: { value: string; label?: Record<string, string> }[];
+    };
+    /** The description of the field "labels" in an answer of the admin API, wherever it stands. */
+    const labelsOf = (value: unknown): Described | undefined => {
+      if (typeof value !== 'object' || value === null) return undefined;
+      const record = value as Record<string, unknown>;
+      if (record['name'] === 'labels' && Array.isArray(record['options']))
+        return record as Described;
+      for (const inner of Object.values(record)) {
+        const found = labelsOf(inner);
+        if (found !== undefined) return found;
+      }
+      return undefined;
+    };
+    /**
+     * A page that is told another description of "labels" than the server
+     * has: what an admin left open sees after the definition changed, and
+     * the way to a field the test project does not have.
+     */
+    const openWith = async (
+      path: string,
+      change: (labels: Described) => void,
+    ): Promise<AdminPage> => {
+      const admin = await openAdminPage(browser);
+      await admin.page.route('**/admin/api/collections', async (route) => {
+        const response = await route.fetch();
+        const body: unknown = await response.json();
+        const labels = labelsOf(body);
+        if (labels === undefined) throw new Error('The description has no field "labels".');
+        change(labels);
+        await route.fulfill({ response, json: body });
+      });
+      await admin.page.goto(`${server.base}${path}`);
+      return admin;
+    };
+    /**
+     * Checks or unchecks an option as a hand does: by its label. The input
+     * of a checkbox is there for the keyboard and for a screen reader, and
+     * is under the box that is drawn.
+     */
+    const tick = (group: Locator, name: string): Promise<void> =>
+      group
+        .locator('label')
+        .filter({ hasText: new RegExp(`^${name}$`) })
+        .click();
+    const sample = async (name: string, more: Record<string, unknown>): Promise<AdminDocument> =>
+      valueOf(await client.create('samples', { name, ...more }, { locale: 'hr' }));
+    const read = async (id: string): Promise<Record<string, unknown>> =>
+      valueOf(await client.read('samples', id, { locale: 'hr' }));
+
+    test('is a group of checkboxes under the label of the field: empty in a new document, and with what the document holds checked; Tab and Space are all it takes', async () => {
+      const admin = await open('/admin/collections/samples/new?locale=hr');
+      const { page } = admin;
+      const form = page.locator('form');
+      const labels = form.getByRole('group', { name: 'Labels' });
+      await labels.waitFor();
+
+      expect(await labels.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- group "Labels":
+          - text: Labels
+          - checkbox "New"
+          - text: New
+          - checkbox "Sale"
+          - text: Sale
+          - checkbox "Eco"
+          - text: Eco"
+      `);
+      // A private one says so, in a text that describes the group.
+      const flags = form.getByRole('group', { name: 'Flags' });
+      expect(await flags.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- group "Flags":
+          - text: Flags For editors only. It is never published.
+          - checkbox "review"
+          - text: review
+          - checkbox "legal"
+          - text: legal
+          - checkbox "urgent"
+          - text: urgent"
+      `);
+      expect(await descriptionOf(flags)).toMatchInlineSnapshot(
+        `"For editors only. It is never published."`,
+      );
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      // The keyboard: each checkbox is a stop of Tab, and Space checks it.
+      await form.getByRole('textbox', { name: /^Name/ }).fill('Lista iz preglednika');
+      const boxes = labels.getByRole('checkbox');
+      await boxes.nth(0).focus();
+      await page.keyboard.press('Tab');
+      expect(await isFocused(boxes.nth(1))).toBe(true);
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Tab');
+      expect(await isFocused(boxes.nth(2))).toBe(true);
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Tab');
+      expect(await holdsFocus(labels)).toBe(false);
+      expect(await labels.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- group "Labels":
+          - text: Labels
+          - checkbox "New"
+          - text: New
+          - checkbox "Sale" [checked]
+          - text: Sale
+          - checkbox "Eco" [checked]
+          - text: Eco"
+      `);
+
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByRole('button', { name: 'Publish' }).waitFor();
+      const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+      // The checked options, in the order of the definition; the private list got its default.
+      expect(await read(id)).toMatchObject({ labels: ['sale', 'eco'], flags: ['review'] });
+      expect(await labels.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- group "Labels":
+          - text: Labels
+          - checkbox "New"
+          - text: New
+          - checkbox "Sale" [checked]
+          - text: Sale
+          - checkbox "Eco" [checked]
+          - text: Eco"
+      `);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin);
+    });
+
+    test('a list nobody touched is not sent, also when the server holds it in another order; a change sends the checked options in the order of the definition, and unchecking all sends no value', async () => {
+      // Written through the API in an order that is not the one of the definition.
+      const document = await sample('Lista drugim redom', { labels: ['eco', 'new'] });
+      const admin = await open(`/admin/collections/samples/${document.id}?locale=hr`);
+      const { page } = admin;
+      const form = page.locator('form');
+      const labels = form.getByRole('group', { name: 'Labels' });
+      await labels.waitFor();
+      expect(
+        await Promise.all((await labels.getByRole('checkbox').all()).map((box) => box.isChecked())),
+      ).toEqual([true, false, true]);
+
+      const sentBefore = admin.requests.length;
+      await form.getByRole('button', { name: 'Save' }).click();
+      await page.getByText('There is nothing to save: nothing was changed.').waitFor();
+      expect(admin.requests.length).toBe(sentBefore);
+      expect(await read(document.id)).toMatchObject({ labels: ['eco', 'new'], _version: 1 });
+
+      // Checked and unchecked again: the same set, so still nothing to send.
+      await tick(labels, 'Sale');
+      await tick(labels, 'Sale');
+      await form.getByRole('button', { name: 'Save' }).click();
+      await page.getByText('There is nothing to save: nothing was changed.').waitFor();
+      expect(admin.requests.length).toBe(sentBefore);
+
+      await tick(labels, 'Sale');
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByRole('status').getByText('Saved.').waitFor();
+      expect(await read(document.id)).toMatchObject({
+        labels: ['new', 'sale', 'eco'],
+        _version: 2,
+      });
+
+      for (const name of ['New', 'Sale', 'Eco']) await tick(labels, name);
+      await form.getByRole('button', { name: 'Save' }).click();
+      await page
+        .getByText('There is nothing to save: nothing was changed.')
+        .waitFor({ state: 'hidden' });
+      await form.getByRole('status').getByText('Saved.').waitFor();
+      expect(await read(document.id)).toMatchObject({ labels: null, _version: 3 });
+      await done(admin);
+    });
+
+    test('with a description that lacks an option the document holds, the element is one more checkbox, checked, and it is kept when another option is checked (ADR 0184)', async () => {
+      const document = await sample('Lista sa starim opisom', { labels: ['new', 'eco'] });
+      // The page was opened before "eco" became an option: its description has two.
+      const admin = await openWith(
+        `/admin/collections/samples/${document.id}?locale=hr`,
+        (labels) => {
+          labels.options = labels.options.filter((option) => option.value !== 'eco');
+        },
+      );
+      const { page } = admin;
+      const form = page.locator('form');
+      const labels = form.getByRole('group', { name: 'Labels' });
+      await labels.waitFor();
+
+      // The element the page does not know has its value as its label.
+      expect(await labels.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- group "Labels":
+          - text: Labels
+          - checkbox "New" [checked]
+          - text: New
+          - checkbox "Sale"
+          - text: Sale
+          - checkbox "eco" [checked]
+          - text: eco"
+      `);
+
+      await tick(labels, 'Sale');
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByRole('status').getByText('Saved.').waitFor();
+      // ["new", "sale", "eco"], and not ["new", "sale"]: what the page does not know is not lost.
+      expect(await read(document.id)).toMatchObject({
+        labels: ['new', 'sale', 'eco'],
+        _version: 2,
+      });
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin);
+    });
+
+    test('an element the server refuses is said at the group with the label of its option, every checkbox is invalid, and the focus is on the first', async () => {
+      const document = await sample('Lista s odbijenim izborom', { labels: ['new'] });
+      // The other way round: the page still offers an option the definition lost.
+      const admin = await openWith(
+        `/admin/collections/samples/${document.id}?locale=hr`,
+        (labels) => {
+          labels.options = [...labels.options, { value: 'gone', label: { en: 'Clearance' } }];
+        },
+      );
+      const { page } = admin;
+      const form = page.locator('form');
+      const labels = form.getByRole('group', { name: 'Labels' });
+      await labels.waitFor();
+
+      await tick(labels, 'Clearance');
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByRole('alert').first().waitFor();
+
+      // The problem was at ["labels", 1]: the second element of what was sent.
+      expect(await descriptionOf(labels)).toMatchInlineSnapshot(
+        `"Clearance: This is not one of the choices of the field."`,
+      );
+      expect(await isFocused(labels.getByRole('checkbox').first())).toBe(true);
+      expect(
+        await Promise.all(
+          (await labels.getByRole('checkbox').all()).map((box) => box.getAttribute('aria-invalid')),
+        ),
+      ).toEqual(['true', 'true', 'true', 'true']);
+      expect(await labels.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- group "Labels":
+          - text: Labels
+          - paragraph: "Clearance: This is not one of the choices of the field."
+          - checkbox "New" [checked] [invalid]
+          - text: New
+          - checkbox "Sale" [invalid]
+          - text: Sale
+          - checkbox "Eco" [invalid]
+          - text: Eco
+          - checkbox "Clearance" [checked] [invalid]
+          - text: Clearance"
+      `);
+      expect(await read(document.id)).toMatchObject({ labels: ['new'], _version: 1 });
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin, [/400/]);
+    });
+
+    test('a required one says so in the name of the group, and with nothing checked a save is stopped in the browser with the focus on the first checkbox', async () => {
+      // No list of the test project is required on every save: the description says it is.
+      const admin = await openWith('/admin/collections/samples/new?locale=hr', (labels) => {
+        labels['required'] = 'always';
+      });
+      const { page } = admin;
+      const form = page.locator('form');
+      const labels = form.getByRole('group', { name: 'Labels (required)' });
+      await labels.waitFor();
+      await form.getByRole('textbox', { name: /^Name/ }).fill('Obavezna lista');
+
+      const sentBefore = admin.requests.length;
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByRole('alert').first().waitFor();
+      expect(admin.requests.length).toBe(sentBefore);
+      expect(await isFocused(labels.getByRole('checkbox').first())).toBe(true);
+      expect(await labels.ariaSnapshot()).toMatchInlineSnapshot(`
+        "- group "Labels (required)":
+          - text: Labels (required)
+          - paragraph: This field must have a value.
+          - checkbox "New" [invalid]
+          - text: New
+          - checkbox "Sale" [invalid]
+          - text: Sale
+          - checkbox "Eco" [invalid]
+          - text: Eco"
+      `);
+      expect(await descriptionOf(labels)).toMatchInlineSnapshot(`"This field must have a value."`);
+      expect(new URL(page.url()).pathname).toBe('/admin/collections/samples/new');
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await tick(labels, 'Eco');
+      await form.getByRole('button', { name: 'Save' }).click();
+      await form.getByRole('button', { name: 'Publish' }).waitFor();
+      const id = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+      expect(await read(id)).toMatchObject({ labels: ['eco'] });
+      await done(admin);
+    });
+  });
+
   describe('in Croatian', () => {
     test('a decimal is typed with the comma of Croatian and sent with a point; a point is said at the field and nothing is sent (ADR 0166)', async () => {
       const admin = await open('/admin/collections/samples/new?locale=hr', { locale: 'hr-HR' });

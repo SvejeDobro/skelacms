@@ -117,6 +117,8 @@ export const hr: Texts<'hr'> = {
     maxLength: 'Ovo je dulje nego što polje dopušta.',
     pattern: 'Ovo nije napisano onako kako polje traži.',
     option: 'Ovo nije jedan od izbora polja.',
+    listDuplicate: 'Ovaj izbor je poslan dvaput.',
+    listMaxItems: 'Odabrano je više nego što polje ima izbora.',
     format: 'Ovo nije napisano onako kako polje traži.',
     formatSlug: 'Slug ima mala slova, znamenke i po jednu crticu između njih, i ništa drugo.',
     formatDate: 'Ovo nije datum iz kalendara.',

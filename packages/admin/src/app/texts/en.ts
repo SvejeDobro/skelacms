@@ -112,6 +112,8 @@ export const en: Texts<'en'> = {
     maxLength: 'This is longer than the field allows.',
     pattern: 'This is not written the way the field asks for.',
     option: 'This is not one of the choices of the field.',
+    listDuplicate: 'This choice was sent twice.',
+    listMaxItems: 'More was chosen than the field has choices.',
     format: 'This is not written the way the field asks for.',
     formatSlug:
       'A slug has lowercase letters, digits and single hyphens between them, and nothing else.',
