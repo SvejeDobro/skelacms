@@ -27,8 +27,9 @@ export const integerData: DataPart<'integer'> = {
           },
         ],
   isSafeTypeChange: () => false,
+  listOf: () => undefined,
   members: undefined,
-  canBeIndexed: true,
+  indexMethod: () => 'btree',
   notStorable: () => undefined,
   emptyStringIsNoValue: false,
   checkWrite: (name, field, value) => {
@@ -63,6 +64,7 @@ export const integerData: DataPart<'integer'> = {
     comparedAs: 'bound',
     selectedAs: 'stored',
     canBeEmpty: true,
+    isList: false,
     parts: undefined,
   },
 };

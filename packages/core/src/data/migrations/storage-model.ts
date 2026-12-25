@@ -3,6 +3,7 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import { compositeOrder } from '../../schema/composite-names.ts';
 import type { FieldDefinition } from '../../schema/field-definition.ts';
 import { compareText } from '../compare-text.ts';
+import type { IndexMethod } from '../field-types/data-part.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
 import type { ConfigProblem } from '../../schema/validation/config-problem.ts';
 import {
@@ -251,16 +252,18 @@ function checkName(
 }
 
 /**
- * Whether `index: true` on the field is built in this slice (ADR 0100): a
- * field that is not localized, of a type whose part says so. Anything else
- * with `index: true` is refused by name where the tables are built.
+ * What `index: true` on the field builds in this slice (ADR 0100, 0182),
+ * or undefined when it builds nothing: a field that is not localized, of a
+ * type whose part names a method. Anything else with `index: true` is
+ * refused by name where the tables are built.
  */
+function indexMethodOf(field: FieldDefinition): IndexMethod | undefined {
+  if (field.index !== true || field.localized === true) return undefined;
+  return withDataPart(field, (part, one) => part.indexMethod(one));
+}
+
 function isIndexable(field: FieldDefinition): boolean {
-  return (
-    field.index === true &&
-    field.localized !== true &&
-    withDataPart<boolean>(field, (part) => part.canBeIndexed)
-  );
+  return indexMethodOf(field) !== undefined;
 }
 
 function storageOf(collectionId: string, name: string, field: FieldDefinition): FieldStorage {
@@ -303,7 +306,18 @@ function storageOf(collectionId: string, name: string, field: FieldDefinition): 
   // Two indexes, because empty values come last in both directions (ADR
   // 0076) and one index cannot be read both ways for that. Each ends with
   // the id, the last key of every sort.
-  if (isIndexable(field)) {
+  const method = indexMethodOf(field);
+  if (method === 'gin') {
+    // One index over the list itself: it answers what a filter asks of the
+    // elements, and orders nothing (ADR 0182).
+    indexes.push({
+      name: OBJECT_NAMES.gin(collectionId, field.id),
+      isUnique: false,
+      columns: [column],
+      order: 'ascending',
+      method: 'gin',
+    });
+  } else if (method === 'btree') {
     indexes.push(
       {
         name: OBJECT_NAMES.ascending(collectionId, field.id),
@@ -402,7 +416,8 @@ function compositesOf(
     const fields = resolve(entry.fields);
     if (fields === undefined) return;
     const unserved = fields.find(
-      (one) => !withDataPart<boolean>(one.field, (part) => part.canBeIndexed),
+      // Only an order takes part in an index of a collection (ADR 0157, 0182).
+      (one) => withDataPart(one.field, (part, field) => part.indexMethod(field)) !== 'btree',
     );
     if (unserved !== undefined) {
       notSupported(

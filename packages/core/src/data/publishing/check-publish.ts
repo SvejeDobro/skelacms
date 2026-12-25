@@ -1,10 +1,10 @@
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
-import type { FieldValue, ScalarValue } from '../value-kind.ts';
+import type { FieldValue, ListValue, ScalarValue } from '../value-kind.ts';
 import { checkStored, problemAt, type WriteProblem } from '../writes/check-write.ts';
 import { fieldValue } from '../writes/written-document.ts';
 
-/** The values of one row, by column, each of one of the kinds a column holds or nothing. */
-export type StoredRow = Readonly<Record<string, ScalarValue | null>>;
+/** The values of one row, by column, each of one of the kinds a column holds, a list of such, or nothing. */
+export type StoredRow = Readonly<Record<string, ScalarValue | ListValue | null>>;
 
 export interface PublishToCheck {
   readonly collection: CollectionDefinition;
@@ -88,8 +88,9 @@ export function checkPublish(publish: PublishToCheck): CheckedPublish {
       }
       return;
     }
-    const found = checkStored(name, field, value);
-    if (found !== undefined) problems.push(problemAt(name, found, where));
+    for (const found of checkStored(name, field, value)) {
+      problems.push(problemAt(name, found, where));
+    }
   };
 
   // What is checked is the value of a field, joined from its columns as a

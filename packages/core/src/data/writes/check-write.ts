@@ -4,6 +4,7 @@ import type { CollectionDefinition } from '../../schema/collection-definition.ts
 import type { FieldDefinition } from '../../schema/field-definition.ts';
 import { MAX_TEXT_BYTES } from '../../schema/field-rules.ts';
 import { fieldRules } from '../../schema/writable-fields.ts';
+import type { ListOf } from '../field-types/data-part.ts';
 import { withDataPart } from '../field-types/data-parts.ts';
 import { FORBIDDEN_KEYS, isPlainObject, shownKey } from '../shown-key.ts';
 import {
@@ -11,7 +12,10 @@ import {
   hasKind,
   type JsonValue,
   KIND_IN_WORDS,
+  MAX_LIST_ITEMS,
   type ObjectValue,
+  type ValueByKind,
+  type ValueKind,
 } from '../value-kind.ts';
 import type { Found, WriteRule } from './write-rule.ts';
 
@@ -28,6 +32,12 @@ import type { Found, WriteRule } from './write-rule.ts';
  * surrogates; then the part of the field type, with lengths, ranges,
  * options and formats, and a pattern last. A check that fails ends the
  * checks of that value.
+ *
+ * For a field whose value is a list (ADR 0180): that it is a list; an
+ * empty one is no value; its count, against the number the part of the
+ * type names, before any element is read; each element by its kind, as
+ * above; then the part of the type, with a list whose elements are all of
+ * their kind. A problem of an element is at its position.
  *
  * Security-critical. The rules it keeps:
  * - only writable fields of the definition are accepted, and an unknown key
@@ -161,17 +171,18 @@ export function checkWrite(write: WriteToCheck): CheckedWrite {
       const raw: unknown = input[name];
       if (
         raw === null ||
-        (raw === '' && withDataPart(field, (part) => part.emptyStringIsNoValue))
+        (raw === '' && withDataPart(field, (part) => part.emptyStringIsNoValue)) ||
+        isEmptyList(field, raw)
       ) {
         // An empty text is no value (ADR 0097): it is stored as null, and
         // clears as null does. Only the empty string; nothing is trimmed.
+        // So is the empty list of a field that holds a list (ADR 0180).
         value = null;
       } else {
         const result = checkValue(name, field, raw);
-        if ('rule' in result) {
-          problems.push(
-            problemAt(name, result, field.localized === true ? { locale: write.locale } : {}),
-          );
+        if ('found' in result) {
+          const where = field.localized === true ? { locale: write.locale } : {};
+          for (const found of result.found) problems.push(problemAt(name, found, where));
           continue;
         }
         value = result.value;
@@ -262,42 +273,124 @@ export function checkStored(
   name: string,
   field: FieldDefinition,
   value: FieldValue,
-): Found | undefined {
+): readonly Found[] {
   // What a row holds has the kind of its field, or the program is at fault:
   // that is no problem of the document, and is not reported as one.
-  if (!withDataPart(field, (part) => hasKind(part.kind, value))) {
+  if (!hasKind(kindOfValue(field), value)) {
     throw new TypeError('The database returned a value of another kind than its field has.');
   }
   const result = checkValue(name, field, value);
-  return 'rule' in result ? result : undefined;
+  return 'found' in result ? result.found : [];
 }
+
+/**
+ * The kind of a value of a field: of its type, or `list` for a field that
+ * holds a list of values of that kind (ADR 0180).
+ */
+export function kindOfValue(field: FieldDefinition): ValueKind {
+  return withDataPart<ValueKind>(field, (part, one) =>
+    part.listOf(one) === undefined ? part.kind : 'list',
+  );
+}
+
+/** Whether a value is the empty list of a field that holds a list: no value (ADR 0180). */
+function isEmptyList(field: FieldDefinition, raw: unknown): boolean {
+  return hasKind('list', raw) && raw.length === 0 && kindOfValue(field) === 'list';
+}
+
+/** What a check of a value gives: what is wrong with it, or the value with the kind of its field. */
+type CheckedValue = { readonly found: readonly Found[] } | { readonly value: FieldValue };
 
 /**
  * One value against its field, in the fixed order. `raw` is what was sent:
  * nothing about it is known. What comes back is the problem, or the value
  * with the kind of the field.
  */
-function checkValue(
-  name: string,
-  field: FieldDefinition,
-  raw: unknown,
-): Found | { readonly value: FieldValue } {
-  return withDataPart<Found | { readonly value: FieldValue }>(field, (part, one) => {
-    // The kind first. Nothing is converted: a value of another kind would
-    // otherwise be turned into the type of the column by the database
-    // driver, without a word.
-    if (!hasKind(part.kind, raw)) {
-      return { rule: 'type', message: `"${name}" takes ${KIND_IN_WORDS[part.kind]} or null.` };
-    }
-    if (hasKind('text', raw)) {
-      const found = checkText(name, raw);
-      if (found !== undefined) return found;
-    }
-    if ((hasKind('object', raw) || hasKind('json', raw)) && holdsForbiddenKey(raw)) {
-      return { rule: 'forbiddenKey', message: `"${name}" holds a key that is never accepted.` };
-    }
-    return part.checkWrite(name, one, raw) ?? { value: raw };
+function checkValue(name: string, field: FieldDefinition, raw: unknown): CheckedValue {
+  return withDataPart<CheckedValue>(field, (part, one) => {
+    const list = part.listOf(one);
+    if (list !== undefined) return checkList(name, part.kind, list, raw);
+    const found = ((): Found | undefined => {
+      // The kind first. Nothing is converted: a value of another kind would
+      // otherwise be turned into the type of the column by the database
+      // driver, without a word.
+      if (!hasKind(part.kind, raw)) {
+        return { rule: 'type', message: `"${name}" takes ${KIND_IN_WORDS[part.kind]} or null.` };
+      }
+      if (hasKind('text', raw)) {
+        const wrong = checkText(name, raw);
+        if (wrong !== undefined) return wrong;
+      }
+      if ((hasKind('object', raw) || hasKind('json', raw)) && holdsForbiddenKey(raw)) {
+        return { rule: 'forbiddenKey', message: `"${name}" holds a key that is never accepted.` };
+      }
+      return part.checkWrite(name, one, raw);
+    })();
+    if (found !== undefined) return { found: [found] };
+    // Narrowed above: without a problem the value is of the kind.
+    if (!hasKind(part.kind, raw))
+      throw new TypeError('A checked value is of the kind of its field.');
+    return { value: raw };
   });
+}
+
+/**
+ * A value of a field that holds a list (plan repository, ADR 0180), in
+ * the fixed order: that it is a list; its count, before any element is
+ * read; each element by its kind; then the part of the type. The empty
+ * list never comes here: it is no value.
+ *
+ * What comes back on success is a list of its own, never the one that was
+ * sent: nothing a caller still holds is what gets bound.
+ */
+function checkList<Kind extends ValueKind>(
+  name: string,
+  kind: Kind,
+  list: ListOf<ValueByKind[Kind]>,
+  raw: unknown,
+): CheckedValue {
+  if (list.most > MAX_LIST_ITEMS) {
+    throw new TypeError(`No list holds more than ${MAX_LIST_ITEMS} elements.`);
+  }
+  if (kind !== 'text' && kind !== 'number' && kind !== 'boolean') {
+    throw new TypeError('The elements of a list are of a kind a column holds.');
+  }
+  if (!hasKind('list', raw)) {
+    return { found: [{ rule: 'type', message: `"${name}" takes a list or null.` }] };
+  }
+  if (raw.length > list.most) {
+    return {
+      found: [
+        {
+          rule: 'maxItems',
+          message: `"${name}" takes at most ${list.most} ${list.most === 1 ? 'element' : 'elements'}.`,
+        },
+      ],
+    };
+  }
+  const found: Found[] = [];
+  const elements: ValueByKind[Kind][] = [];
+  // By position and not by what the list holds: a list from a hook may
+  // have places with nothing in them, and each is a place of another kind.
+  for (let position = 0; position < raw.length; position += 1) {
+    const element: unknown = raw[position];
+    if (!hasKind(kind, element)) {
+      found.push({
+        rule: 'type',
+        at: [position],
+        message: `Element ${position} of "${name}" is not ${KIND_IN_WORDS[kind]}.`,
+      });
+      continue;
+    }
+    const wrong = hasKind('text', element)
+      ? checkText(`Element ${position} of ${name}`, element)
+      : undefined;
+    if (wrong !== undefined) found.push({ ...wrong, at: [position] });
+    else elements.push(element);
+  }
+  if (found.length > 0) return { found };
+  const refused = list.checkWrite(name, elements);
+  return refused.length > 0 ? { found: refused } : { value: elements };
 }
 
 /**

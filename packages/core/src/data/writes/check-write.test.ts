@@ -624,8 +624,8 @@ describe('the kind of a value (ADR 0154)', () => {
   test('what a row holds is of the kind of its field, or the program is at fault', () => {
     const { count, title } = notes.fields;
     if (count === undefined || title === undefined) throw new Error('no field');
-    expect(checkStored('count', count, 5)).toBeUndefined();
-    expect(checkStored('count', count, 5000)).toMatchObject({ rule: 'max' });
+    expect(checkStored('count', count, 5)).toEqual([]);
+    expect(checkStored('count', count, 5000)).toMatchObject([{ rule: 'max' }]);
     expect(() => checkStored('count', count, '5')).toThrow(TypeError);
     expect(() => checkStored('title', title, 5)).toThrow(TypeError);
   });

@@ -154,7 +154,9 @@ describe('a field without a value is NULL in the database', () => {
 
   test('every type that takes "unique" is here with "unique", so its empty value meets the constraint', () => {
     for (const type of TYPES) {
-      expect('unique' in EMPTY_FIELDS[type], type).toBe(VALIDATION_PARTS[type].takesUnique);
+      expect('unique' in EMPTY_FIELDS[type], type).toBe(
+        VALIDATION_PARTS[type].takesUnique(EMPTY_FIELDS[type]),
+      );
     }
   });
 

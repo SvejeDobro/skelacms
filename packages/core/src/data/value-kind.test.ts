@@ -77,7 +77,11 @@ describe('what a row holds', () => {
     expect(stored('5')).toBe('5');
     expect(stored(false)).toBe(false);
     expect(stored(null)).toBeNull();
-    expect(() => stored([true])).toThrow(TypeError);
+    // A column of a list holds values a column could hold by itself (ADR 0181).
+    expect(stored(['a', 'b'])).toEqual(['a', 'b']);
+    expect(() => stored([['a']])).toThrow(TypeError);
+    expect(() => stored([{}])).toThrow(TypeError);
+    expect(() => stored(['a', null])).toThrow(TypeError);
     expect(() => stored({})).toThrow(TypeError);
   });
 });

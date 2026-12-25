@@ -52,6 +52,7 @@ export const moneyData: DataPart<'money'> = {
       { rule: 'together', columns: [column, currency] },
     ];
   },
+  listOf: () => undefined,
   members: {
     list: [
       { name: 'amount', type: 'amountPart', suffix: null },
@@ -74,7 +75,7 @@ export const moneyData: DataPart<'money'> = {
   isSafeTypeChange: () => false,
   // Only a field with one currency takes `index`: the config validator
   // refuses it on any other (ADR 0149).
-  canBeIndexed: true,
+  indexMethod: () => 'btree',
   notStorable: () => undefined,
   emptyStringIsNoValue: false,
   // The members first, each in turn, then the limits of the field. A key
@@ -166,6 +167,7 @@ export const moneyData: DataPart<'money'> = {
     comparedAs: 'bound',
     selectedAs: 'stored',
     canBeEmpty: true,
+    isList: false,
     parts: {
       // Both or neither: the table holds no row with one (`together`), and
       // a value is never guessed from half of it.
@@ -219,6 +221,7 @@ export const amountRead: ReadPart<'text'> = {
   comparedAs: 'wholeNumber',
   selectedAs: 'asText',
   canBeEmpty: true,
+  isList: false,
   parts: undefined,
 };
 
@@ -237,5 +240,6 @@ export const currencyRead: ReadPart<'text'> = {
   comparedAs: 'bound',
   selectedAs: 'stored',
   canBeEmpty: true,
+  isList: false,
   parts: undefined,
 };

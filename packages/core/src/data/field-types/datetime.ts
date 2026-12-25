@@ -29,8 +29,9 @@ export const datetimeData: DataPart<'datetime'> = {
           },
         ],
   isSafeTypeChange: () => false,
+  listOf: () => undefined,
   members: undefined,
-  canBeIndexed: true,
+  indexMethod: () => 'btree',
   notStorable: () => undefined,
   emptyStringIsNoValue: false,
   checkWrite: (name, field, value) => {
@@ -64,6 +65,7 @@ export const datetimeData: DataPart<'datetime'> = {
     comparedAs: 'bound',
     selectedAs: 'asTime',
     canBeEmpty: true,
+    isList: false,
     parts: undefined,
   },
 };

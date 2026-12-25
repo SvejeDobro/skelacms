@@ -164,6 +164,37 @@ describe('what stops it, in order', () => {
   });
 });
 
+describe('a change of "multiple" on a field that exists (ADR 0181, 0183)', () => {
+  const OPTIONS = [{ value: 'web' }, { value: 'print' }];
+  const one = articlesWith({
+    ...ARTICLE_FIELDS,
+    channel: { id: 'fld_aaaaaaaa', type: 'enum', options: OPTIONS },
+  });
+  const several = articlesWith({
+    ...ARTICLE_FIELDS,
+    channel: { id: 'fld_aaaaaaaa', type: 'enum', multiple: true, options: OPTIONS },
+  });
+  const firstOf = (collection: unknown): Files => [
+    ...pending(plan([collection], locked([[collection]]), [], 'create_articles')).files,
+  ];
+
+  test.each([
+    ['from one option to a list', one, several, 'text', 'text[]'],
+    ['from a list to one option', several, one, 'text[]', 'text'],
+  ])('%s: no migration is written, and the problem says which column and which types', (_name, from, to, was, becomes) => {
+    const result = refused(plan([to], locked([[from], [to]]), firstOf(from)));
+
+    expect(result.configProblems).toEqual([]);
+    expect(result.migrationProblems.map((problem) => [problem.code, problem.subject])).toEqual([
+      [ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED, 'content.articles.channel'],
+      [ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED, 'published.articles.channel'],
+    ]);
+    expect(result.migrationProblems[0]?.message).toBe(
+      `The column "channel" would change its type from ${was} to ${becomes}. No field type says that this change keeps every stored value as it is, so no migration is written for it.`,
+    );
+  });
+});
+
 describe('a drop is written only for a retired id', () => {
   const retiredLock = locked([[ARTICLES], [withoutBody]], [BODY_ID]);
 

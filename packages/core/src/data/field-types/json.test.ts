@@ -572,7 +572,14 @@ describe('a problem names the field and the rule, and nothing of the value (ADR 
 describe('what the database is given and what is read from it (ADR 0174)', () => {
   test('one column, read as text and parsed where the value is made', () => {
     expect(columnsOfField('payload', PAYLOAD)).toEqual([
-      { column: 'payload', member: null, kind: 'text', isJsonText: true, selectedAs: 'asText' },
+      {
+        column: 'payload',
+        member: null,
+        kind: 'text',
+        isJsonText: true,
+        isList: false,
+        selectedAs: 'asText',
+      },
     ]);
     expect(fieldValue('payload', PAYLOAD, { payload: '{"b": 1, "a": [true, null]}' })).toEqual({
       b: 1,

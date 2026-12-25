@@ -19,6 +19,10 @@ export type WriteRule =
   | 'pattern'
   /** Not one of the options of an enum. */
   | 'option'
+  /** A list with more elements than its field takes (plan repository, ADR 0180). */
+  | 'maxItems'
+  /** An element a list already holds, where its field takes each once (ADR 0181). */
+  | 'duplicate'
   /** Not the format of the field: a slug, a date. */
   | 'format'
   | 'min'

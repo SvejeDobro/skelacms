@@ -694,9 +694,11 @@ describe('the migration of the collections of this repository', () => {
       'content.articles',
       'content.articles__locales',
       'content.samples',
+      'content.samples__locales',
       'published.articles',
       'published.articles__locales',
       'published.samples',
+      'published.samples__locales',
     ]);
     // A second run compares the catalog with the committed snapshot.
     expect((await migrate(committed())).migrations).toEqual([]);

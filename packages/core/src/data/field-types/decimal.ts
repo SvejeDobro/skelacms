@@ -54,8 +54,9 @@ export const decimalData: DataPart<'decimal'> = {
   // More digits after the point, and as many before it or more: no row
   // refuses and no stored value changes (ADR 0164).
   isSafeTypeChange: (from, to) => numericHoldsEveryValueOf(from, to),
+  listOf: () => undefined,
   members: undefined,
-  canBeIndexed: true,
+  indexMethod: () => 'btree',
   notStorable: () => undefined,
   emptyStringIsNoValue: false,
   checkWrite: (name, field, value) => {
@@ -114,6 +115,7 @@ export const decimalData: DataPart<'decimal'> = {
     comparedAs: 'numeric',
     selectedAs: 'asText',
     canBeEmpty: true,
+    isList: false,
     parts: undefined,
   },
 };
