@@ -120,6 +120,8 @@ export interface Texts<Language extends UiLanguage> {
   readonly no: string;
   /** Under a private field: what "private" means for the editor. */
   readonly privateField: string;
+  /** The same in a collection without drafts, where nothing is published and a save may be public at once (ADR 0186). */
+  readonly privateFieldWithoutDrafts: string;
   /** Under a time: the zone it is shown and typed in, `{zone}` (`ZONE`). */
   readonly timeZoneHint: string;
   /** The same on a day the zone has two offsets: `{offset}` (`OFFSET`) is that of the value. */

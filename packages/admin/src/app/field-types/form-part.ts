@@ -62,6 +62,12 @@ export function sentencesOf(placed: readonly PlacedProblem[]): string[] {
 export interface ControlProps<Type extends FieldType> {
   readonly field: FieldDescriptionByType[Type];
   readonly shared: ControlValue;
+  /**
+   * The sentence a control says under a private field. The form chooses it
+   * by the collection: where nothing is published, "never published" would
+   * say nothing true.
+   */
+  readonly privateNote: string;
   /** The locale of the content being edited. */
   readonly locale: string;
   /** The time zone of the project: the zone every time is shown and typed in (ADR 0163). */

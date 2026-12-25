@@ -38,7 +38,7 @@ function read(typed: string, field: Field) {
 // amount is "no value", whatever the choice of currency shows, so the
 // choice made over an empty amount lives in the control until there is an
 // amount to go with it.
-function MoneyControl({ field, shared, texts, language }: ControlProps<'money'>) {
+function MoneyControl({ field, shared, privateNote, texts, language }: ControlProps<'money'>) {
   const { value, onChange, label, requiredMark, placed } = shared;
   const [first] = field.currencies;
   const held = value === '' ? undefined : divided(value);
@@ -65,7 +65,7 @@ function MoneyControl({ field, shared, texts, language }: ControlProps<'money'>)
       ? '…'
       : withSignsExchanged(toMainUnits(amount, currency.decimals) ?? '…', sign);
   const hints = [
-    ...(field.private ? [texts.privateField] : []),
+    ...(field.private ? [privateNote] : []),
     ...(currency === undefined
       ? []
       : [

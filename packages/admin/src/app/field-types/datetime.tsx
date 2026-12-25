@@ -8,11 +8,11 @@ import { textAsTyped } from './text-as-typed.ts';
 // the API, an instant in UTC; the control shows and takes it as a local
 // time of the project's zone and names the zone, never that of the browser.
 export const datetimeForm: FormPart<'datetime'> = {
-  control: ({ field, shared, texts, timeZone }) => {
+  control: ({ field, shared, privateNote, texts, timeZone }) => {
     // A browser that does not know the zone shows and takes UTC, and says so.
     const zone = shownZone(timeZone);
     const hints = [
-      ...(field.private ? [texts.privateField] : []),
+      ...(field.private ? [privateNote] : []),
       ...(zone === timeZone ? [] : [texts.timeZoneUnknown.replace(ZONE, () => timeZone)]),
     ];
     return (

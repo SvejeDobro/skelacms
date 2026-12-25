@@ -36,6 +36,7 @@ function show(texts: typeof en, labelOfField: (name: string) => string): HTMLEle
           onChange: () => undefined,
           placed: [],
         },
+        privateNote: texts.privateField,
         locale: 'en',
         timeZone: 'Europe/Zagreb',
         texts,

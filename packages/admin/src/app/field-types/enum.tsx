@@ -26,7 +26,7 @@ const valuesOf = (field: Field): string[] => field.options.map((option) => optio
 // and the server knows the option. It is kept, after the options the page
 // knows and in the order it was loaded, unless the editor unchecks it. It
 // stays on the page then, so that it can be checked again.
-function EnumListControl({ field, shared, texts, label }: ControlProps<'enum'>) {
+function EnumListControl({ field, shared, privateNote, label }: ControlProps<'enum'>) {
   const options = valuesOf(field);
   const checked = elementsOf(shared.value);
   const unknown = unknownOf([...elementsOf(shared.saved), ...checked], options);
@@ -50,7 +50,7 @@ function EnumListControl({ field, shared, texts, label }: ControlProps<'enum'>) 
         shared.onChange(listAsText(values, options, unknown));
       }}
       {...(shared.requiredMark === undefined ? {} : { requiredMark: shared.requiredMark })}
-      {...(field.private ? { description: texts.privateField } : {})}
+      {...(field.private ? { description: privateNote } : {})}
       problems={[...new Set(problems)]}
     />
   );
@@ -58,14 +58,14 @@ function EnumListControl({ field, shared, texts, label }: ControlProps<'enum'>) 
 
 export const enumForm: FormPart<'enum'> = {
   control: (props) => {
-    const { field, shared, texts, label } = props;
+    const { field, shared, privateNote, texts, label } = props;
     return field.multiple === true ? (
       <EnumListControl {...props} />
     ) : (
       <Picker
         {...shared}
         problems={sentencesOf(shared.placed)}
-        {...(field.private ? { description: texts.privateField } : {})}
+        {...(field.private ? { description: privateNote } : {})}
         options={[
           { value: '', label: texts.notChosen },
           ...field.options.map((option) => ({

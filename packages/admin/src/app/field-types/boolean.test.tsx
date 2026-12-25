@@ -37,6 +37,7 @@ function show(
       {booleanForm.control({
         field: described,
         shared: { label: 'Done', value, saved, onChange, placed: [] },
+        privateNote: en.privateField,
         locale: 'en',
         timeZone: 'Europe/Zagreb',
         texts: en,

@@ -6,9 +6,9 @@ import { sentencesOf, type FormPart } from './form-part.ts';
 const WHOLE = /^-?(?:0|[1-9][0-9]{0,15})$/;
 
 export const integerForm: FormPart<'integer'> = {
-  control: ({ field, shared, texts }) => {
+  control: ({ field, shared, privateNote }) => {
     const hints = [
-      ...(field.private ? [texts.privateField] : []),
+      ...(field.private ? [privateNote] : []),
       ...(field.min === undefined && field.max === undefined
         ? []
         : [`${field.min ?? '…'} – ${field.max ?? '…'}`]),
