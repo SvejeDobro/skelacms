@@ -112,6 +112,61 @@ describe('the fields a query may name', () => {
     expect([...readableFields(settled, 'published').keys()]).toEqual([]);
   });
 
+  // ADR 0186, 0187: one that is delivered has views in "published", and
+  // the list reads their columns as it reads those of a table.
+  test('a collection without drafts that is delivered: in published its public fields, the id and the two times', () => {
+    const delivered: CollectionDefinition = { ...notes, drafts: false, delivery: true };
+    const fields = readableFields(delivered, 'published');
+
+    expect([...fields.keys()].sort()).toEqual([
+      '_createdAt',
+      '_updatedAt',
+      'content',
+      'id',
+      'status',
+      'title',
+    ]);
+    // No publish, so no time of one; and no private field, localized or not.
+    for (const name of ['_publishedAt', '_version', 'internalNotes', 'secretCode']) {
+      expect(fields.get(name), name).toBeUndefined();
+    }
+    expect(fields.get('title')).toMatchObject({ column: 'title', localized: true });
+    expect(fields.get('content')).toMatchObject({ column: 'content', localized: false });
+    expect(fields.get('_createdAt')).toEqual({
+      name: '_createdAt',
+      column: '_created_at',
+      type: 'time',
+      localized: false,
+    });
+    // The working perspective is what it is without the option.
+    expect([...readableFields(delivered, 'working').keys()].sort()).toEqual(
+      [...readableFields(notes, 'working').keys()].sort(),
+    );
+  });
+
+  test('"delivery: false" is no delivery: no field at all in published', () => {
+    const kept: CollectionDefinition = { ...notes, drafts: false, delivery: false };
+    expect([...readableFields(kept, 'published').keys()]).toEqual([]);
+  });
+
+  test('a delivered collection whose localized fields are all private has no localized field in published', () => {
+    const delivered: CollectionDefinition = {
+      ...notes,
+      drafts: false,
+      delivery: true,
+      fields: Object.fromEntries(Object.entries(notes.fields).filter(([name]) => name !== 'title')),
+    };
+    const fields = [...readableFields(delivered, 'published').values()];
+    expect(fields.map((field) => field.name).sort()).toEqual([
+      '_createdAt',
+      '_updatedAt',
+      'content',
+      'id',
+      'status',
+    ]);
+    expect(fields.some((field) => field.localized)).toBe(false);
+  });
+
   test('a collection the migration engine has no tables for cannot be read', () => {
     expect(() => readableFields({ ...notes, branchable: true }, 'working')).toThrow(
       expect.objectContaining({ code: 'DB_MIGRATION_NOT_SUPPORTED' }) as Error,

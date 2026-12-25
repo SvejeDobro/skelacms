@@ -63,9 +63,34 @@ describe('the test collection without drafts (ADR 0185)', () => {
   });
 });
 
+// ADR 0186: a collection without drafts that is delivered is read in
+// "published", and its document there has no time of a publish.
+describe('a collection without drafts, in the published state', () => {
+  test('a document has its id and its two times, and no time of a publish, no status and no version', () => {
+    type Subscriber = ReadDocument<typeof subscribers, 'published'>;
+    expectTypeOf<Subscriber['id']>().toEqualTypeOf<string>();
+    expectTypeOf<Subscriber['_createdAt']>().toEqualTypeOf<string>();
+    expectTypeOf<Subscriber['_updatedAt']>().toEqualTypeOf<string>();
+    expectTypeOf<Subscriber>().not.toHaveProperty('_publishedAt');
+    expectTypeOf<Subscriber>().not.toHaveProperty('_status');
+    expectTypeOf<Subscriber>().not.toHaveProperty('_version');
+  });
+
+  test('a private field is not in it, and a public one is', () => {
+    type Subscriber = ReadDocument<typeof subscribers, 'published'>;
+    expectTypeOf<Subscriber>().not.toHaveProperty('email');
+    expectTypeOf<Subscriber['name']>().toEqualTypeOf<string>();
+  });
+});
+
 describe('a collection whose type does not say whether it has drafts', () => {
   test('may have a status', () => {
     type Any = ReadDocument<CollectionDefinition, 'working'>;
     expectTypeOf<Any['_status']>().toEqualTypeOf<DocumentStatus | undefined>();
+  });
+
+  test('may have a time of a publish in the published state', () => {
+    type Any = ReadDocument<CollectionDefinition, 'published'>;
+    expectTypeOf<Any['_publishedAt']>().toEqualTypeOf<string | undefined>();
   });
 });
