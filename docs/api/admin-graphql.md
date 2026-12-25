@@ -1,6 +1,6 @@
 # The admin API over GraphQL
 
-The admin API reads and writes the **working** state of a project. Over GraphQL it is `POST /admin/api/graphql`. Until authentication exists it is mounted in development only, like the admin API over REST.
+The admin API reads and writes the **working** state of a project. Over GraphQL it is `POST /admin/api/graphql`. Until authentication exists it is mounted in development only, like [the admin API over REST](admin-rest.md).
 
 The request, the media types, the limits of an operation and the shape of an error are those of the delivery path, described in [delivery.md](delivery.md#graphql). This page says what is different.
 
