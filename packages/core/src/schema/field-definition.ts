@@ -5,6 +5,17 @@ export type LocalizedText = Readonly<Record<string, string>>;
  * When a field must have a value.
  * - `true`: checked on publish in collections with drafts, on save otherwise.
  * - `'always'`: also checked when a draft is saved.
+ *
+ * A localized field is required in the default locale of the project.
+ *
+ * **A save is asked about the document it leaves, not only about what was
+ * sent** (plan repository, ADR 0191). So when this is turned on for a
+ * field that documents already have empty, every update of such a
+ * document is refused until the field is filled, also an update that
+ * sends other fields only. `db generate` reports nothing, because the
+ * tables do not change. Find the documents first, with the filter
+ * `{ "<field>": { "null": true } }` on a list (in the default locale for
+ * a localized field), and fill them.
  */
 export type Required = boolean | 'always';
 

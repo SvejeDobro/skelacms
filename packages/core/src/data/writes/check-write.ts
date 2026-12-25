@@ -23,7 +23,10 @@ import type { Found, WriteRule } from './write-rule.ts';
  * What a write accepts (plan repository, ADR 0058, 0059, 0061).
  *
  * This is the one place that decides whether the input of a create or an
- * update is acceptable. It reads nothing and writes nothing. The rules of
+ * update is acceptable. It reads nothing and writes nothing. What an
+ * update cannot know from its input, that the row it leaves has a value
+ * for every field that is required on a save, `requiredOnRow` below says
+ * from the row (ADR 0191); the update reads it. The rules of
  * each field come from one list (`fieldRules`, ADR 0068), which is also
  * what the JSON Schemas of a document are made from.
  *
@@ -245,6 +248,8 @@ function checkRequired(
 
   // A localized field is required in the default locale (ADR 0059).
   if (field.localized === true && write.locale !== write.defaultLocale) {
+    // What an update in another locale sent says nothing of the default
+    // one: that is asked on the row it leaves (`requiredOnRow`, ADR 0191).
     if (write.operation === 'update') return undefined;
     return {
       locale: write.defaultLocale,
@@ -262,6 +267,91 @@ function checkRequired(
       ? empty || (value === undefined && !('defaultFrom' in field))
       : empty;
   return missing ? { locale: write.locale, message: `"${name}" is required.` } : undefined;
+}
+
+/** Whether a collection has a localized field that must have a value when the document is saved. */
+export function hasRequiredLocalizedField(collection: CollectionDefinition): boolean {
+  return Object.values(collection.fields).some(
+    (field) => field.localized === true && requiredOnSave(collection, field),
+  );
+}
+
+/** The row an update left, for the check of `required` (plan repository, ADR 0191). */
+export interface RowLeft {
+  readonly collection: CollectionDefinition;
+  /** The locale the update wrote. */
+  readonly locale: string;
+  readonly defaultLocale: string;
+  /**
+   * The value of every field as the document holds it after the update: a
+   * field of the main table from its row, a localized field from the row
+   * of the **default** locale.
+   */
+  readonly values: Readonly<Record<string, FieldValue | null>>;
+  /** The names of the fields the update wrote, after the hooks. */
+  readonly written: ReadonlySet<string>;
+}
+
+/**
+ * The fields that must have a value when the document is saved and have
+ * none in the row an update left (plan repository, ADR 0191).
+ *
+ * The check of a write sees what was sent. This one sees the row, so a
+ * field that was not sent and was empty before is found too: a row written
+ * before `required` was turned on, or before the default locale changed.
+ *
+ * Only that a value is there is asked. No other rule of the field is
+ * applied to a value that was not sent. A localized field is asked for in
+ * the default locale, whichever locale the update wrote (ADR 0059).
+ *
+ * The problem is the one a field that is sent empty gets: the rule
+ * `required`, at the field, with the default locale for a localized one.
+ * Its message says that the document lacks the value, and whether the
+ * update sent it.
+ */
+export function requiredOnRow(row: RowLeft): WriteProblem[] {
+  const problems: WriteProblem[] = [];
+  for (const [name, field] of Object.entries(row.collection.fields)) {
+    if (!requiredOnSave(row.collection, field)) continue;
+    const value = row.values[name];
+    if (value !== null && value !== undefined) continue;
+
+    const localized = field.localized === true;
+    const lacks = localized
+      ? `"${name}" is required in the default locale, "${row.defaultLocale}", and the document has no value for it there.`
+      : `"${name}" is required, and the document has no value for it.`;
+    const because =
+      localized && row.locale !== row.defaultLocale
+        ? `This update wrote the locale "${row.locale}": save a value in "${row.defaultLocale}" first.`
+        : row.written.has(name)
+          ? 'This update leaves it empty.'
+          : 'This update did not send one.';
+    problems.push({
+      field: name,
+      fieldPath: [name],
+      ...(localized ? { locale: row.defaultLocale } : {}),
+      rule: 'required',
+      message: `${lacks} ${because}`,
+    });
+  }
+  return problems;
+}
+
+/**
+ * The error an update fails with when the row it left lacks a required
+ * value (plan repository, ADR 0191). The code and the details are those of
+ * a refused write; only the sentence differs, since nothing that was sent
+ * need be at fault.
+ */
+export function rowRefused(
+  collection: CollectionDefinition,
+  problems: readonly WriteProblem[],
+): CmsError {
+  return new CmsError(
+    ERROR_CODES.VALIDATION_FAILED,
+    `A document of "${collection.name}" was not saved: it would be left without ${problems.length} required ${problems.length === 1 ? 'value' : 'values'}.`,
+    { details: { collection: collection.name, problems } },
+  );
 }
 
 /**
