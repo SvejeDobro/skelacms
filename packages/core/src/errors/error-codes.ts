@@ -79,6 +79,8 @@ export const ERROR_CODES = {
   CONFIG_PRIVATE_DEFAULT_SORT: 'CONFIG_PRIVATE_DEFAULT_SORT',
   /** `defaultSort` names a text a list cannot be sorted by: a `text` field without a `maxLength` of at most 200, or an enum with a longer value. */
   CONFIG_DEFAULT_SORT_NOT_SORTABLE: 'CONFIG_DEFAULT_SORT_NOT_SORTABLE',
+  /** A collection with drafts says `delivery` (ADR 0186): refused whatever its value, since such a collection is delivered by publishing. */
+  CONFIG_DELIVERY_WITH_DRAFTS: 'CONFIG_DELIVERY_WITH_DRAFTS',
   /** `titleField` names a private field, and the title of a document is shown wherever the document is. */
   CONFIG_PRIVATE_TITLE_FIELD: 'CONFIG_PRIVATE_TITLE_FIELD',
   /** `titleField` names a field of a type whose value is no line of text to read a document by: a json field. */
