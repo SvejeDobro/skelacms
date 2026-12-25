@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type RunningServer, startTestServer } from './testing/running-server.ts';
+import { withoutRequestIds } from './testing/without-request-ids.ts';
 
 // No answer and no line of the log repeats a value a client sent (plan
 // repository, ADR 0110, 0124). The reason is the log and whatever stores
@@ -51,7 +52,10 @@ async function leaksOf(cases: readonly Sent[]): Promise<string[]> {
       ['headers', headers],
       ['log', log],
     ] as const) {
-      if (MARKS.some((mark) => text.includes(mark))) leaks.push(`${sent.name}: in the ${where}`);
+      // Without the random ids of the requests: one of the marks is digits
+      // alone, which an id may hold.
+      const said = withoutRequestIds(text);
+      if (MARKS.some((mark) => said.includes(mark))) leaks.push(`${sent.name}: in the ${where}`);
     }
   }
   return leaks;
