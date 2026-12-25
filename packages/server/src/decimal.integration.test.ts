@@ -46,6 +46,14 @@ const listed = (answer: Answer): unknown[] =>
     (answer.body.data as Record<string, { items: { weight: unknown }[] } | undefined>)['samples']
       ?.items ?? []
   ).map((sample) => sample.weight);
+/**
+ * What an answer says, without the id of its request. The id is random and
+ * no word of the server: it may hold any three hexadecimal digits in a row,
+ * "1e3" among them, and a test that looked for a sent value in it failed
+ * once in a hundred runs.
+ */
+const saidBy = (answer: Answer): string =>
+  JSON.stringify(answer.body, (key, value: unknown) => (key === 'requestId' ? undefined : value));
 const total = async (): Promise<number> =>
   ((await server.call(`${SAMPLES}?limit=100`)).body.data as unknown[]).length;
 
@@ -119,7 +127,7 @@ describe('REST', () => {
       expect(answer.body.code).toBe('VALIDATION_FAILED');
       expect(problems(answer)).toEqual([`weight: ${rule}`]);
       // An error never repeats a value that was sent.
-      expect(JSON.stringify(answer.body)).not.toContain(JSON.stringify(value).slice(1, -1));
+      expect(saidBy(answer)).not.toContain(JSON.stringify(value).slice(1, -1));
       expect(await total()).toBe(before);
     },
   );
@@ -269,7 +277,7 @@ describe('GraphQL', () => {
       const [error] = answer.body.errors ?? [];
       expect(error?.extensions.code).toBe('VALIDATION_FAILED');
       expect(JSON.stringify(error?.extensions)).toContain(`"rule":"${rule}"`);
-      expect(JSON.stringify(answer.body)).not.toContain(JSON.stringify(value).slice(1, -1));
+      expect(saidBy(answer)).not.toContain(JSON.stringify(value).slice(1, -1));
       expect(await total()).toBe(before);
     },
   );
