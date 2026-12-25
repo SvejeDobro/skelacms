@@ -633,13 +633,16 @@ describe('db generate', () => {
   });
 
   test('what the engine cannot express is refused by name, not approximated', async () => {
-    writeCollection('notes', notes(TITLE).replace('drafts: true', 'drafts: false'));
+    writeCollection(
+      'notes',
+      notes(TITLE).replace('drafts: true,', 'drafts: true,\n  branchable: true,'),
+    );
     await lock();
 
     const result = await generate();
 
     expect(result.code).toBe(1);
-    expect(result.err).toContain('drafts');
+    expect(result.err).toContain('branchable');
     expect(result.err).toContain('No migration was written.');
     expect(migrationFiles()).toEqual([]);
   });
@@ -1123,7 +1126,7 @@ describe('the collections of this repository', () => {
     expect(err).toEqual([]);
     expect(code).toBe(0);
     expect(out).toEqual([
-      '2 collections checked. src/testing/schema.lock.json is up to date, and so are the 9 migrations in src/testing/migrations.',
+      '3 collections checked. src/testing/schema.lock.json is up to date, and so are the 10 migrations in src/testing/migrations.',
     ]);
   });
 });

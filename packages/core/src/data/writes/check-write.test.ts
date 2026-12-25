@@ -4,6 +4,7 @@ import { CmsError } from '../../errors/cms-error.ts';
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import type { FieldDefinitions } from '../../schema/field-definition.ts';
 import { articles } from '../../testing/collections/articles/collection.ts';
+import { subscribers } from '../../testing/collections/subscribers/collection.ts';
 import {
   checkStored,
   checkWrite,
@@ -419,6 +420,53 @@ describe('required', () => {
     expect(problems({ day: null }, { collection: notes, operation: 'update' })).toEqual([
       'day: required',
     ]);
+  });
+
+  // ADR 0185: there is no later moment to check it at, so "required: true"
+  // is checked as "required: 'always'" is, by the same code. The test
+  // collection without drafts has one such field in the main table
+  // ("email"), one localized ("greeting"), and "name" with 'always'.
+  describe('in the test collection without drafts, "true" and "always" are one rule', () => {
+    const one = { name: 'Ana', email: 'ana@example.test', list: 'press', greeting: 'Bok' };
+    const of = { collection: subscribers };
+    const update = { ...of, operation: 'update' as const };
+
+    test('a create without them names each', () => {
+      expect(problems({}, of).sort()).toEqual([
+        'email: required',
+        'greeting[hr]: required',
+        'list: required',
+        'name: required',
+      ]);
+      expect(problems(one, of)).toEqual([]);
+    });
+
+    test('an update that clears one is refused, for "true" as for "always"', () => {
+      expect(problems({ email: null }, update)).toEqual(['email: required']);
+      expect(problems({ email: '' }, update)).toEqual(['email: required']);
+      expect(problems({ name: null }, update)).toEqual(['name: required']);
+      expect(problems({ greeting: null }, update)).toEqual(['greeting[hr]: required']);
+    });
+
+    // The check of a write sees what was sent, and not the row. A field
+    // that is required and was not sent is not looked at: an update of
+    // another field goes through also when the row has no value for it,
+    // for "true" exactly as for "always".
+    test('an update that does not send a required field is not asked about it', () => {
+      expect(problems({ note: 'x' }, update)).toEqual([]);
+      expect(problems({}, update)).toEqual([]);
+    });
+
+    test('the localized one is required in the default locale only', () => {
+      const en = { locale: 'en', defaultLocale: 'hr' };
+      // A document is created in the default locale first, whatever is sent.
+      expect(problems(one, { ...of, ...en })).toEqual(['greeting[hr]: required']);
+      // In another locale an update may leave it out, or clear it.
+      expect(problems({ note: 'x' }, { ...update, ...en })).toEqual([]);
+      expect(problems({ greeting: null }, { ...update, ...en })).toEqual([]);
+      // A field of the main table is required in every locale of a write.
+      expect(problems({ email: null }, { ...update, ...en })).toEqual(['email: required']);
+    });
   });
 
   describe('on a localized field it holds in the default locale', () => {

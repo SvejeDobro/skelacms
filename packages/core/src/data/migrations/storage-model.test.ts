@@ -10,6 +10,7 @@ import {
   tableOf,
 } from './testing/storage-fixtures.ts';
 import { buildStorageModel } from './storage-model.ts';
+import { subscribers } from '../../testing/collections/subscribers/collection.ts';
 
 describe('the storage model of articles', () => {
   const model = modelOf(ARTICLES);
@@ -308,19 +309,76 @@ describe('what a field means for storage', () => {
   });
 });
 
-describe('what the migration engine cannot express yet is refused by name', () => {
-  test('a collection without drafts', () => {
-    const { model, problems } = buildStorageModel([articlesWith(ARTICLE_FIELDS, { drafts: false })]);
-    expect(model).toBeUndefined();
-    expect(problems).toEqual([
-      expect.objectContaining({
-        collection: 'articles',
-        path: 'drafts',
-        code: ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED,
-      }),
+describe('a collection without drafts (ADR 0185)', () => {
+  const model = modelOf(subscribers);
+
+  test('has one table and its locale table, in "content", and nothing in "published"', () => {
+    expect(model.tables.map((table) => `${table.schema}.${table.name}`)).toEqual([
+      'content.subscribers',
+      'content.subscribers__locales',
     ]);
   });
 
+  test('the table has the system columns of a working table, and none of a published state', () => {
+    expect(columnNamesOf(tableOf(model, 'content', 'subscribers'))).toEqual([
+      'id',
+      '_created_at',
+      '_created_by',
+      '_updated_at',
+      '_updated_by',
+      '_version',
+      // Private, and in the one table there is.
+      'email',
+      'list',
+      'name',
+      'note',
+    ]);
+    for (const table of model.tables) {
+      expect(columnNamesOf(table).filter((name) => name.startsWith('_published'))).toEqual([]);
+    }
+  });
+
+  test('the same fields with drafts differ in the two columns of the published state alone', () => {
+    const names = (drafts: boolean) =>
+      columnNamesOf(
+        tableOf(modelOf(articlesWith(ARTICLE_FIELDS, { drafts })), 'content', 'articles'),
+      );
+    expect(names(true).filter((name) => !names(false).includes(name))).toEqual([
+      '_published_at',
+      '_published_version',
+    ]);
+    expect(names(false).filter((name) => !names(true).includes(name))).toEqual([]);
+  });
+
+  test('only the admin role is granted anything', () => {
+    for (const table of model.tables) {
+      expect(table.grants.map((grant) => grant.role)).toEqual(['admin']);
+    }
+  });
+
+  test('the indexes are those of a working table: the two system times, and no "_published_at"', () => {
+    expect(
+      tableOf(model, 'content', 'subscribers').indexes.map((index) => [
+        index.columns.join(','),
+        index.isUnique,
+      ]),
+    ).toEqual([
+      ['_created_at,id', false],
+      // The "unique" of the collection, with its private field (ADR 0190).
+      ['list,email', true],
+      ['_updated_at,id', false],
+    ]);
+  });
+
+  test('a private field in a "unique" of the collection: one index, where the rows are', () => {
+    const found = model.tables.flatMap((table) =>
+      table.indexes.filter((index) => index.isUnique).map((index) => `${table.schema}.${index.name}`),
+    );
+    expect(found).toEqual([expect.stringMatching(/^content\.col_9qs3a9df_[0-9a-f]{12}_key$/)]);
+  });
+});
+
+describe('what the migration engine cannot express yet is refused by name', () => {
   test.each([
     ['text', { code: { id: 'fld_aaaaaaaa', type: 'text', index: true } }, 'type "text"'],
     [
@@ -382,11 +440,10 @@ describe('what the migration engine cannot express yet is refused by name', () =
   });
 
   test('one bad collection gives no model for any', () => {
-    const other = articlesWith(ARTICLE_FIELDS, {
-      name: 'orders',
-      id: 'col_bbbbbbbb',
-      drafts: false,
-    });
+    const other = {
+      ...articlesWith(ARTICLE_FIELDS, { name: 'orders', id: 'col_bbbbbbbb' }),
+      branchable: true,
+    };
     expect(buildStorageModel([ARTICLES, other]).model).toBeUndefined();
   });
 });

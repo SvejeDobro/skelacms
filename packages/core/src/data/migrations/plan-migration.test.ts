@@ -137,10 +137,10 @@ describe('what stops it, in order', () => {
   });
 
   test('what the engine cannot express yet', () => {
-    const withoutDrafts = { ...ARTICLES, drafts: false };
-    const result = refused(plan([withoutDrafts], locked([[withoutDrafts]]), []));
+    const withBranches = { ...ARTICLES, branchable: true };
+    const result = refused(plan([withBranches], locked([[withBranches]]), []));
     expect(result.configProblems.length).toBeGreaterThan(0);
-    expect(JSON.stringify(result.configProblems)).toContain('drafts');
+    expect(JSON.stringify(result.configProblems)).toContain('branchable');
   });
 
   test('migration files that are not a whole chain', () => {
@@ -161,6 +161,52 @@ describe('what stops it, in order', () => {
     });
     const result = refused(plan([retyped], locked([[ARTICLES], [retyped]]), FIRST));
     expect(result.migrationProblems[0]?.code).toBe(ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED);
+  });
+});
+
+describe('a change of "drafts" on a collection that has a table (ADR 0185)', () => {
+  const settled = { ...ARTICLES, drafts: false };
+  const FIRST_SETTLED: Files = [
+    ...pending(plan([settled], locked([[settled]]), [], 'create_articles')).files,
+  ];
+
+  test('from drafts to none: refused before any SQL, by one problem that says what changed', () => {
+    const result = refused(plan([settled], locked([[ARTICLES], [settled]]), FIRST));
+    expect(result.configProblems).toEqual([]);
+    expect(result.migrationProblems.map((problem) => [problem.code, problem.subject])).toEqual([
+      [ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED, ARTICLES.id],
+    ]);
+    expect(result.migrationProblems[0]?.message).toContain(
+      `The collection ${ARTICLES.id} ("articles") had drafts and has none now.`,
+    );
+    expect(result.migrationProblems[0]?.message).toContain('Leave "drafts" as it was.');
+  });
+
+  test('from none to drafts: refused the same way', () => {
+    const result = refused(plan([ARTICLES], locked([[settled], [ARTICLES]]), FIRST_SETTLED));
+    expect(result.configProblems).toEqual([]);
+    expect(result.migrationProblems.map((problem) => [problem.code, problem.subject])).toEqual([
+      [ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED, ARTICLES.id],
+    ]);
+    expect(result.migrationProblems[0]?.message).toContain(
+      `The collection ${ARTICLES.id} ("articles") had no drafts and has them now.`,
+    );
+  });
+
+  // The other differences of the two models (a table of "published" that
+  // is gone, two system columns, every public field that seems to have
+  // become private) follow from the one change, and are not said.
+  test('nothing else is reported beside it, also when a field changed with it', () => {
+    const both = { ...withTeaser, drafts: false };
+    const result = refused(plan([both], locked([[ARTICLES], [both]]), FIRST));
+    expect(result.migrationProblems).toHaveLength(1);
+  });
+
+  test('a collection without drafts that stays one is changed like any other', () => {
+    const more = { ...withTeaser, drafts: false };
+    const next = pending(plan([more], locked([[settled], [more]]), FIRST_SETTLED));
+    expect(next.files[0].content).toContain('ALTER TABLE "content"."articles__locales" ADD COLUMN "teaser"');
+    expect(next.files[0].content).not.toContain('"published"');
   });
 });
 

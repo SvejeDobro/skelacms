@@ -1408,10 +1408,13 @@ describe('constraints and indexes over several fields', () => {
     expect(found(withOptions(options))).toEqual([expected]);
   });
 
-  // ADR 0157 refuses it always. Whether a collection without drafts may
-  // do it is for the ADR on views to decide.
-  test('a private field in a unique is refused in a collection without drafts too', () => {
-    expect(found(withOptions({ unique: [{ fields: ['supplier', 'cost'] }] }, false))).toEqual([
+  // ADR 0190: a collection without drafts has one table, so the reason of
+  // ADR 0157 (the constraint must hold in "published" too) is absent there.
+  // With drafts it stays refused: the table above holds that case.
+  test('a private field in a unique is accepted in a collection without drafts, and refused with them', () => {
+    const options = { unique: [{ fields: ['supplier', 'cost'] }] };
+    expect(found(withOptions(options, false))).toEqual([]);
+    expect(found(withOptions(options, true))).toEqual([
       'unique[0].fields[1]: CONFIG_PRIVATE_UNIQUE_FIELD',
     ]);
   });
@@ -1478,7 +1481,11 @@ describe('two entries that would get one name in the database', () => {
   const check = (nameOf?: Parameters<typeof checkComposites>[2]): string[] => {
     const problems: string[] = [];
     checkComposites(
-      { id: 'col_aaaaaaaa', unique: [{ fields: ['a', 'b'] }, { fields: ['b', 'c'] }] },
+      {
+        id: 'col_aaaaaaaa',
+        drafts: true,
+        unique: [{ fields: ['a', 'b'] }, { fields: ['b', 'c'] }],
+      },
       {
         fields,
         fieldNames: [...fields.keys()],

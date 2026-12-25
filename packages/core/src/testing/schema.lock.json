@@ -26,6 +26,28 @@
       },
       "retiredFields": {}
     },
+    "col_9qs3a9df": {
+      "name": "subscribers",
+      "hash": "v1:sha256:6030ae0834c59f93ae3c8d4b8e623c597a33578fe8b8968ba4fb1b65d71e33f1",
+      "fields": {
+        "fld_2q64e4rc": {
+          "name": "list"
+        },
+        "fld_6cjvkbns": {
+          "name": "note"
+        },
+        "fld_95i8any7": {
+          "name": "email"
+        },
+        "fld_nhbz27az": {
+          "name": "greeting"
+        },
+        "fld_vntnd9yh": {
+          "name": "name"
+        }
+      },
+      "retiredFields": {}
+    },
     "col_m67jtviq": {
       "name": "samples",
       "hash": "v1:sha256:9043cc93c0b73ec280318c38b799e7be8ca3e9d01b34e11eef174ebb05138e42",

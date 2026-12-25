@@ -102,8 +102,18 @@ describe('the fields a query may name', () => {
     }
   });
 
+  // ADR 0185: the list comes from the storage model of the perspective,
+  // and such a collection has nothing in "published".
+  test('a collection without drafts: every field in working, and no field at all in published', () => {
+    const settled = { ...notes, drafts: false };
+    expect([...readableFields(settled, 'working').keys()].sort()).toEqual(
+      [...readableFields(notes, 'working').keys()].sort(),
+    );
+    expect([...readableFields(settled, 'published').keys()]).toEqual([]);
+  });
+
   test('a collection the migration engine has no tables for cannot be read', () => {
-    expect(() => readableFields({ ...notes, drafts: false }, 'working')).toThrow(
+    expect(() => readableFields({ ...notes, branchable: true }, 'working')).toThrow(
       expect.objectContaining({ code: 'DB_MIGRATION_NOT_SUPPORTED' }) as Error,
     );
   });

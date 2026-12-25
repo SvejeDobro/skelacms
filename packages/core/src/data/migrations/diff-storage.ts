@@ -260,6 +260,37 @@ const hasForeignKey = (table: StorageTable): boolean =>
   table.constraints.some((constraint) => constraint.kind === 'foreignKey');
 
 /**
+ * The collections whose main table is in "content" in both models and in
+ * "published" in one of them only: "drafts" changed (ADR 0185). A model
+ * holds a table in "published" exactly for a collection with drafts.
+ */
+function draftsChanges(before: StorageModel, after: StorageModel): MigrationProblem[] {
+  const mainTables = (model: StorageModel, schema: StorageSchema) =>
+    new Map(
+      model.tables
+        .filter((table) => table.schema === schema && !isLocaleTable(table))
+        .map((table) => [collectionIdOf(table), table]),
+    );
+  const publishedBefore = mainTables(before, 'published');
+  const publishedAfter = mainTables(after, 'published');
+  const contentBefore = mainTables(before, 'content');
+  const problems: MigrationProblem[] = [];
+  for (const [collectionId, table] of mainTables(after, 'content')) {
+    if (!contentBefore.has(collectionId)) continue;
+    const had = publishedBefore.has(collectionId);
+    if (had === publishedAfter.has(collectionId)) continue;
+    problems.push({
+      code: ERROR_CODES.DB_MIGRATION_NOT_SUPPORTED,
+      subject: collectionId,
+      message: had
+        ? `The collection ${collectionId} ("${table.name}") had drafts and has none now. Each of its documents has a working state and may have a published one, and making one state of the two is a migration of data, which the migration engine does not write. Leave "drafts" as it was.`
+        : `The collection ${collectionId} ("${table.name}") had no drafts and has them now. Which of its documents are published would have to be decided and copied, which is a migration of data the migration engine does not write. Leave "drafts" as it was.`,
+    });
+  }
+  return problems;
+}
+
+/**
  * Computes the operations that turn one storage model into another
  * (plan repository, ADR 0050).
  *
@@ -271,7 +302,9 @@ const hasForeignKey = (table: StorageTable): boolean =>
  * `isSafeTypeChange` says it may (ADR 0164). Refused, each with a problem:
  * every other change of a column's type, a change of the columns of a field, a field that moves between
  * the main and the locale table ("localized"), a field that becomes private
- * or stops being private, and a rename to a name that is in use.
+ * or stops being private, and a rename to a name that is in use. A
+ * collection that got drafts or lost them is refused before all of these,
+ * with that one problem and no other (ADR 0185).
  */
 export function diffStorageModels(
   before: StorageModel,
@@ -285,6 +318,15 @@ export function diffStorageModels(
 
   const beforeById = new Map(before.tables.map((table) => [tableId(table), table]));
   const afterById = new Map(after.tables.map((table) => [tableId(table), table]));
+
+  // --- A collection that got drafts, or lost them (ADR 0185) ---
+  //
+  // Said first and alone: everything else the two models differ in for such
+  // a collection (a table of "published" that is gone, columns of the
+  // published state, every field that seems to have changed "private")
+  // follows from this one change, and would bury it.
+  const changedDrafts = draftsChanges(before, after);
+  if (changedDrafts.length > 0) return { problems: changedDrafts, operations: [] };
 
   // --- Fields that changed in a way no migration is written for ---
 
