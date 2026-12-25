@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { type Answer, type RunningServer, startTestServer } from './testing/running-server.ts';
+import { withoutRequestIds } from './testing/without-request-ids.ts';
 
 // A json field over HTTP (plan repository, ADR 0151, 0174 to 0176, 0178),
 // on the server as the command starts it: an object or a list through REST
@@ -315,7 +316,8 @@ describe('a literal of the scalar JSON (ADR 0176)', () => {
       expect(error.extensions).toMatchObject({ code: 'VALIDATION_FAILED', rule: 'document' });
     }
     // No refusal repeats a value: not the text, not the name, not the number (ADR 0167).
-    const whole = JSON.stringify(answer.body);
+    // Without the random id of the request, which may hold the digits.
+    const whole = withoutRequestIds(JSON.stringify(answer.body));
     for (const mark of [MARK, MARK_NAME, '73407341']) expect(whole).not.toContain(mark);
     expect(await total()).toBe(before);
     const start =
@@ -394,7 +396,7 @@ describe('a literal of the scalar JSON (ADR 0176)', () => {
     // The key is a name the client wrote in the document, which stays (ADR 0167).
     expect(answer.body.errors?.[0]?.message).toBe('There can be only one input field named "k".');
     expect(JSON.stringify(answer.body)).not.toContain(MARK);
-    expect(JSON.stringify(answer.body)).not.toContain('73407341');
+    expect(withoutRequestIds(JSON.stringify(answer.body))).not.toContain('73407341');
     expect(await total()).toBe(before);
   });
 

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { type ApiMount, buildServer } from './build-server.ts';
 import { LIMITS } from './http-baseline.ts';
 import { captureLog } from './testing/capture.ts';
+import { withoutRequestIds } from './testing/without-request-ids.ts';
 
 // The parser of a body (plan repository, ADR 0175, 0178), through the
 // server as it is built: the limit of the size, then the scan of the text,
@@ -99,7 +100,8 @@ describe.each(['/api/echo', '/admin/api/echo'])(
         expect(response.body['code']).toBe('VALIDATION_FAILED');
         expect(refusal(response)).toEqual([['body', 'number']]);
         expect(handled).toBe(0);
-        for (const text of [response.text, out.text()]) {
+        // Without the random ids of the requests, which may hold "1e400".
+        for (const text of [response.text, out.text()].map(withoutRequestIds)) {
           expect(text).not.toContain(number);
           expect(text).not.toContain(MARKER);
         }
