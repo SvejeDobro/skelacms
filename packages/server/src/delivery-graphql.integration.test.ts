@@ -356,6 +356,12 @@ describe('introspection of the delivery schema (ADR 0123)', () => {
         'SampleSortField',
         'SlugFilter',
         'SortDirection',
+        // A collection without drafts that is delivered (ADR 0186). The one that is not, "subscribers", has no type.
+        'Store',
+        'StoreFilter',
+        'StoreList',
+        'StoreSort',
+        'StoreSortField',
         'String',
         'TextFilter',
         'TimeFilter',

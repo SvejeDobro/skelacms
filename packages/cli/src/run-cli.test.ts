@@ -647,6 +647,106 @@ describe('db generate', () => {
     expect(migrationFiles()).toEqual([]);
   });
 
+  // ADR 0186, 0188: what a migration makes public is said twice, in the
+  // same words: at the top of the SQL, and by the command that wrote it.
+  describe('a migration that makes something public', () => {
+    const NOTE = "    note: { id: 'fld_nnnnnnnn', type: 'text' },";
+    const PRIVATE_NOTE = "    note: { id: 'fld_nnnnnnnn', type: 'text', private: true },";
+    /** The notes collection without drafts; `more` stands after "drafts: false,". */
+    const settled = (fields: string, more = ''): string =>
+      notes(fields).replace('drafts: true,', `drafts: false,${more}`);
+    const DELIVERED = '\n  delivery: true,';
+
+    /** The sentences the command printed. */
+    const printed = (out: string): string[] =>
+      out.split('\n').filter((line) => line.startsWith('Public from this migration on'));
+    /** The sentences at the top of a migration: its comment, without the mark of a comment. */
+    const said = (file: string): string[] =>
+      readFileSync(migrationPath(file), 'utf8')
+        .split('\n')
+        .filter((line) => line.startsWith('-- Public from this migration on'))
+        .map((line) => line.slice('-- '.length));
+    const sqlOf = (file: string): string => readFileSync(migrationPath(file), 'utf8');
+    const change = async (text: string, name: string): Promise<Run> => {
+      writeCollection('notes', text);
+      await lock();
+      const result = await generate('--name', name);
+      expect(result.err).toBe('');
+      expect(result.code).toBe(0);
+      return result;
+    };
+
+    test('"delivery" turned on, off and on again, and "private" both ways: the command prints what the SQL begins with', async () => {
+      const created = await change(settled(`${TITLE}\n${PRIVATE_NOTE}`), 'create');
+      expect(printed(created.out)).toEqual([]);
+      expect(sqlOf('0001_create.sql')).not.toContain('VIEW');
+
+      // Every row that was saved becomes public with this migration.
+      const on = await change(settled(`${TITLE}\n${PRIVATE_NOTE}`, DELIVERED), 'deliver');
+      expect(printed(on.out)).toEqual([
+        'Public from this migration on: every row of content.notes, through published.notes, with the columns id, _created_at, _updated_at, title.',
+      ]);
+      expect(said('0002_deliver.sql')).toEqual(printed(on.out));
+      expect(sqlOf('0002_deliver.sql')).toContain(
+        'CREATE VIEW "published"."notes" AS SELECT "id", "_created_at", "_updated_at", "title" FROM "content"."notes";',
+      );
+
+      // A field that stops being private: one column, in every row.
+      const shown = await change(settled(`${TITLE}\n${NOTE}`, DELIVERED), 'show_note');
+      expect(printed(shown.out)).toEqual([
+        'Public from this migration on: the column note of content.notes, through published.notes, in every row.',
+      ]);
+      expect(said('0003_show_note.sql')).toEqual(printed(shown.out));
+
+      // A field that becomes private makes nothing public, and nothing is said.
+      const hidden = await change(settled(`${TITLE}\n${PRIVATE_NOTE}`, DELIVERED), 'hide_note');
+      expect(printed(hidden.out)).toEqual([]);
+      expect(said('0004_hide_note.sql')).toEqual([]);
+      expect(sqlOf('0004_hide_note.sql')).toContain('DROP VIEW "published"."notes";');
+      expect(sqlOf('0004_hide_note.sql')).not.toContain('"note" FROM');
+
+      // Turned off: the view goes, and that is no loss of data.
+      const off = await change(settled(`${TITLE}\n${PRIVATE_NOTE}`), 'withdraw');
+      expect(printed(off.out)).toEqual([]);
+      expect(off.out).not.toContain('drop a column or a table');
+      expect(sqlOf('0005_withdraw.sql')).toContain('DROP VIEW "published"."notes";');
+      expect(sqlOf('0005_withdraw.sql')).not.toContain('CREATE VIEW');
+      expect(sqlOf('0005_withdraw.sql')).not.toContain('Destructive');
+
+      // And on again: said again, since it is public again.
+      const again = await change(settled(`${TITLE}\n${PRIVATE_NOTE}`, DELIVERED), 'deliver_again');
+      expect(printed(again.out)).toEqual(printed(on.out));
+      expect(said('0006_deliver_again.sql')).toEqual(printed(again.out));
+      expect((await check()).code).toBe(0);
+    });
+
+    test('a collection that is delivered from its first migration: nothing was there before, and nothing is said', async () => {
+      const created = await change(settled(`${TITLE}\n${PRIVATE_NOTE}`, DELIVERED), 'create');
+
+      expect(printed(created.out)).toEqual([]);
+      expect(said('0001_create.sql')).toEqual([]);
+      expect(sqlOf('0001_create.sql')).toContain('CREATE VIEW "published"."notes"');
+    });
+
+    test.each(['true', 'false'])(
+      '"delivery: %s" beside "drafts: true" is refused, and nothing is written',
+      async (value) => {
+        writeCollection(
+          'notes',
+          notes(TITLE).replace('drafts: true,', `drafts: true,\n  delivery: ${value},`),
+        );
+
+        const locked = await lock();
+        expect(locked.code).toBe(1);
+        expect(locked.err).toContain('CONFIG_DELIVERY_WITH_DRAFTS');
+        const result = await generate();
+        expect(result.code).toBe(1);
+        expect(result.err).toContain('CONFIG_DELIVERY_WITH_DRAFTS');
+        expect(migrationFiles()).toEqual([]);
+      },
+    );
+  });
+
   test('the name is checked, and belongs to this command only', async () => {
     writeCollection('notes', notes(TITLE));
     await lock();
@@ -1126,7 +1226,7 @@ describe('the collections of this repository', () => {
     expect(err).toEqual([]);
     expect(code).toBe(0);
     expect(out).toEqual([
-      '3 collections checked. src/testing/schema.lock.json is up to date, and so are the 10 migrations in src/testing/migrations.',
+      '4 collections checked. src/testing/schema.lock.json is up to date, and so are the 11 migrations in src/testing/migrations.',
     ]);
   });
 });

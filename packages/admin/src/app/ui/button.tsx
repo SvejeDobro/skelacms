@@ -13,6 +13,11 @@ export interface ButtonProps {
   readonly isDisabled?: boolean;
   /** `submit` inside a form that it sends. */
   readonly type?: 'button' | 'submit';
+  /**
+   * The id of an element that says what pressing the button means, where
+   * its text alone does not: a screen reader reads it after the name.
+   */
+  readonly describedBy?: string;
 }
 
 /**
@@ -26,6 +31,7 @@ export function Button({
   variant = 'secondary',
   isDisabled = false,
   type = 'button',
+  describedBy,
 }: ButtonProps) {
   return (
     <AriaButton
@@ -33,6 +39,7 @@ export function Button({
       data-variant={variant}
       isDisabled={isDisabled}
       type={type}
+      {...(describedBy === undefined ? {} : { 'aria-describedby': describedBy })}
       {...(onPress === undefined ? {} : { onPress })}
     >
       {children}

@@ -17,8 +17,9 @@ import {
 import { modelOf, withViews } from './testing/storage-fixtures.ts';
 
 // Views in the storage model and in a migration (plan repository, ADR
-// 0187, 0188), without a database. A model with a view is built by hand
-// (`withViews`): the option that asks for one comes with the delivery API.
+// 0186, 0187, 0188), without a database. A model with a view is the model
+// of a collection without drafts that says "delivery: true". The same
+// model written by hand (`withViews`) is what the builder is held to.
 
 const ID = 'col_aaaaaaaa';
 const NUMBER = 'fld_aaaaaaab';
@@ -49,9 +50,9 @@ const orders = (fields: FieldDefinitions = FIELDS, name = 'orders'): CollectionD
   drafts: false,
   fields,
 });
-/** The model of the collection, delivered: with its views. */
+/** The model of the collection, delivered: with its views, as the builder makes them. */
 const delivered = (fields: FieldDefinitions = FIELDS, name = 'orders'): StorageModel =>
-  withViews(modelOf(orders(fields, name)), orders(fields, name));
+  modelOf({ ...orders(fields, name), delivery: true });
 const without = (fields: FieldDefinitions = FIELDS, name = 'orders'): StorageModel =>
   modelOf(orders(fields, name));
 
@@ -144,6 +145,71 @@ describe('a view in the model (ADR 0187, 0188)', () => {
     for (const never of ['_version', '_created_by', '_updated_by', 'note', 'secret']) {
       expect(names).not.toContain(never);
     }
+  });
+
+  // ADR 0186: the option, and the builder that answers it. Until the option
+  // existed the views of these tests were written by hand; the builder is
+  // held to that hand, shape by shape.
+  test.each<[string, FieldDefinitions]>([
+    ['every kind of field', FIELDS],
+    ['no localized field', { number: FIELDS.number, note: FIELDS.note }],
+    ['every localized field private', leaving('title')],
+    ['every field private', { note: FIELDS.note, secret: FIELDS.secret }],
+    ['no field at all', {}],
+    [
+      'a field of two columns, public and private',
+      {
+        price: { id: 'fld_aaaaaaah', type: 'money', currencies: ['EUR', 'USD'] },
+        cost: { id: 'fld_aaaaaaai', type: 'money', currencies: ['EUR'], private: true },
+      },
+    ],
+  ])('the builder writes the views that were written by hand: %s', (_shape, fields) => {
+    const built = delivered(fields);
+    expect(built).toEqual(withViews(without(fields), orders(fields)));
+    // And nothing of a table is other than without the option.
+    expect(built.tables).toEqual(without(fields).tables);
+  });
+
+  test('a field of two columns is in a view with both or with neither', () => {
+    const [main] =
+      delivered({
+        price: { id: 'fld_aaaaaaah', type: 'money', currencies: ['EUR', 'USD'] },
+        cost: { id: 'fld_aaaaaaai', type: 'money', currencies: ['EUR'], private: true },
+      }).views ?? [];
+    expect(main?.columns.map((column) => column.name)).toEqual([
+      'id',
+      '_created_at',
+      '_updated_at',
+      'price',
+      'price_currency',
+    ]);
+  });
+
+  test('only "delivery: true" beside "drafts: false" gives a view', () => {
+    expect(modelOf({ ...orders(), delivery: false })).toEqual(without());
+    expect(without()).not.toHaveProperty('views');
+    expect(modelOf({ ...orders(), drafts: true })).not.toHaveProperty('views');
+    // As it could arrive past the validator, which refuses it: a collection
+    // with drafts has tables in "published", and never a view beside them.
+    const both = { ...orders(), drafts: true, delivery: true } as unknown as CollectionDefinition;
+    expect(modelOf(both)).toEqual(modelOf({ ...orders(), drafts: true }));
+  });
+
+  test('the views of several collections are in one order, by name', () => {
+    const second: CollectionDefinition = {
+      ...orders({ label: { id: 'fld_bbbbbbbb', type: 'text', localized: true, maxLength: 20 } }),
+      id: 'col_bbbbbbbb',
+      name: 'badges',
+      delivery: true,
+    };
+    const both = modelOf({ ...orders(), delivery: true }, second);
+    expect(both.views?.map((view) => view.name)).toEqual([
+      'badges',
+      'badges__locales',
+      'orders',
+      'orders__locales',
+    ]);
+    expect(modelOf(second, { ...orders(), delivery: true })).toEqual(both);
   });
 
   test('a collection whose localized fields are all private has no view of locales', () => {

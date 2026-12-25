@@ -638,11 +638,80 @@ describe('nothing public is derived from a private field', () => {
     ).toEqual([]);
   });
 
+  test('a collection without drafts that is delivered reaches "published": the same two are refused (ADR 0186)', () => {
+    const delivered = (more: Partial<CollectionDefinition>): CollectionDefinition =>
+      collection({
+        drafts: false,
+        delivery: true,
+        fields: {
+          secret: { ...secret, maxLength: 200 },
+          title: { id: 'fld_aaaaaaac', type: 'text', required: 'always', maxLength: 200 },
+        },
+        ...more,
+      });
+
+    expect(found(delivered({ titleField: 'secret' }))).toEqual([
+      'titleField: CONFIG_PRIVATE_TITLE_FIELD',
+    ]);
+    expect(found(delivered({ defaultSort: [{ field: 'secret', direction: 'asc' }] }))).toEqual([
+      'defaultSort[0].field: CONFIG_PRIVATE_DEFAULT_SORT',
+    ]);
+    // With a public title and a public order it is a valid definition.
+    expect(
+      found(
+        delivered({ titleField: 'title', defaultSort: [{ field: 'title', direction: 'asc' }] }),
+      ),
+    ).toEqual([]);
+    // "delivery: false" is the same as no "delivery": the collection is not public.
+    expect(
+      found(
+        delivered({
+          delivery: false,
+          titleField: 'secret',
+          defaultSort: [{ field: 'secret', direction: 'asc' }],
+        }),
+      ),
+    ).toEqual([]);
+  });
+
   test.each(['and', 'or', 'not'])('"%s" is a word of a filter and not a field name', (name) => {
     expect(found(withFields({ [name]: { id: 'fld_aaaaaaab', type: 'text' } }))).toEqual([
       `fields.${name}: CONFIG_RESERVED_NAME`,
     ]);
   });
+});
+
+describe('"delivery" is an option of a collection without drafts (ADR 0186)', () => {
+  /** As it could arrive from code that did not pass the compiler: the type has no "delivery" beside drafts. */
+  const withDrafts = (delivery: unknown): CollectionDefinition =>
+    ({ ...collection({ drafts: true }), delivery }) as unknown as CollectionDefinition;
+
+  test.each([true, false])('beside "drafts: true" it is refused, also as %s', (delivery) => {
+    expect(found(withDrafts(delivery))).toEqual(['delivery: CONFIG_DELIVERY_WITH_DRAFTS']);
+  });
+
+  test('the problem says what to do, and a collection with drafts that does not say it has none', () => {
+    const [problem] = validateCollections([withDrafts(false)], options);
+    expect(problem?.message).toBe(
+      '"delivery" is an option of a collection without drafts. This one has drafts, and the delivery API serves what was published of it. Remove "delivery".',
+    );
+    expect(found(collection({ drafts: true }))).toEqual([]);
+  });
+
+  test.each([true, false])('beside "drafts: false" it is valid, as %s', (delivery) => {
+    expect(found(collection({ drafts: false, delivery }))).toEqual([]);
+  });
+
+  test.each(['yes', 1, null, {}])(
+    'a value that is no true or false is refused by the shape: %j',
+    (delivery) => {
+      const definition = {
+        ...collection({ drafts: false }),
+        delivery,
+      } as unknown as CollectionDefinition;
+      expect(found(definition)).toEqual(['delivery: CONFIG_INVALID_OPTION_VALUE']);
+    },
+  );
 });
 
 describe('the default sort names only what a list can be sorted by', () => {

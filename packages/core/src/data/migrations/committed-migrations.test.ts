@@ -11,7 +11,8 @@ import { migrationBetween } from './testing/migration-chain.ts';
 // migrations of the test project (plan repository, ADR 0158; generated SQL
 // holds no comment, so it is said here): 0004 is a changed table, with
 // a CHECK that changes, a unique index over two fields and an index over
-// two fields. Each file is generated again here, from the snapshot of the
+// two fields, and 0011 creates a collection without drafts that is
+// delivered, with its two views (ADR 0186, 0187). Each file is generated again here, from the snapshot of the
 // migration before it to its own, and compared byte for byte. A change of
 // the generator that would write an applied migration differently fails
 // here, before it meets a database that holds the old text's checksum.
@@ -64,5 +65,26 @@ describe('the committed migrations of the test project', () => {
     expect(sql).toContain(
       'CREATE INDEX "col_m67jtviq_55f64c200854_idx" ON "content"."samples" ("kind", "count", "id");',
     );
+  });
+
+  test('the golden example of a view: named columns of one table, no private one, and SELECT for the delivery role, after every table', () => {
+    const sql =
+      files.find((file) => file.name === '0011_create_stores.sql')?.content.split('\n') ?? [];
+    const views = sql.filter((line) => line.includes('"published"'));
+
+    expect(views).toEqual([
+      'CREATE VIEW "published"."stores" AS SELECT "id", "_created_at", "_updated_at", "city", "name" FROM "content"."stores";',
+      'GRANT SELECT ON TABLE "published"."stores" TO {{skelacms:delivery}};',
+      'CREATE VIEW "published"."stores__locales" AS SELECT "_document_id", "_locale", "hours" FROM "content"."stores__locales";',
+      'GRANT SELECT ON TABLE "published"."stores__locales" TO {{skelacms:delivery}};',
+    ]);
+    // The private fields are columns of the tables, and of no view.
+    expect(sql.join('\n')).toMatch(/"contact" text/);
+    expect(sql.join('\n')).toMatch(/"briefing" text/);
+    expect(sql.findLastIndex((line) => /^(CREATE TABLE|CREATE INDEX|ALTER TABLE)/.test(line))).toBeLessThan(
+      sql.findIndex((line) => line.startsWith('CREATE VIEW')),
+    );
+    // Created with the collection, so nothing that was in the database becomes public: no sentence.
+    expect(sql.join('\n')).not.toContain('Public from this migration on');
   });
 });

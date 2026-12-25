@@ -12,7 +12,7 @@ import {
   migrationFileNames,
   readMigrations,
 } from './migration-file.ts';
-import { renderMigrationSql } from './migration-sql.ts';
+import { publicSentences, renderMigrationSql } from './migration-sql.ts';
 import { hashStorageModel } from './storage-hash.ts';
 import { buildStorageModel, EMPTY_STORAGE_MODEL } from './storage-model.ts';
 
@@ -60,6 +60,13 @@ export type MigrationPlan =
        * the SQL. A drop of a view is not one: it loses no data (ADR 0188).
        */
       readonly destructive: number;
+      /**
+       * What the migration makes public that was in the database before it,
+       * a sentence each (ADR 0188): the sentences of the comment at the top
+       * of the SQL, word for word. Empty for a migration that makes nothing
+       * public, and for a view that is created with its table.
+       */
+      readonly madePublic: readonly string[];
     };
 
 /** What a short name looks like: `add_teaser`. The same rule as in a file name. */
@@ -164,5 +171,6 @@ export function planMigration(input: PlanInput): MigrationPlan {
     destructive: diff.operations.filter(
       (operation) => operation.kind === 'dropColumn' || operation.kind === 'dropTable',
     ).length,
+    madePublic: publicSentences(diff.madePublic),
   };
 }

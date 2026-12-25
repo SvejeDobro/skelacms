@@ -65,6 +65,7 @@ const collectionOptions = {
     },
   ),
   drafts: flag,
+  delivery: Type.Optional(flag),
   versions: Type.Optional(
     Type.Union(
       [

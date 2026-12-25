@@ -55,6 +55,24 @@ export interface CollectionDefinition<
   readonly labels: { readonly singular: LocalizedText; readonly plural: LocalizedText };
   /** `true`: a working state and a published snapshot. `false`: one state only. */
   readonly drafts: Drafts;
+  /**
+   * `true`: **every save is public at once**, through the delivery API
+   * (plan repository, ADR 0186). Only a collection without drafts may say
+   * it. Such a collection has no publish, so nothing stands between a save
+   * and a reader: what the admin saved is what everybody reads, with every
+   * field that is not `private`. A save that changes a private field alone
+   * still moves the public `_updatedAt`, so a reader can see that
+   * something was saved, never what.
+   *
+   * Without it, or with `false`, the delivery API does not have the
+   * collection at all. Beside `drafts: true` the option is refused
+   * whatever its value: a collection with drafts is delivered by
+   * publishing.
+   *
+   * It is not the `delivery` of the project configuration, which holds the
+   * settings of the delivery API itself (`corsOrigins`).
+   */
+  readonly delivery?: Drafts extends true ? never : boolean;
   readonly versions?: false | VersionRetention;
   readonly branchable?: boolean;
   /** Field shown as the document's title in lists, relations and search. */

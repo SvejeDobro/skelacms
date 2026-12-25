@@ -470,6 +470,7 @@ describe('the description of the collections', () => {
         name: 'articles',
         labels: { singular: { en: 'Article' }, plural: { en: 'Articles' } },
         drafts: true,
+        delivery: false,
         titleField: 'title',
         defaultSort: [{ field: 'title', direction: 'asc' }],
         fields: [
@@ -523,7 +524,18 @@ describe('the description of the collections', () => {
     ['collections that are no list', { ...DESCRIPTION, collections: {} }],
     [
       'a collection without labels',
-      { ...DESCRIPTION, collections: [{ name: 'a', drafts: true, fields: [] }] },
+      { ...DESCRIPTION, collections: [{ name: 'a', drafts: true, delivery: false, fields: [] }] },
+    ],
+    [
+      'a collection that does not say whether a save is public at once',
+      {
+        ...DESCRIPTION,
+        collections: [{ ...DESCRIPTION.collections[0], delivery: undefined }],
+      },
+    ],
+    [
+      'a "delivery" that is no boolean',
+      { ...DESCRIPTION, collections: [{ ...DESCRIPTION.collections[0], delivery: 'true' }] },
     ],
     ['a field of a type this client does not know', field({ type: 'relation' })],
     ['a required that is neither a boolean nor "always"', field({ required: 'sometimes' })],

@@ -7,6 +7,7 @@ import {
   type PublishedContext,
   readDocument,
 } from '@skelacms/core';
+import { isReadIn } from '@skelacms/core/internal';
 import type { FastifyInstance } from 'fastify';
 
 import { readFromUrl, type Refuse } from './read-parameters.ts';
@@ -40,8 +41,10 @@ const ANONYMOUS: Actor = { kind: 'anonymous' };
 
 /**
  * The routes of the delivery API: a list, a search and one document for
- * each collection that reaches `published`. A collection without drafts
- * has no published state and so no route: its name is an unknown path.
+ * each collection that reaches `published`: one with drafts, and one
+ * without that says `delivery: true` (plan repository, ADR 0186). Any
+ * other collection has no route: its name is an unknown path, answered as
+ * a name no collection has.
  * The server mounts them under its prefix, behind the rate limit.
  */
 export function deliveryRoutes(options: DeliveryRoutesOptions): (scope: FastifyInstance) => void {
@@ -58,9 +61,9 @@ export function deliveryRoutes(options: DeliveryRoutesOptions): (scope: FastifyI
 
   return (scope) => {
     for (const collection of options.collections) {
-      // Until a definition can say otherwise, a collection reaches
-      // "published" when it has drafts (ADR 0074).
-      if (!collection.drafts) continue;
+      // The list a read takes its fields from says whether the collection
+      // is there (ADR 0074, 0186): no field in "published", no route.
+      if (!isReadIn(collection, 'published')) continue;
       const path = `/${collection.name}`;
 
       scope.get(path, async (request) => {

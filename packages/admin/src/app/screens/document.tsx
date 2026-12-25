@@ -8,7 +8,7 @@ import {
 } from '@skelacms/sdk';
 import { useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useBlocker, useNavigate } from '@tanstack/react-router';
-import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { useAdminClient } from '../data/admin-client-context.tsx';
 import { useDocument, useProject } from '../data/queries.ts';
@@ -538,6 +538,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
   const titleIsLocalized =
     fields.find((field) => field.name === collection.titleField)?.localized === true;
   const status = collection.drafts ? base?._status : undefined;
+  const saveNote = useId();
   const publishedAt = base?._publishedAt ?? undefined;
 
   return (
@@ -677,8 +678,19 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
           );
         })}
 
+        {/* A save of such a collection is public at once (ADR 0186): said where
+            the save is, and what the button is described by. */}
+        {collection.delivery ? (
+          <p id={saveNote} className={styles['saveNote']}>
+            {texts.publicOnSave}
+          </p>
+        ) : null}
         <div className={styles['actions']}>
-          <Button type="submit" variant="primary">
+          <Button
+            type="submit"
+            variant="primary"
+            {...(collection.delivery ? { describedBy: saveNote } : {})}
+          >
             {texts.save}
           </Button>
           {status === undefined ? null : (

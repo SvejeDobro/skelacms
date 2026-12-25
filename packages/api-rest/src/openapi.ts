@@ -1,4 +1,5 @@
 import type { CollectionDefinition } from '@skelacms/core';
+import { isReadIn } from '@skelacms/core/internal';
 import { writeDescriptionSchema } from '@skelacms/core/write-description-schema';
 
 import {
@@ -155,8 +156,9 @@ export function openApiDocument(input: OpenApiInput): Json {
   const paths: Record<string, Json> = {};
 
   for (const collection of input.collections) {
-    // The delivery API has a collection only when it has a published state.
-    if (api === 'delivery' && !collection.drafts) continue;
+    // The delivery API has a collection only when something of it is in
+    // "published": one with drafts, and one without that is delivered (ADR 0186).
+    if (api === 'delivery' && !isReadIn(collection, 'published')) continue;
     const path = `/${collection.name}`;
     const write = api === 'admin' ? jsonBody(writeDescriptionSchema(collection)) : undefined;
 

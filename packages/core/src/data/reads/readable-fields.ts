@@ -19,10 +19,12 @@ import {
  * There is one list per collection and perspective, and the selection, the
  * filter, the sort and the cursor of a query all take their fields from it.
  * It is derived from the storage model of the perspective: a field is on
- * the list exactly when its column exists there. A private field has no
- * column in `published`, so in that perspective it is not "forbidden". It
- * is not there, and a query that names it gets the answer of a field that
- * does not exist.
+ * the list exactly when its column exists there, in a table or, for a
+ * collection without drafts that is delivered, in a view (ADR 0187). A
+ * private field has no column in `published`, so in that perspective it is
+ * not "forbidden". It is not there, and a query that names it gets the
+ * answer of a field that does not exist. A collection with neither a table
+ * nor a view in the schema has no field there, and is not there itself.
  *
  * Security-critical: nothing else may decide what a read can touch.
  */
@@ -48,6 +50,20 @@ const SYSTEM_FIELDS: readonly {
   // it (ADR 0088, 0100).
   { name: '_publishedAt', column: '_published_at', type: 'time', only: 'published' },
 ];
+
+/**
+ * Whether a collection is there at all in a perspective: whether a query
+ * there may name anything of it. In `working` every collection is. In
+ * `published` one with drafts is, and one without only when it is
+ * delivered (ADR 0185, 0186). The delivery API has the collections this
+ * says so of, and no other: its routes, its OpenAPI document and its
+ * GraphQL schema ask here, and so does every read.
+ *
+ * @throws CmsError `DB_MIGRATION_NOT_SUPPORTED` for a collection the migration engine has no tables for yet.
+ */
+export function isReadIn(collection: CollectionDefinition, perspective: Perspective): boolean {
+  return readableFields(collection, perspective).size > 0;
+}
 
 const cache = new WeakMap<
   CollectionDefinition,
@@ -75,7 +91,10 @@ export function readableFields(
   }
 
   const schema = schemaOf(perspective);
-  const tables = model.tables.filter(
+  // What is read in the schema: its tables, and its views, each a list of
+  // columns under the keys of their fields. A read does not tell the two
+  // apart, and neither does this list.
+  const tables = [...model.tables, ...(model.views ?? [])].filter(
     (table) => table.schema === schema && collectionIdOf(table) === collection.id,
   );
   const names = new Map(Object.entries(collection.fields).map(([name, field]) => [field.id, name]));

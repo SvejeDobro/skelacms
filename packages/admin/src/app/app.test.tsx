@@ -26,6 +26,7 @@ const PROJECT: ProjectDescription = {
         plural: { en: 'Articles', hr: 'Članci' },
       },
       drafts: true,
+      delivery: false,
       titleField: 'title',
       fields: [
         {

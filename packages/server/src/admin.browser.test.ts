@@ -1,5 +1,5 @@
 import { createAdminClient, type AdminClient, type AdminDocument } from '@skelacms/sdk';
-import { type Browser, chromium, devices, type Locator } from 'playwright';
+import { type Browser, chromium, devices, type Locator, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 
 import { type AdminPage, openAdminPage } from './testing/admin-page.ts';
@@ -56,6 +56,19 @@ const create = async (title: string, more: Record<string, string> = {}): Promise
   );
 
 const PREFERENCES = 'skelacms.admin.preferences';
+
+/**
+ * Presses "Save" and waits for the answer of the server to that save. For a
+ * second save of one form: "Saved." of the save before is still on the
+ * screen, so waiting for that text alone says nothing of this save, and a
+ * read right after it may come before the save.
+ */
+const saveAgain = async (page: Page, form: Locator): Promise<void> => {
+  const answered = page.waitForResponse((response) => response.request().method() === 'PATCH');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await answered;
+  await form.getByRole('status').getByText('Saved.').waitFor();
+};
 
 const done = async (admin: AdminPage, expectedErrors: readonly RegExp[] = []): Promise<void> => {
   expect(await admin.violations()).toEqual([]);
@@ -638,8 +651,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
 
       // Emptied, with only spaces left, it is no value.
       await internal.fill('   ');
-      await form.getByRole('button', { name: 'Save' }).click();
-      await form.getByRole('status').getByText('Saved.').waitFor();
+      await saveAgain(page, form);
       expect(valueOf(await client.read('samples', id, { locale: 'hr' }))).toMatchObject({
         internal: null,
         _version: 3,
@@ -943,11 +955,7 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       });
 
       for (const name of ['New', 'Sale', 'Eco']) await tick(labels, name);
-      await form.getByRole('button', { name: 'Save' }).click();
-      await page
-        .getByText('There is nothing to save: nothing was changed.')
-        .waitFor({ state: 'hidden' });
-      await form.getByRole('status').getByText('Saved.').waitFor();
+      await saveAgain(page, form);
       expect(await read(document.id)).toMatchObject({ labels: null, _version: 3 });
       await done(admin);
     });
@@ -1572,6 +1580,159 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
       });
       expect(saved._status).toBeUndefined();
       await done(admin, [/status of 412/]);
+    });
+  });
+
+  // A save of such a collection is public at once: there is no publish
+  // between the form and a reader. An editor who cannot see the screen has
+  // to hear that at the button that does it, so the sentence is what the
+  // button is described by, and a reader says it after the name of the button.
+  describe('a collection without drafts that is delivered (ADR 0186)', () => {
+    const PUBLIC_ON_SAVE =
+      'Saving is public at once. This collection has no drafts: everyone can read what you save, except the private fields.';
+    const store = async (name: string): Promise<AdminDocument> =>
+      valueOf(
+        await client.create(
+          'stores',
+          { name, city: 'Zagreb', hours: 'Pon-pet 8-20', contact: 'voditelj@example.test' },
+          { locale: 'hr' },
+        ),
+      );
+    const openStore = async (
+      document: AdminDocument,
+      options: Parameters<typeof openAdminPage>[1] = {},
+    ): Promise<AdminPage> => {
+      const admin = await open(`/admin/collections/stores/${document.id}?locale=hr`, options);
+      await admin.page.getByRole('textbox').first().waitFor();
+      return admin;
+    };
+    const publicNameOf = async (id: string): Promise<unknown> =>
+      ((await server.call(`/api/stores/${id}`)).body.data as Record<string, unknown> | undefined)?.[
+        'name'
+      ];
+
+    test('the form says that a save is public at once, and the button to save is described by that sentence', async () => {
+      const admin = await openStore(await store('Ilica 1'));
+      const { page } = admin;
+      const save = page.getByRole('button', { name: 'Save' });
+
+      expect(await page.getByRole('main').ariaSnapshot()).toMatchInlineSnapshot(`
+        "- main:
+          - heading "Ilica 1" [level=1]
+          - link "Back to the list":
+            - /url: /admin/collections/stores?locale=hr
+          - text: Content language
+          - combobox "Content language":
+            - option "hr" [selected]
+            - option "en"
+          - status
+          - text: Name (required)
+          - textbox "Name (required)": Ilica 1
+          - text: 7 / 100 City
+          - textbox "City": Zagreb
+          - text: 6 / 100 Opening hours
+          - textbox "Opening hours": Pon-pet 8-20
+          - text: 12 / 200 Contact of the manager
+          - textbox "Contact of the manager": voditelj@example.test
+          - text: For editors only. It is never published. 21 / 200 Briefing for the staff
+          - textbox "Briefing for the staff"
+          - text: For editors only. It is never published.
+          - paragraph: "Saving is public at once. This collection has no drafts: everyone can read what you save, except the private fields."
+          - button "Save""
+      `);
+      expect(await descriptionOf(save)).toBe(PUBLIC_ON_SAVE);
+      // One sentence, once: before the button, in the order a reader goes through the form.
+      expect(await page.getByText(PUBLIC_ON_SAVE).count()).toBe(1);
+      expect(await page.getByRole('main').locator('dl').count()).toBe(0);
+      expect(await page.getByRole('button', { name: /publish/i }).count()).toBe(0);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin);
+    });
+
+    test('a save from the form is read through the delivery API at once, and a save that the form refuses is not', async () => {
+      const document = await store('Ilica 2');
+      const admin = await openStore(document);
+      const { page } = admin;
+      const name = page.getByRole('textbox', { name: /^Name/ });
+
+      await name.fill('');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.locator('form').getByRole('alert').first().waitFor();
+      expect(await publicNameOf(document.id)).toBe('Ilica 2');
+
+      await name.fill('Ilica 2a');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.locator('form').getByRole('status').getByText('Saved.').waitFor();
+      expect(await publicNameOf(document.id)).toBe('Ilica 2a');
+      // And the sentence is still what the button says after a save.
+      expect(await descriptionOf(page.getByRole('button', { name: 'Save' }))).toBe(PUBLIC_ON_SAVE);
+      await done(admin);
+    });
+
+    test('in Croatian the sentence is Croatian', async () => {
+      const admin = await openStore(await store('Ilica 3'), { locale: 'hr-HR' });
+      const { page } = admin;
+
+      expect(
+        await descriptionOf(page.getByRole('button', { name: 'Spremi' })),
+      ).toMatchInlineSnapshot(
+        `"Spremanje je odmah javno. Ova kolekcija nema nacrte: ono što spremiš mogu pročitati svi, osim privatnih polja."`,
+      );
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      await done(admin);
+    });
+
+    test('the screen that decides a save another save got ahead of says it at its button too, since that button saves', async () => {
+      const document = await store('Ilica 4');
+      const admin = await openStore(document);
+      const { page } = admin;
+      valueOf(
+        await client.update(
+          'stores',
+          { id: document.id, version: document._version },
+          { city: 'Split' },
+          { locale: 'hr' },
+        ),
+      );
+
+      await page.getByRole('textbox', { name: /^Name/ }).fill('Ilica 4a');
+      await page.getByRole('button', { name: 'Save' }).click();
+      const region = page.getByRole('region', { name: 'Another save changed this document' });
+      await region.waitFor();
+      const confirm = region.getByRole('button', { name: 'Save with these values' });
+
+      expect(await descriptionOf(confirm)).toBe(PUBLIC_ON_SAVE);
+      expect(await region.getByText(PUBLIC_ON_SAVE).count()).toBe(1);
+      // Nothing is saved, so nothing is public, until that button is pressed.
+      expect(await publicNameOf(document.id)).toBe('Ilica 4');
+      expect(await admin.accessibilityProblems()).toEqual([]);
+
+      await confirm.click();
+      await page.locator('form').getByRole('status').getByText('Saved.').waitFor();
+      expect(await publicNameOf(document.id)).toBe('Ilica 4a');
+      await done(admin, [/status of 412/]);
+    });
+
+    test('a collection without drafts that is not delivered has no such sentence, and neither has one with drafts', async () => {
+      const subscriber = valueOf(
+        await client.create(
+          'subscribers',
+          { name: 'Mia Mijić', email: 'mia@example.test', list: 'press', greeting: 'Bok' },
+          { locale: 'hr' },
+        ),
+      );
+      for (const path of [
+        `/admin/collections/subscribers/${subscriber.id}?locale=hr`,
+        `/admin/collections/articles/${(await create('Bez rečenice')).id}?locale=hr`,
+      ]) {
+        const admin = await open(path);
+        const save = admin.page.getByRole('button', { name: 'Save' });
+        await save.waitFor();
+
+        expect(await descriptionOf(save)).toBe('');
+        expect(await admin.page.getByText(/public at once/).count()).toBe(0);
+        await done(admin);
+      }
     });
   });
 
