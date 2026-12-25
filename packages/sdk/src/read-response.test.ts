@@ -86,7 +86,7 @@ describe('the checks of a description follow the types of the core', () => {
       Object.keys(DESCRIPTION_PARTS[type].checks).sort();
     expect(membersOf('text')).toEqual([...every, 'maxLength', 'multiline', 'type'].sort());
     expect(membersOf('slug')).toEqual([...every, 'from', 'maxLength', 'type'].sort());
-    expect(membersOf('enum')).toEqual([...every, 'options', 'type'].sort());
+    expect(membersOf('enum')).toEqual([...every, 'multiple', 'options', 'type'].sort());
     expect(membersOf('date')).toEqual([...every, 'type'].sort());
     expect(membersOf('datetime')).toEqual([...every, 'type'].sort());
     expect(membersOf('integer')).toEqual([...every, 'max', 'min', 'type'].sort());

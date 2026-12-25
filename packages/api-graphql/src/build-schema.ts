@@ -4,6 +4,7 @@ import {
   type FilterOperator,
   graphqlNames,
   isSortable,
+  type ListType,
   type ReadableField,
   readableFields,
   type ReadableType,
@@ -14,7 +15,7 @@ import { filterOperatorsOf, valueMembersOf } from '@skelacms/core/internal';
 
 import { PAGE_OF_A_LIST } from './engine.ts';
 import { isMembers } from './field-types/graphql-part.ts';
-import { forEveryFieldType } from './field-types/graphql-parts.ts';
+import { forEveryFieldType, forEveryListType } from './field-types/graphql-parts.ts';
 import {
   GraphQLBoolean,
   GraphQLEnumType,
@@ -91,7 +92,9 @@ const listOf = <Type extends GraphQLInputType | GraphQLOutputType>(
 
 /** An operator of a filter as a member of an input, for values that travel as `value`. */
 function operatorType(operator: FilterOperator, value: GraphQLScalarType): GraphQLInputType {
-  if (operator === 'in') return listOf(value);
+  // Of a list: one value, or a list of them (ADR 0182). graphql-js takes
+  // one value where a list is expected, as the specification has it.
+  if (operator === 'in' || operator === 'hasAll' || operator === 'hasAny') return listOf(value);
   if (operator === 'null') return GraphQLBoolean;
   return value;
 }
@@ -108,6 +111,7 @@ function sharedTypes(): {
   sortDirection: GraphQLEnumType;
   documentStatus: GraphQLEnumType;
   values: Readonly<Record<FieldType, TypesOfAValue>>;
+  lists: Readonly<Record<ListType, TypesOfAValue>>;
   systemFilters: Readonly<Record<'id' | 'time', GraphQLInputObjectType>>;
 } {
   const filter = (
@@ -188,6 +192,19 @@ function sharedTypes(): {
         ? ofMembers(type, part.value.members)
         : { output: part.value, input: part.value, filter: filter(type, part.value) },
     ),
+    // A field whose value is a list (ADR 0180): a list of its elements in
+    // and out, never with an empty place, and a filter that asks about the
+    // elements (ADR 0182).
+    lists: forEveryListType((type, part) => {
+      if (isMembers(part.value)) {
+        throw new Error(`The elements of a list of "${type}" travel as one scalar.`);
+      }
+      return {
+        output: listOf(part.value),
+        input: listOf(part.value),
+        filter: filter(type, part.value),
+      };
+    }),
     // The system fields are no field types. Their values travel as text, as in REST.
     systemFilters: { id: filter('id', GraphQLString), time: filter('time', GraphQLString) },
   };
@@ -215,9 +232,10 @@ type Shared = ReturnType<typeof sharedTypes>;
  * list of fields a query may name holds both, and no part of a value.
  */
 function valueTypes(field: ReadableField, shared: Shared): TypesOfAValue | undefined {
-  return Object.hasOwn(shared.values, field.type)
-    ? (shared.values as Readonly<Record<string, TypesOfAValue>>)[field.type]
-    : undefined;
+  // By how a query reads the field: a field type, or a type of list for a
+  // field that holds one.
+  const types: Readonly<Record<string, TypesOfAValue>> = { ...shared.values, ...shared.lists };
+  return Object.hasOwn(types, field.type) ? types[field.type] : undefined;
 }
 
 /** The type of a field in a document. A field of a collection may be empty; a system field never is. */
@@ -340,14 +358,19 @@ export function buildSchema(options: SchemaOptions): GraphQLSchema {
     });
 
     if (api === 'admin') {
+      // What a write takes for a field is what a read gives for it: the
+      // input of its value, by the same list of fields.
+      const inputOf = (name: string): GraphQLInputType => {
+        const field = fields.find((one) => one.name === name);
+        const types = field === undefined ? undefined : valueTypes(field, shared);
+        if (types === undefined) throw new Error('A field of a write is of a field type.');
+        return types.input;
+      };
       const input = (name: string): GraphQLInputObjectType =>
         new GraphQLInputObjectType({
           name,
           fields: Object.fromEntries(
-            writableFields(collection).map(({ name: field, rules }) => [
-              field,
-              { type: shared.values[rules.type].input },
-            ]),
+            writableFields(collection).map(({ name: field }) => [field, { type: inputOf(field) }]),
           ),
         });
       const id = { type: required(GraphQLID) };

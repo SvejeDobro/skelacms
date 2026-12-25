@@ -1,4 +1,4 @@
-import type { FieldType } from '@skelacms/core';
+import type { FieldType, ListType } from '@skelacms/core';
 
 import { booleanGraphql } from './boolean.ts';
 import { dateGraphql } from './date.ts';
@@ -28,6 +28,22 @@ export const GRAPHQL_PARTS = {
   money: moneyGraphql,
   json: jsonGraphql,
 } satisfies Readonly<Record<FieldType, GraphqlPart>>;
+
+/**
+ * How an element travels, for every type of list a field may hold (plan
+ * repository, ADR 0180, 0182): the part of the field type whose values the
+ * list is of. A type of list that is missing here does not compile.
+ */
+export const GRAPHQL_LIST_PARTS = {
+  optionList: enumGraphql,
+} satisfies Readonly<Record<ListType, GraphqlPart>>;
+
+/** One value for every type of list, made from the type and the part of its elements. */
+export function forEveryListType<Value>(
+  make: (type: ListType, part: GraphqlPart) => Value,
+): Record<ListType, Value> {
+  return { optionList: make('optionList', GRAPHQL_LIST_PARTS.optionList) };
+}
 
 /**
  * One value for every field type, made from the type and its part. In the
