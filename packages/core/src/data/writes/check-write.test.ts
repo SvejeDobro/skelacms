@@ -8,7 +8,11 @@ import { subscribers } from '../../testing/collections/subscribers/collection.ts
 import {
   checkStored,
   checkWrite,
+  hasRequiredLocalizedField,
   MAX_TEXT_BYTES,
+  requiredOnRow,
+  type RowLeft,
+  rowRefused,
   type WriteToCheck,
   writeRefused,
 } from './check-write.ts';
@@ -51,6 +55,150 @@ function collection(fields: FieldDefinitions, drafts = true): CollectionDefiniti
     fields,
   };
 }
+
+describe('the row an update leaves (ADR 0191)', () => {
+  const full = {
+    name: 'Ana',
+    email: 'ana@example.test',
+    list: 'press',
+    greeting: 'Bok',
+    note: null,
+  };
+  const left = (overrides: Partial<RowLeft> = {}): RowLeft => ({
+    collection: subscribers,
+    locale: 'hr',
+    defaultLocale: 'hr',
+    values: full,
+    written: new Set(['note']),
+    ...overrides,
+  });
+  const brief = (row: RowLeft): string[] =>
+    requiredOnRow(row).map(
+      ({ field, locale, rule }) => `${field}${locale === undefined ? '' : `[${locale}]`}: ${rule}`,
+    );
+
+  test('a row with a value for every field that is required on a save has no problem', () => {
+    expect(requiredOnRow(left())).toEqual([]);
+    expect(requiredOnRow(left({ locale: 'en' }))).toEqual([]);
+  });
+
+  test('a field without a value is a problem of the rule "required", at the field, for "true" as for "always"', () => {
+    expect(requiredOnRow(left({ values: { ...full, email: null, name: null } }))).toEqual([
+      {
+        field: 'name',
+        fieldPath: ['name'],
+        rule: 'required',
+        message:
+          '"name" is required, and the document has no value for it. This update did not send one.',
+      },
+      {
+        field: 'email',
+        fieldPath: ['email'],
+        rule: 'required',
+        message:
+          '"email" is required, and the document has no value for it. This update did not send one.',
+      },
+    ]);
+  });
+
+  test('a value that is not in the row at all is no value', () => {
+    expect(brief(left({ values: {} })).sort()).toEqual([
+      'email: required',
+      'greeting[hr]: required',
+      'list: required',
+      'name: required',
+    ]);
+  });
+
+  test('a field that is not required, or required only to publish, is not asked for', () => {
+    // "note" of the subscribers is not required.
+    expect(requiredOnRow(left({ values: { ...full, note: null } }))).toEqual([]);
+    // "publishedOn" and "slug" of the articles are "required: true", with drafts.
+    expect(
+      brief({
+        collection: articles,
+        locale: 'hr',
+        defaultLocale: 'hr',
+        values: { title: null, status: null, slug: null, publishedOn: null },
+        written: new Set(),
+      }),
+    ).toEqual(['title[hr]: required', 'status: required']);
+  });
+
+  test('the message says whether the update wrote the field', () => {
+    const [problem] = requiredOnRow(
+      left({ values: { ...full, email: null }, written: new Set(['email']) }),
+    );
+    expect(problem?.message).toBe(
+      '"email" is required, and the document has no value for it. This update leaves it empty.',
+    );
+  });
+
+  test('a localized field carries the default locale, and says which locale was written', () => {
+    const values = { ...full, greeting: null };
+    expect(requiredOnRow(left({ values }))).toEqual([
+      {
+        field: 'greeting',
+        fieldPath: ['greeting'],
+        locale: 'hr',
+        rule: 'required',
+        message:
+          '"greeting" is required in the default locale, "hr", and the document has no value for it there. This update did not send one.',
+      },
+    ]);
+    // Written in English, also when the update sent the field: it sent it for English.
+    expect(
+      requiredOnRow(left({ values, locale: 'en', written: new Set(['greeting']) }))[0],
+    ).toEqual({
+      field: 'greeting',
+      fieldPath: ['greeting'],
+      locale: 'hr',
+      rule: 'required',
+      message:
+        '"greeting" is required in the default locale, "hr", and the document has no value for it there. This update wrote the locale "en": save a value in "hr" first.',
+    });
+  });
+
+  test('no value of the row is in a problem or in the error', () => {
+    const error = rowRefused(
+      subscribers,
+      requiredOnRow(left({ values: { ...full, email: null, name: 'zzsecretzz' } })),
+    );
+    expect(error.code).toBe('VALIDATION_FAILED');
+    expect(error.message).toBe(
+      'A document of "subscribers" was not saved: it would be left without 1 required value.',
+    );
+    expect(JSON.stringify([error.message, error.details])).not.toContain('zzsecretzz');
+    expect(rowRefused(subscribers, requiredOnRow(left({ values: {} }))).message).toBe(
+      'A document of "subscribers" was not saved: it would be left without 4 required values.',
+    );
+  });
+
+  test('which collection needs the row of the default locale read', () => {
+    // "greeting" of the subscribers and "title" of the articles.
+    expect(hasRequiredLocalizedField(subscribers)).toBe(true);
+    expect(hasRequiredLocalizedField(articles)).toBe(true);
+    const text = { type: 'text', maxLength: 10 } as const;
+    // Required only to publish, with drafts: not on a save.
+    expect(
+      hasRequiredLocalizedField(
+        collection({ a: { id: 'fld_aaaaaaab', ...text, localized: true, required: true } }),
+      ),
+    ).toBe(false);
+    // The same field without drafts is required on a save.
+    expect(
+      hasRequiredLocalizedField(
+        collection({ a: { id: 'fld_aaaaaaab', ...text, localized: true, required: true } }, false),
+      ),
+    ).toBe(true);
+    // Required on a save, and not localized.
+    expect(
+      hasRequiredLocalizedField(
+        collection({ a: { id: 'fld_aaaaaaab', ...text, required: 'always' } }),
+      ),
+    ).toBe(false);
+  });
+});
 
 describe('what a write is', () => {
   test('a create with its required fields is accepted, and the literal default is filled in', () => {
@@ -449,10 +597,10 @@ describe('required', () => {
     });
 
     // The check of a write sees what was sent, and not the row. A field
-    // that is required and was not sent is not looked at: an update of
-    // another field goes through also when the row has no value for it,
-    // for "true" exactly as for "always".
-    test('an update that does not send a required field is not asked about it', () => {
+    // that is required and was not sent is not looked at here, for "true"
+    // exactly as for "always": whether the row has a value for it is asked
+    // after the row is written, by `requiredOnRow` (ADR 0191).
+    test('an update that does not send a required field is not asked about it by this check', () => {
       expect(problems({ note: 'x' }, update)).toEqual([]);
       expect(problems({}, update)).toEqual([]);
     });
@@ -461,7 +609,8 @@ describe('required', () => {
       const en = { locale: 'en', defaultLocale: 'hr' };
       // A document is created in the default locale first, whatever is sent.
       expect(problems(one, { ...of, ...en })).toEqual(['greeting[hr]: required']);
-      // In another locale an update may leave it out, or clear it.
+      // In another locale an update may leave it out, or clear it: the
+      // value of the default locale is asked for on the row (ADR 0191).
       expect(problems({ note: 'x' }, { ...update, ...en })).toEqual([]);
       expect(problems({ greeting: null }, { ...update, ...en })).toEqual([]);
       // A field of the main table is required in every locale of a write.

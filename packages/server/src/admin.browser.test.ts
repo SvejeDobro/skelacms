@@ -1575,6 +1575,70 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
     });
   });
 
+  // An editor of English is refused for Croatian (ADR 0191): a save is
+  // asked about the row it leaves, and a localized field is required in
+  // the default language. The field on the screen is filled, so what a
+  // reader of the screen hears at it has to name the other language.
+  describe('a save that leaves a required value missing in another language (ADR 0191)', () => {
+    test('the problem is said at the field, which is filled, and names the language; focus goes to the field', async () => {
+      const created = valueOf(
+        await client.create(
+          'subscribers',
+          { name: 'Eva Erić', email: 'eva@example.test', list: 'press', greeting: 'Bok' },
+          { locale: 'hr' },
+        ),
+      );
+      // As a row written before "required" was turned on.
+      await server.installation.asSuperuser(
+        `update content.subscribers__locales set greeting = null where _document_id = '${created.id}'`,
+      );
+      const admin = await open(`/admin/collections/subscribers/${created.id}?locale=en`);
+      const { page } = admin;
+      const greeting = page.getByRole('textbox', { name: /^Greeting/ });
+      await greeting.waitFor();
+
+      await greeting.fill('Hello');
+      await page.getByRole('button', { name: 'Save' }).click();
+      await page.locator('form').getByRole('alert').first().waitFor();
+
+      expect(await isFocused(greeting)).toBe(true);
+      expect(await greeting.getAttribute('aria-invalid')).toBe('true');
+      expect(await greeting.inputValue()).toBe('Hello');
+      expect(await descriptionOf(greeting)).toMatchInlineSnapshot(
+        `"5 / 100 This field must have a value in the content language "hr", and has none there. Choose "hr" as the content language and fill it in."`,
+      );
+      expect(await page.locator('form').ariaSnapshot()).toMatchInlineSnapshot(`
+        "- alert:
+          - paragraph: Not saved. See what is wrong at the fields below.
+        - text: Name (required)
+        - textbox "Name (required)": Eva Erić
+        - text: 8 / 100 E-mail (required)
+        - textbox "E-mail (required)": eva@example.test
+        - text: For editors only. It is never published. 16 / 200 List (required)
+        - combobox "List (required)":
+          - option "Not chosen"
+          - option "Newsletter"
+          - option "Press" [selected]
+          - option "Partners"
+        - text: Greeting (required)
+        - textbox "Greeting (required)" [invalid]: Hello
+        - text: 5 / 100
+        - paragraph: This field must have a value in the content language "hr", and has none there. Choose "hr" as the content language and fill it in.
+        - text: Note
+        - textbox "Note"
+        - button "Save""
+      `);
+      expect(await admin.accessibilityProblems()).toEqual([]);
+      // Nothing of the save was kept: the English row was not written.
+      expect(
+        await server.installation.asSuperuser(
+          `select _locale from content.subscribers__locales where _document_id = '${created.id}'`,
+        ),
+      ).toEqual([{ _locale: 'hr' }]);
+      await done(admin, [/status of 400/]);
+    });
+  });
+
   describe('leaving the form with unsaved changes', () => {
     test('asks in a dialog of ours: focus enters, Escape stays, focus returns, and a yes leaves', async () => {
       const admin = await openForm(await create('Sencha'));

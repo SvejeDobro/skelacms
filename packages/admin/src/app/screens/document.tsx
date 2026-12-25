@@ -18,7 +18,7 @@ import { DOCUMENT_ID } from '../routes/document-search.ts';
 import { useDocumentSearch, useNewDocumentSearch } from '../routes/use-document-search.ts';
 import { readPreferences, writePreferences } from '../storage/preferences.ts';
 import { useSpeech } from '../texts/texts-context.tsx';
-import { FIELDS, formatList, shownZone, SOURCE } from '../texts/texts.ts';
+import { FIELDS, formatList, LOCALE, shownZone, SOURCE } from '../texts/texts.ts';
 import type { KnownRule } from '../texts/texts.ts';
 import { Button } from '../ui/button.tsx';
 import { ConfirmDialog } from '../ui/confirm-dialog.tsx';
@@ -33,6 +33,7 @@ import {
   emptyRequired,
   notSendable,
   type FormValues,
+  isRequiredElsewhere,
   isRequiredOnSave,
   sortProblems,
   valuesOf,
@@ -246,7 +247,9 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
   const { fields } = collection;
   const baseValues = valuesOf(base, fields);
   const dirty = Object.keys(changesOf(baseValues, values)).length > 0;
-  const sorted = sortProblems(problems, fields, locale);
+  // Only a save is refused for one value of another language (ADR 0191).
+  const ofSave = notice === 'notSaved';
+  const sorted = sortProblems(problems, fields, locale, ofSave);
   const kept = { locale };
 
   // Leaving inside the admin is held until the dialog below is answered.
@@ -500,6 +503,12 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
 
   /** The sentence for a problem: ours by the name of the rule, else the server's own (ADR 0136). */
   const sentenceOf = (problem: RequestProblem, field?: FieldDescription): string => {
+    // A value that is missing in another language than the one on the
+    // screen: the sentence names that language, since the field here may
+    // be filled (ADR 0191).
+    if (field !== undefined && ofSave && isRequiredElsewhere(problem, locale)) {
+      return texts.requiredInLocale.replaceAll(LOCALE, () => problem.locale ?? '');
+    }
     // A rule that reads differently for a type, the part of the type names (ADR 0146).
     const rule =
       field === undefined

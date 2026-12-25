@@ -6,6 +6,7 @@ import {
   emptyRequired,
   notSendable,
   sentOf,
+  isRequiredElsewhere,
   sortProblems,
   valuesOf,
 } from './form-state.ts';
@@ -165,7 +166,7 @@ describe('the problems of a refused save (ADR 0136)', () => {
       { field: 'title', locale: 'hr', rule: 'maxLength', message: 'a' },
       { field: 'title', locale: 'hr', rule: 'invalidText', message: 'b' },
       { field: 'publishedOn', rule: 'format', message: 'c' },
-      { field: 'title', locale: 'en', rule: 'required', message: 'd' },
+      { field: 'title', locale: 'en', rule: 'maxLength', message: 'd' },
       { field: 'hidden', rule: 'unknownField', message: 'e' },
       { rule: 'notAnObject', message: 'f' },
       { path: 'headers.if-match', rule: 'version', message: 'g' },
@@ -178,6 +179,35 @@ describe('the problems of a refused save (ADR 0136)', () => {
     expect(sorted.elsewhere.map((problem) => problem.message)).toEqual(['d', 'e', 'f', 'g']);
     const total = [...sorted.byField.values()].flat().length + sorted.elsewhere.length;
     expect(total).toBe(problems.length);
+  });
+
+  test('a value that is required in another locale stays at its field; of a field the form does not show it goes to the top (ADR 0191)', () => {
+    const problems = [
+      { field: 'title', locale: 'hr', rule: 'required', message: 'a' },
+      { field: 'hidden', locale: 'hr', rule: 'required', message: 'b' },
+      { field: 'title', locale: 'hr', rule: 'maxLength', message: 'c' },
+    ];
+
+    const sorted = sortProblems(problems, FIELDS, 'en', true);
+
+    expect(sorted.byField.get('title')?.map((problem) => problem.message)).toEqual(['a']);
+    expect(sorted.elsewhere.map((problem) => problem.message)).toEqual(['b', 'c']);
+    // Only in the answer to a save: a refused publish lists every locale at the top.
+    expect(sortProblems(problems, FIELDS, 'en').elsewhere).toHaveLength(3);
+    expect(problems.map((problem) => isRequiredElsewhere(problem, 'en'))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    // In the locale of the problem it is a problem like any other.
+    expect(problems.map((problem) => isRequiredElsewhere(problem, 'hr'))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(isRequiredElsewhere({ field: 'status', rule: 'required', message: 'd' }, 'en')).toBe(
+      false,
+    );
   });
 });
 

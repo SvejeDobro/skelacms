@@ -3,10 +3,18 @@ import { sql } from 'kysely';
 
 import type { CollectionDefinition } from '../../schema/collection-definition.ts';
 import { runBeforeWrite } from '../hooks/before-write.ts';
+import type { BeforeWriteHook } from '../hooks/hook.ts';
 import { localeTableName, mainTableName } from '../migrations/database-names.ts';
 import { notFound, versionConflict } from '../document-values.ts';
 import type { WorkingContext } from '../request-context.ts';
-import { checkWrite, type WriteProblem, writeRefused } from './check-write.ts';
+import {
+  checkWrite,
+  hasRequiredLocalizedField,
+  requiredOnRow,
+  rowRefused,
+  type WriteProblem,
+  writeRefused,
+} from './check-write.ts';
 import { type DocumentVersion, versionProblem } from './document-version.ts';
 import { refuseUnknownLocale, writeFailed } from './write-failures.ts';
 import {
@@ -31,15 +39,42 @@ import {
  *   on one version exactly one wins (ADR 0067);
  * - that statement runs first and locks the row; the row of the locale is
  *   written after it, in the same transaction (ADR 0011);
- * - every save increments `_version`, also one that changes nothing.
+ * - every save increments `_version`, also one that changes nothing;
+ * - the row it leaves holds a value for every field that is required on a
+ *   save, also for a field that was not sent, and for a localized one in
+ *   the default locale whichever locale was written (ADR 0191). The check
+ *   reads the rows after the statements that wrote them, under the lock of
+ *   the main row, and a failure rolls the whole update back.
  *
- * @throws CmsError `VALIDATION_FAILED` when the input or the version is refused; nothing is written
+ * The order of the outcomes: what was sent is checked first, then the
+ * hooks run, then the document is looked for and its version compared,
+ * then a unique value may be taken, and the row is checked last.
+ *
+ * @throws CmsError `VALIDATION_FAILED` when the input or the version is refused, or the document would be left without a required value; nothing is written
  * @throws CmsError `NOT_FOUND` when there is no document with that id
  * @throws CmsError `VERSION_CONFLICT` when the document has another version; the details hold it
  * @throws CmsError `UNIQUE_VIOLATION` when a unique field has a value that is taken; nothing is written
  * @throws CmsError `DB_QUERY_FAILED` when the database fails in any other way; nothing is written
  */
 export async function updateDocument<Collection extends CollectionDefinition>(
+  context: WorkingContext,
+  collection: Collection,
+  target: DocumentVersion,
+  input: unknown,
+): Promise<WrittenDocument<Collection>> {
+  return updateDocumentWithHooks(undefined, context, collection, target, input);
+}
+
+/**
+ * `updateDocument` with hooks of its own in place of the hooks of the core.
+ * **Only a test calls it,** to see what an update does with a hook that
+ * sets or clears a field: hooks registered by plugins come with the plugin
+ * API. It is not exported from the package.
+ *
+ * @param hooks the hooks to run, or `undefined` for the hooks of the core
+ */
+export async function updateDocumentWithHooks<Collection extends CollectionDefinition>(
+  hooks: readonly BeforeWriteHook[] | undefined,
   context: WorkingContext,
   collection: Collection,
   target: DocumentVersion,
@@ -86,6 +121,7 @@ export async function updateDocument<Collection extends CollectionDefinition>(
         },
         { operation: 'update', id, values: checked.values },
         context.defaultLocale,
+        hooks,
       );
       const { main, localized } = columnsOf(collection, values);
       const content = transaction.withSchema(WORKING);
@@ -144,6 +180,35 @@ export async function updateDocument<Collection extends CollectionDefinition>(
             .where('_locale', '=', context.locale)
             .executeTakeFirst()
         : undefined;
+
+      // The row as this update leaves it (ADR 0191). A field of the main
+      // table is in what the UPDATE returned. A localized one is asked for
+      // in the default locale: that is the row just read, or one more read
+      // when another locale was written, and only when a localized field
+      // is required on a save at all. The UPDATE above holds the lock of
+      // the main row, and every write of a locale row follows such an
+      // UPDATE, so these are the rows that will be committed.
+      const defaultLocaleRow =
+        context.locale === context.defaultLocale
+          ? localeRow
+          : hasRequiredLocalizedField(collection)
+            ? await content
+                .selectFrom(locales)
+                .select((expression) => fieldColumns(expression, collection, true))
+                .where('_document_id', '=', id)
+                .where('_locale', '=', context.defaultLocale)
+                .executeTakeFirst()
+            : undefined;
+      const lacking = requiredOnRow({
+        collection,
+        locale: context.locale,
+        defaultLocale: context.defaultLocale,
+        values: fieldValues(collection, row, defaultLocaleRow ?? {}),
+        written: new Set(values.keys()),
+      });
+      // Thrown inside the transaction: everything above is rolled back.
+      if (lacking.length > 0) throw rowRefused(collection, lacking);
+
       return { main: row, locale: localeRow ?? {} };
     });
   } catch (error) {

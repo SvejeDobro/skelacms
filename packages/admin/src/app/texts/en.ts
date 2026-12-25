@@ -36,6 +36,8 @@ export const en: Texts<'en'> = {
   documentMissing: 'This document does not exist, or no longer does.',
   valueTaken: 'Not saved: another document already has one of these values.',
   valuesTakenTogether: 'Another document already has the same values in the fields {fields}.',
+  requiredInLocale:
+    'This field must have a value in the content language "{locale}", and has none there. Choose "{locale}" as the content language and fill it in.',
   problemsElsewhere: 'Outside the fields of this form:',
   leaveUnsaved: 'You have changes that are not saved. If you leave, they are lost.',
   leaveHeading: 'Leave without saving?',

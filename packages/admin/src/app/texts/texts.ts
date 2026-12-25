@@ -56,6 +56,13 @@ export interface Texts<Language extends UiLanguage> {
    * all of them: a reader at one field hears which others are in it.
    */
   readonly valuesTakenTogether: string;
+  /**
+   * What stands at a field that must have a value in another language of
+   * the content than the one being edited (plan repository, ADR 0191).
+   * `{locale}` (`LOCALE`) is that language, as the choice of the content
+   * language names it: the field before the editor may be filled.
+   */
+  readonly requiredInLocale: string;
   readonly problemsElsewhere: string;
   readonly leaveUnsaved: string;
   readonly leaveHeading: string;
@@ -140,6 +147,8 @@ export interface Texts<Language extends UiLanguage> {
 /** The rules of a write the admin has a sentence for (the `WriteRule` of the core, and what the form adds). */
 /** The place, in a sentence, of the label of the field a value is made from. */
 export const SOURCE = '{source}';
+/** The place, in a sentence, of a language of the content. */
+export const LOCALE = '{locale}';
 /** The place, in a sentence, of a list of labels of fields. */
 export const FIELDS = '{fields}';
 /** The places, in the sentences under a time, of a time zone, an offset, the time typed and the time saved. */
