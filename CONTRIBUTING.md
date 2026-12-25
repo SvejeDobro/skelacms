@@ -34,6 +34,7 @@ As soon as the code contains two ways of solving the same thing, work stops. Who
 - **Work that depends on other work goes one pull request at a time:** each is reviewed before the next starts. Independent pull requests, also across the two repositories, may be open side by side.
 - Branches: `<type>/<short-description>`, for example `feat/collection-validator`.
 - Commit messages follow Conventional Commits, with the package as scope: `feat(core): validate collection definitions`. Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `ci`.
+- **A pull request that takes a field type through the closed registries may have commits by layer that do not pass `pnpm check` one by one** (ADR 0146: a layer does not compile without the next). `pnpm check` passes on the last commit and on the squash, and the description of the pull request says that the steps between do not. Nowhere else.
 - **Commit only when `pnpm check` passes,** and run `pnpm test:integration` when the change touches the database. A pre-push hook in `.githooks` runs `pnpm check` before every push, as the net under that rule; `scripts/setup-dev.sh` switches it on, or do it by hand with `git config core.hooksPath .githooks`. `git push --no-verify` skips it and is not for routine use.
 - **CI passes before review.** On every pull request it runs `pnpm check`, the integration tests on PostgreSQL and the admin in a browser; "Tools" has the list.
 - **It follows the golden example of its kind** ("Golden examples"), or says that none exists.

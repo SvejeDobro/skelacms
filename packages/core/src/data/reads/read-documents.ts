@@ -526,9 +526,14 @@ function bound(field: ReadableField, value: ScalarValue) {
 
 /**
  * The values an operator of a list names, as one parameter: a list, under
- * a cast that says what it is a list of (ADR 0181, 0182). Without the
- * cast PostgreSQL cannot tell the type of the parameter. The values were
- * checked one by one, each against the kind and the rules of an element.
+ * a cast that says what it is a list of (ADR 0181, 0182). Beside a
+ * column, in `col @> $1` and `col && $1`, PostgreSQL would give the
+ * parameter the type of the column also without the cast (measured on
+ * 18.7: `text[]`, oid 1009); where nothing stands beside it, it would be
+ * `text`, and the list would arrive as the text of an array. The cast
+ * says the type in the statement itself, so that it does not depend on
+ * where the value stands. The values were checked one by one, each
+ * against the kind and the rules of an element.
  */
 function boundList(field: ReadableField, values: readonly ScalarValue[]) {
   const { kind, isList, comparedAs } = readPartOf(field);
