@@ -82,6 +82,14 @@ export interface StorageIndex {
   readonly isUnique: boolean;
   readonly columns: readonly string[];
   readonly order: IndexOrder;
+  /**
+   * `gin` for the index of a list (ADR 0182), which serves "holds" and
+   * "holds any of" and no order. Left out for a B-tree, which is every
+   * other index: a model without a list is word for word what it was, and
+   * so is its hash. A GIN index is never unique and its order is
+   * `ascending`, which says nothing here.
+   */
+  readonly method?: 'gin';
 }
 
 export type GrantedRole = 'admin' | 'delivery';
@@ -229,7 +237,10 @@ function checkName(
     case 'jsonTop':
       return OBJECT_NAMES.jsonTop(collectionId, fieldId);
     case 'oneOf':
+    case 'listOf':
       return OBJECT_NAMES.enumOptions(collectionId, fieldId);
+    case 'listShape':
+      return OBJECT_NAMES.listShape(collectionId, fieldId);
     case 'range':
     case 'instantRange':
     case 'decimalRange':
@@ -651,7 +662,7 @@ function normalizeConstraint(constraint: StorageConstraint): StorageConstraint {
           ? { rule: check.rule, columns: [...check.columns] }
           : check.rule === 'maxLength'
           ? { rule: check.rule, column: check.column, max: check.max }
-          : check.rule === 'oneOf'
+          : check.rule === 'oneOf' || check.rule === 'listOf'
             ? { rule: check.rule, column: check.column, values: [...check.values] }
             : check.rule === 'range'
               ? {
@@ -706,6 +717,8 @@ export function normalizeStorageModel(model: StorageModel): StorageModel {
         isUnique: index.isUnique,
         columns: [...index.columns],
         order: index.order,
+        // Only where it is said: a B-tree index is written as it always was.
+        ...(index.method === undefined ? {} : { method: index.method }),
       })),
       grants: entry.grants.map((grant) => ({
         role: grant.role,

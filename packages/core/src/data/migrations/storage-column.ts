@@ -14,7 +14,13 @@ export type PlainColumnType =
   | 'boolean'
   | 'timestamptz(3)'
   /** One JSON value, whole (ADR 0151, 0174). No index, no unique and no sort goes by it. */
-  | 'jsonb';
+  | 'jsonb'
+  /**
+   * A list of texts (ADR 0181): the options of an enum with `multiple`.
+   * Never compared whole; a filter asks about its elements, and the one
+   * index that serves it is a GIN index (ADR 0182).
+   */
+  | 'text[]';
 
 /**
  * `numeric(precision,scale)`, written without a space: the one column type
@@ -96,6 +102,18 @@ export type CheckRule =
   /** The column never holds the empty string: an empty text is no value (ADR 0097). */
   | { readonly rule: 'notEmpty'; readonly column: string }
   | { readonly rule: 'oneOf'; readonly column: string; readonly values: readonly string[] }
+  /**
+   * Every element of a list is one of the values (ADR 0181): `col <@ ARRAY[…]`.
+   * It also refuses a NULL element, which is contained in nothing.
+   */
+  | { readonly rule: 'listOf'; readonly column: string; readonly values: readonly string[] }
+  /**
+   * A list is not empty, has one dimension and is counted from 1 (ADR
+   * 0181). Three terms, each for a value the two others let through: `{}`
+   * has no dimension at all, a list of lists passes `<@`, and so does a
+   * list with another lower bound.
+   */
+  | { readonly rule: 'listShape'; readonly column: string }
   /**
    * The top of a JSON value is an object or a list, never a scalar and
    * never the JSON `null` (ADR 0174): what every reader of the column may

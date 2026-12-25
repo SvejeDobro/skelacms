@@ -59,12 +59,14 @@ export interface CatalogIndex {
   readonly name: string;
   readonly isUnique: boolean;
   /**
-   * A B-tree over plain columns, with the default operator classes and the
-   * collation of each column, valid, without a predicate, an expression or
-   * included columns, and with NULLs distinct: what `CREATE INDEX name ON
-   * table (columns)` gives, in whatever order.
+   * Over plain columns, with the default operator classes of its method
+   * and the collation of each column, valid, without a predicate, an
+   * expression or included columns, and with NULLs distinct: what `CREATE
+   * INDEX name ON table [USING method] (columns)` gives, in whatever order.
    */
   readonly isPlain: boolean;
+  /** The access method as PostgreSQL names it: `btree`, `gin`, `hash`, and whatever else there is. */
+  readonly method: string;
   /**
    * `ascending`: every column as PostgreSQL orders it when nothing is said.
    * `descendingNullsLast`: every column `DESC NULLS LAST`. `other`: anything
@@ -225,7 +227,7 @@ export async function readCatalog(
             i.indisunique as "isUnique",
             (i.indisvalid and i.indisready and i.indislive
              and i.indpred is null and i.indexprs is null
-             and am.amname = 'btree' and not i.indnullsnotdistinct and i.indnkeyatts = i.indnatts
+             and not i.indnullsnotdistinct and i.indnkeyatts = i.indnatts
              and not exists (select 1 from unnest(i.indclass::oid[]) as o(id)
                                join pg_opclass op on op.oid = o.id where not op.opcdefault)
              -- The collation of each key is that of its column: an index
@@ -234,6 +236,7 @@ export async function readCatalog(
                              from unnest(i.indkey::int2[], i.indcollation::oid[]) as u(attnum, key_collation)
                                join pg_attribute a on a.attrelid = i.indrelid and a.attnum = u.attnum
                              where u.key_collation <> a.attcollation)) as "isPlain",
+            am.amname::text as method,
             -- Per key: 1 is DESC, 2 is NULLS FIRST. 0 is ascending with empty
             -- values last, 1 is descending with empty values last.
             case when not exists (select 1 from unnest(i.indoption::int2[]) as o(flags) where o.flags <> 0)
@@ -337,6 +340,7 @@ export async function readCatalog(
       name: index.name,
       isUnique: index.isUnique,
       isPlain: index.isPlain,
+      method: index.method,
       order: index.order,
       columns: index.columns,
       definition: index.definition,

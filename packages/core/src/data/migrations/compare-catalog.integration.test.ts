@@ -275,6 +275,7 @@ describe('a database that is what the model says', () => {
         name: 'col_7d5ycgx6_fld_tifuuzpi_key',
         isUnique: true,
         isPlain: true,
+        method: 'btree',
         order: 'ascending',
         columns: ['_locale', 'slug'],
         definition:

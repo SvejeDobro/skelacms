@@ -29,6 +29,7 @@ const Column = Type.Object(
       Type.Literal('boolean'),
       Type.Literal('timestamptz(3)'),
       Type.Literal('jsonb'),
+      Type.Literal('text[]'),
       // `numeric(precision,scale)` (ADR 0150). The limits of the two numbers, the data layer checks.
       Type.Unsafe<`numeric(${number},${number})`>(
         Type.String({ pattern: '^numeric\\([1-9][0-9]?,(0|[1-9][0-9]?)\\)$' }),
@@ -54,6 +55,8 @@ const Check = Type.Union([
   Type.Object({ rule: Type.Literal('notEmpty'), column: Type.String() }, strict),
   Type.Object({ rule: Type.Literal('jsonTop'), column: Type.String() }, strict),
   Type.Object({ rule: Type.Literal('oneOf'), column: Type.String(), values: names }, strict),
+  Type.Object({ rule: Type.Literal('listOf'), column: Type.String(), values: names }, strict),
+  Type.Object({ rule: Type.Literal('listShape'), column: Type.String() }, strict),
   Type.Object(
     {
       rule: Type.Literal('range'),
@@ -121,6 +124,8 @@ const Table = Type.Object(
           isUnique: Type.Boolean(),
           columns: names,
           order: Type.Union([Type.Literal('ascending'), Type.Literal('descendingNullsLast')]),
+          // Left out for a B-tree, so that a snapshot without a list is what it was (ADR 0182).
+          method: Type.Optional(Type.Literal('gin')),
         },
         strict,
       ),

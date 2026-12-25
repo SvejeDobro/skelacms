@@ -71,6 +71,8 @@ export const OBJECT_NAMES = {
     `${collectionId}_${fieldId}_not_empty_check`,
   enumOptions: (collectionId: string, fieldId: string) =>
     `${collectionId}_${fieldId}_options_check`,
+  /** A list is not empty, of one dimension and counted from 1 (ADR 0181). */
+  listShape: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_list_check`,
   /** The top of a JSON value is an object or a list (ADR 0174). */
   jsonTop: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_top_check`,
   range: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_range_check`,
@@ -90,6 +92,8 @@ export const OBJECT_NAMES = {
   /** The two indexes of `index: true` (ADR 0100). */
   ascending: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_asc_idx`,
   descending: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_desc_idx`,
+  /** The one index of `index: true` on a list: a GIN index over its elements (ADR 0182). */
+  gin: (collectionId: string, fieldId: string) => `${collectionId}_${fieldId}_gin_idx`,
   /** The index on a system time and the id: `_created_at` gives `<collection>_created_at_idx`. */
   systemTime: (collectionId: string, column: string) => `${collectionId}${column}_idx`,
 } as const;

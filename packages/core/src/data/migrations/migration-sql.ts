@@ -34,6 +34,7 @@ const TYPES: Readonly<Record<PlainColumnType, string>> = {
   boolean: 'boolean',
   'timestamptz(3)': 'timestamp(3) with time zone',
   jsonb: 'jsonb',
+  'text[]': 'text[]',
 };
 
 /**
@@ -146,6 +147,15 @@ export function checkExpressionSql(check: CheckRule, decimals?: number): string 
       return `pg_catalog.jsonb_typeof(${column}) IN ('array', 'object')`;
     case 'oneOf':
       return `${column} IN (${check.values.map((value) => escapeLiteral(value)).join(', ')})`;
+    case 'listOf':
+      // `<@`, never `= ANY`: contained-in is what a NULL element fails too (ADR 0181).
+      if (check.values.length === 0) {
+        throw new TypeError('A list in SQL is of one value or more.');
+      }
+      return `${column} <@ ARRAY[${check.values.map((value) => escapeLiteral(value)).join(', ')}]::text[]`;
+    case 'listShape':
+      // cardinality refuses '{}', whose array_ndims is NULL and would pass.
+      return `pg_catalog.cardinality(${column}) > 0 AND pg_catalog.array_ndims(${column}) = 1 AND pg_catalog.array_lower(${column}, 1) = 1`;
     case 'range': {
       const limits = [
         check.min === undefined ? undefined : `${column} >= ${wholeNumber(check.min)}`,
@@ -211,6 +221,13 @@ function wholeNumber(value: number): string {
 }
 
 function indexSql(schema: StorageSchema, table: string, index: StorageIndex): string {
+  if (index.method === 'gin') {
+    // The default operator class of the column type, by saying none (ADR 0182).
+    if (index.isUnique || index.order !== 'ascending') {
+      throw new TypeError('A GIN index is not unique and has no order.');
+    }
+    return `CREATE INDEX ${identifier(index.name)} ON ${qualified(schema, table)} USING gin (${list(index.columns)});`;
+  }
   // The collation of an index is that of its columns: nothing is named here.
   const keys =
     index.order === 'ascending'
