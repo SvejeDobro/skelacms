@@ -563,9 +563,11 @@ describe('what the server logs (ADR 0103)', () => {
         'x-request-id': MARKER,
         'request-id': MARKER,
         referer: `https://example.test/${MARKER}`,
-        origin: `https://${MARKER}.example.test`,
         'x-anything-new': MARKER,
       };
+      // An origin that is not the server's: the delivery API answers such a
+      // request, and the admin API refuses it before its route (ADR 0198).
+      const fromElsewhere = { ...headers, origin: `https://${MARKER}.example.test` };
       const query = `filter={"title":{"eq":"${MARKER}"}}&after=${MARKER}&${MARKER}=1`;
       const requests = [
         { method: 'GET', url: `/api/things/${MARKER}?${query}` },
@@ -578,7 +580,10 @@ describe('what the server logs (ADR 0103)', () => {
         { method: 'GET', url: `/admin/api/fails?${query}` },
         { method: 'DELETE', url: `/health?${query}` },
       ] as const;
-      for (const request of requests) await instance.inject({ ...request, headers });
+      for (const request of requests) {
+        await instance.inject({ ...request, headers });
+        await instance.inject({ ...request, headers: fromElsewhere });
+      }
 
       expect(out.text()).not.toContain(MARKER);
       // The forwarding header on a connection that is no named proxy is
@@ -596,7 +601,10 @@ describe('what the server logs (ADR 0103)', () => {
       if (level === 'error' || level === 'warn') {
         expect(lines.map((line) => line['event'])).toEqual(['error']);
       } else {
-        expect(lines.filter((line) => line['event'] === 'request')).toHaveLength(requests.length);
+        // Each request was sent twice: as it is, and from elsewhere.
+        expect(lines.filter((line) => line['event'] === 'request')).toHaveLength(
+          2 * requests.length,
+        );
       }
     },
   );
@@ -1001,6 +1009,19 @@ describe('the pages of the admin (ADR 0129, 0130)', () => {
     expect(page.body).not.toContain('<!doctype');
     expect(file.statusCode).toBe(400);
     expect((await get('/admin', { host: 'localhost:3000' })).statusCode).toBe(200);
+  });
+
+  // The admin API refuses a request a browser sends from another origin
+  // (ADR 0198). A page is not asked: a link to it from another site opens.
+  test('a page and a file are not asked where a browser comes from, unlike the admin API', async () => {
+    const fromElsewhere = {
+      host: 'localhost:3000',
+      'sec-fetch-site': 'cross-site',
+      origin: 'https://other.example',
+    };
+
+    expect((await get('/admin', fromElsewhere)).statusCode).toBe(200);
+    expect((await get(SCRIPT, fromElsewhere)).statusCode).toBe(200);
   });
 
   test.each(['test', 'production'] as const)(

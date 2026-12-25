@@ -1,4 +1,6 @@
 import { createAdminClient, type AdminClient, type AdminDocument } from '@skelacms/sdk';
+import { createServer, type Server } from 'node:http';
+
 import { type Browser, chromium, devices, type Locator, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, inject, test } from 'vitest';
 
@@ -14,6 +16,8 @@ import {
   keptUnder,
   mark,
   markOf,
+  postWithoutAsking,
+  submitFormTo,
   writtenStyles,
 } from './testing/in-page.ts';
 import { type RunningServer, startTestServer } from './testing/running-server.ts';
@@ -1887,6 +1891,130 @@ describe.skipIf(launch === undefined)('the admin in a browser', () => {
   // React Aria writes a style of its own while an overlay is open on iOS,
   // and the policy allows it by its hash (ADR 0130). No test in a simulated
   // DOM, and no other browser test, runs that code.
+  // What the admin API requires of a write keeps a page of another origin
+  // out only where a route requires it. The unpublish takes no version and
+  // no body, so a browser sends it for any page that asks, without asking
+  // the server first. The server tells such a request by what the browser
+  // says of it (ADR 0198), and this is the browser saying it.
+  describe('a page of another origin cannot use the admin API through this browser (ADR 0198)', () => {
+    let elsewhere: Server;
+    let page: Page;
+    const sent: string[] = [];
+    // The headers as the browser put them on the wire, by the address of
+    // the request. Playwright itself keeps them only for a request whose
+    // answer the page was given, so they are read from the browser.
+    const addresses = new Map<string, string>();
+    const onTheWire = new Map<string, Record<string, string>>();
+    const saidOf = (address: string): string | undefined => {
+      const said = [...addresses]
+        .filter(([, url]) => url === address)
+        .map(([id]) => onTheWire.get(id)?.['Sec-Fetch-Site']);
+      return said.length === 1 ? said[0] : `${String(said.length)} requests`;
+    };
+
+    beforeAll(async () => {
+      // Another program on this machine that serves a page: another port, so another origin.
+      elsewhere = createServer((_request, response) => {
+        response.setHeader('content-type', 'text/html; charset=utf-8');
+        response.end('<!doctype html><title>A page of another origin</title>');
+      });
+      await new Promise<void>((resolve) => {
+        elsewhere.listen(0, '127.0.0.1', resolve);
+      });
+      const context = await browser.newContext();
+      page = await context.newPage();
+      page.on('request', (request) => sent.push(`${request.method()} ${request.url()}`));
+      const session = await context.newCDPSession(page);
+      session.on('Network.requestWillBeSent', ({ requestId, request }) => {
+        addresses.set(requestId, request.url);
+      });
+      session.on('Network.requestWillBeSentExtraInfo', ({ requestId, headers }) => {
+        onTheWire.set(requestId, headers);
+      });
+      await session.send('Network.enable');
+    });
+
+    afterAll(async () => {
+      await page.context().close();
+      await new Promise((resolve) => elsewhere.close(resolve));
+    });
+
+    const publishedArticle = async (title: string): Promise<AdminDocument> => {
+      const created = await create(title);
+      return valueOf(
+        await client.publish('articles', { id: created.id, version: created._version }),
+      );
+    };
+    const statusOf = async (id: string): Promise<unknown> =>
+      valueOf(await client.read('articles', id, { locale: 'hr' }))._status;
+    const isPublic = async (id: string): Promise<boolean> =>
+      (await server.call(`/api/articles/${id}`)).status === 200;
+
+    test.each([
+      // Two ports of one host are one site and two origins.
+      ['on another port of this host', 'as a fetch', '127.0.0.1', 'same-site'],
+      ['on another port of this host', 'as a form', '127.0.0.1', 'same-site'],
+      // The same machine by another name is another site.
+      ['under another name of this machine', 'as a fetch', 'localhost', 'cross-site'],
+      ['under another name of this machine', 'as a form', 'localhost', 'cross-site'],
+    ] as const)(
+      'a page %s sends the unpublish %s: it is refused, and the document stays published',
+      async (_where, way, host, site) => {
+        const document = await publishedArticle(`Oolong ${host} ${way}`);
+        const { port } = new URL(server.base);
+        const target = `http://${host}:${port}/admin/api/articles/${document.id}/unpublish`;
+        const address = elsewhere.address();
+        if (address === null || typeof address === 'string') throw new Error('No port.');
+        await page.goto(`http://127.0.0.1:${String(address.port)}/`);
+        sent.length = 0;
+
+        server.out.clear();
+
+        if (way === 'as a fetch') {
+          // The browser hands the page nothing of the answer, whatever it
+          // was: a response of this server is for its own origin (ADR
+          // 0101). The request was sent all the same, which is the point.
+          expect(await postWithoutAsking(page, target)).toBe('nothing');
+        } else {
+          await submitFormTo(page, target);
+        }
+
+        // What the server made of it is in its log: the one request to that route, refused.
+        const answers = (): unknown[] =>
+          server.out
+            .lines()
+            .filter((line) => line['route'] === '/admin/api/articles/:id/unpublish')
+            .map((line) => line['status']);
+        await expect.poll(answers).toEqual([403]);
+        // The browser sent it without asking first, and said where it came from.
+        expect(sent.filter((line) => line.endsWith(target))).toEqual([`POST ${target}`]);
+        expect(saidOf(target)).toBe(site);
+        expect(await statusOf(document.id)).toBe('published');
+        expect(await isPublic(document.id)).toBe(true);
+      },
+    );
+
+    test('the admin itself is the same origin to the browser, and its unpublish runs', async () => {
+      const document = await publishedArticle('Oolong iz admina');
+      const admin = await openForm(document);
+      const answered = admin.page.waitForResponse((response) =>
+        response.url().includes('/unpublish'),
+      );
+
+      await admin.page.locator('form').getByRole('button', { name: 'Unpublish' }).click();
+      await admin.page.getByRole('alertdialog').getByRole('button', { name: 'Unpublish' }).click();
+      const response = await answered;
+
+      const headers = await response.request().allHeaders();
+      expect(headers['sec-fetch-site']).toBe('same-origin');
+      expect(headers['origin']).toBe(server.base);
+      expect(response.status()).toBe(200);
+      expect(await statusOf(document.id)).toBe('draft');
+      expect(await isPublic(document.id)).toBe(false);
+      await admin.close();
+    });
+  });
+
   describe('the style React Aria writes on iOS', () => {
     const leave = async (admin: AdminPage): Promise<void> => {
       await admin.page.getByRole('textbox', { name: /^Body/ }).fill('Nije spremljeno.');

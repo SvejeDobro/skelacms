@@ -4,6 +4,8 @@ The admin API reads and writes the **working** state of a project: drafts, chang
 
 **Until authentication exists it is mounted in development only.** In every other environment no path under `/admin/api` exists. Where it is mounted it has no login: it answers only to a request whose `Host` is `localhost`, `127.0.0.1`, `[::1]` or a host the server was told it answers to (any other is `400`, with a problem at `headers.host`), and every request acts as one development user.
 
+**A browser reaches it only from the pages of the admin.** A request that a browser sends for a page of another origin is refused with `403`, before its body is read: a request whose `Sec-Fetch-Site` is anything but `same-origin` or `none`, and, where a browser sends no such header, a request whose `Origin` is not the origin of the server. Another port of the same host is another origin. A client that is no browser sends neither header and is not asked: `curl`, a script and the SDK in Node work as before. Behind a reverse proxy that ends TLS, the proxy passes `Host` on as it came, sets `X-Forwarded-Proto: https`, and is named in `SKELACMS_TRUSTED_PROXIES`; the server otherwise takes its own scheme to be `http`. This does not replace what a login will need.
+
 What a list takes, how a value of each type of field travels and how a body is read are the same as in the delivery API, and are described in [delivery.md](delivery.md#parameters). This page says what is different.
 
 ## Routes
@@ -90,6 +92,7 @@ An error is `application/problem+json` (RFC 9457) with a `code`, a `status` and 
 | Status             | Code                                | Meaning                                                                                                                       |
 | ------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | 400, 413, 415, 428 | `VALIDATION_FAILED`                 | The request was refused. `details.problems` names each part and the rule it broke, never the value sent.                      |
+| 403                | `VALIDATION_FAILED`                 | A browser sent the request for a page of another origin: rule `crossOrigin`, at `headers.sec-fetch-site` or `headers.origin`. |
 | 404                | `NOT_FOUND`                         | No such path, or no such document. An id that is no id is answered as an id that no document has.                             |
 | 409                | `UNIQUE_VIOLATION`                  | A value that must be unique is taken.                                                                                         |
 | 412                | `VERSION_CONFLICT`                  | The document has another version than the request named. `details.currentVersion` and `ETag` hold it.                         |
@@ -100,5 +103,5 @@ An error is `application/problem+json` (RFC 9457) with a `code`, a `status` and 
 
 - **A body:** at most 4 MB, `application/json` only. It is read by the rules of every body of the server: a number that a double does not carry exactly, a nesting past 32 levels and a key that reaches a prototype are refused before anything else reads it ([delivery.md](delivery.md#a-number-is-written-so-that-it-can-be-read-back)).
 - **No response may be kept:** every one carries `Cache-Control: no-store`.
-- **No other origin reads it.** The API allows no cross-origin request, whatever `delivery.corsOrigins` of the project says.
+- **No other origin reads it or writes through it.** The API allows no cross-origin request, whatever `delivery.corsOrigins` of the project says, and refuses the request a browser sends for a page of another origin without asking first (`403`, above).
 - **Requests are not counted.** The rate limit of the delivery API holds under `/api` only; one for this API comes with authentication.

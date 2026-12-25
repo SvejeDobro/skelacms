@@ -170,3 +170,51 @@ export const keptUnder = (page: Page, name: string): Promise<string | null> =>
       ).localStorage.getItem(key),
     name,
   );
+
+// What a page of another origin can make a browser send without asking the
+// server first (a "simple" request: no preflight), for the test of ADR 0198.
+
+interface SendingGlobal {
+  readonly fetch: (
+    url: string,
+    init: { method: string; mode: string; credentials: string },
+  ) => Promise<{ readonly type: string }>;
+  readonly document: {
+    readonly body: { readonly append: (element: unknown) => void };
+    readonly createElement: (name: 'form') => {
+      method: string;
+      action: string;
+      readonly submit: () => void;
+    };
+  };
+}
+
+/**
+ * A `POST` without a body and without a header of the page's own, as a
+ * `fetch` that does not ask to read the answer. Resolves to the type of the
+ * response the page got: `opaque`, of which it can read nothing.
+ */
+export const postWithoutAsking = (page: Page, url: string): Promise<string> =>
+  page.evaluate(async (target) => {
+    try {
+      const response = await (globalThis as unknown as SendingGlobal).fetch(target, {
+        method: 'POST',
+        mode: 'no-cors',
+        credentials: 'include',
+      });
+      return response.type;
+    } catch {
+      return 'nothing';
+    }
+  }, url);
+
+/** The same `POST` as a form the page submits itself: the browser goes to the address. */
+export const submitFormTo = (page: Page, url: string): Promise<void> =>
+  page.evaluate((target) => {
+    const { document } = globalThis as unknown as SendingGlobal;
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = target;
+    document.body.append(form);
+    form.submit();
+  }, url);

@@ -70,7 +70,7 @@ export const NOT_FOUND: Problem = { status: 404, code: ERROR_CODES.NOT_FOUND };
  * problems of a query do; nothing the client sent is repeated.
  */
 export function refusedRequest(
-  status: 400 | 406 | 408 | 413 | 415 | 428 | 431,
+  status: 400 | 403 | 406 | 408 | 413 | 415 | 428 | 431,
   path: string,
   rule: string,
   message: string,
