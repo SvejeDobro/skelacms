@@ -101,6 +101,7 @@ export const en: Texts<'en'> = {
   decimalHint: 'A number with a point, for example {example}. Decimals at most: {count}.',
   decimalWholeHint: 'A whole number, without decimals.',
   jsonPublishedWhole: 'Everything typed here is published, all of it.',
+  jsonPublicOnSave: 'Everything you write here is public as soon as you save, in full.',
   jsonHint:
     'JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order.',
   moneyAmount: 'Amount',

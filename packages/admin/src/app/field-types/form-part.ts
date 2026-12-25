@@ -68,6 +68,14 @@ export interface ControlProps<Type extends FieldType> {
    * say nothing true.
    */
   readonly privateNote: string;
+  /**
+   * The sentence a control says under a field that is not private when its
+   * type has one to say: that everything in the value is public, parts an
+   * editor may think technical too (a json value). The form chooses it by
+   * the collection. `undefined` where nothing of the collection is public:
+   * a collection without drafts that is not delivered.
+   */
+  readonly publicNote: string | undefined;
   /** The locale of the content being edited. */
   readonly locale: string;
   /** The time zone of the project: the zone every time is shown and typed in (ADR 0163). */

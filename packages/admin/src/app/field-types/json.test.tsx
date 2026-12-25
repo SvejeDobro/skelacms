@@ -36,6 +36,8 @@ function show(
   described: FieldDescriptionByType['json'] = field,
   language: 'en' | 'hr' = 'en',
   placed: readonly PlacedProblem[] = [],
+  // An object, since `undefined` as an argument would mean "the default".
+  form: { publicNote: string | undefined } = { publicNote: TEXTS[language].jsonPublishedWhole },
 ): string[] {
   const handed: string[] = [];
   render(
@@ -50,6 +52,7 @@ function show(
           placed,
         },
         privateNote: en.privateField,
+        publicNote: form.publicNote,
         locale: 'hr',
         timeZone: 'Europe/Zagreb',
         texts: TEXTS[language],
@@ -258,6 +261,26 @@ describe('the control', () => {
 
     expect(description()).toBe(`${en.privateField} ${en.jsonHint}`);
     expect(description()).not.toContain(en.jsonPublishedWhole);
+  });
+
+  // The sentence is the form's, chosen by the collection: the control says
+  // the one it was handed, and none where it was handed none.
+  test('says the sentence it was handed, and none of its own beside it', () => {
+    show('{}', field, 'en', [], { publicNote: 'Said by the form of this test.' });
+
+    expect(description()).toBe(`Said by the form of this test. ${en.jsonHint}`);
+  });
+
+  test('handed no sentence, it says the hint on the shape alone', () => {
+    show('{}', field, 'en', [], { publicNote: undefined });
+
+    expect(description()).toBe(en.jsonHint);
+  });
+
+  test('a private field says that it is private whatever it was handed for a public one', () => {
+    show('{}', { ...field, private: true }, 'en', [], { publicNote: undefined });
+
+    expect(description()).toBe(`${en.privateField} ${en.jsonHint}`);
   });
 
   test('says both in Croatian', () => {

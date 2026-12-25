@@ -49,6 +49,7 @@ function show(language: 'en' | 'hr', value: string, described = field): string[]
           placed: [],
         },
         privateNote: en.privateField,
+        publicNote: undefined,
         locale: 'en',
         timeZone: 'Europe/Zagreb',
         texts: TEXTS[language],

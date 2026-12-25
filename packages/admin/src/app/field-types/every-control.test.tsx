@@ -122,6 +122,7 @@ function show(
             placed,
           },
           privateNote: PRIVATE_NOTE,
+          publicNote: undefined,
           locale: 'en',
           timeZone: 'Europe/Zagreb',
           texts: en,
