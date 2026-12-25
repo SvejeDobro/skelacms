@@ -205,7 +205,9 @@ function Documents({
           caption={count((all) => all.documentsShown, documents.data.value.documents.length)}
           columns={[
             { key: 'title', header: texts.columnTitle },
-            { key: 'status', header: texts.columnStatus },
+            // A collection without drafts has no status: there is no column
+            // of it, and not a column of empty cells (ADR 0185).
+            ...(collection.drafts ? [{ key: 'status', header: texts.columnStatus }] : []),
             // The zone of the times of the column, named once (ADR 0163).
             { key: 'updated', header: `${texts.columnUpdated} (${shownZone(project.timeZone)})` },
           ]}
@@ -221,7 +223,9 @@ function Documents({
                   <span lang={titleLang(document)}>{titleOf(document)}</span>
                 </Link>
               ),
-              status: document._status === undefined ? '' : texts.statuses[document._status],
+              ...(collection.drafts && document._status !== undefined
+                ? { status: texts.statuses[document._status] }
+                : {}),
               updated: (
                 <time dateTime={document._updatedAt}>
                   {moment(document._updatedAt, project.timeZone)}
