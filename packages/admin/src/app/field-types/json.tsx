@@ -16,12 +16,14 @@ const RULES: Readonly<Record<string, string>> = {
 // One opaque value, typed as JSON text in a field of several lines (plan
 // repository, ADR 0151, 0177). The form keeps the text; a text of spaces
 // alone is no value. Beside a field that is not private the control says
-// that all of it is published: nothing inside a json value is ever left
-// out, and nothing technical can know what an editor put there.
+// that all of it is public, in the sentence the form hands it for the
+// collection: nothing inside a json value is ever left out, and nothing
+// technical can know what an editor put there. Where nothing of the
+// collection is public the form hands none, and only the hint is said.
 //
 // The text is in no language: it is not marked with the locale of the content.
 export const jsonForm: FormPart<'json'> = {
-  control: ({ field, shared, privateNote, texts }) => (
+  control: ({ field, shared, privateNote, publicNote, texts }) => (
     <TextField
       {...shared}
       problems={sentencesOf(shared.placed)}
@@ -29,9 +31,9 @@ export const jsonForm: FormPart<'json'> = {
       onChange={(typed) => {
         shared.onChange(isBlank(typed) ? '' : typed);
       }}
-      description={[field.private ? privateNote : texts.jsonPublishedWhole, texts.jsonHint].join(
-        ' ',
-      )}
+      description={[field.private ? privateNote : publicNote, texts.jsonHint]
+        .filter((sentence) => sentence !== undefined)
+        .join(' ')}
     />
   ),
   // Where a value is only shown, it is the same text.

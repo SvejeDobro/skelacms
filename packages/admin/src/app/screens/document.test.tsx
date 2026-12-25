@@ -680,6 +680,65 @@ describe('the problems of a refused save (ADR 0136, 0139)', () => {
   });
 });
 
+// The sentence under a json field that is not private says how its whole
+// value reaches the public, which the collection decides (ADR 0151, 0186).
+describe('a json field says who reads all of it, by the collection', () => {
+  const [articles] = PROJECT.collections;
+  if (articles === undefined) throw new Error('The project of this test has a collection.');
+  const HINT =
+    'JSON: an object in { } or a list in [ ]. After a save the keys may come back in another order.';
+  const projectOf = (kind: { drafts: boolean; delivery: boolean }): ProjectDescription => ({
+    ...PROJECT,
+    collections: [
+      {
+        ...articles,
+        ...kind,
+        fields: [
+          ...articles.fields.filter((one) => one.name === 'title'),
+          {
+            ...text,
+            name: 'payload',
+            type: 'json',
+            label: { en: 'Payload' },
+            required: false,
+            localized: false,
+          },
+        ],
+      },
+    ],
+  });
+  const stored = (): ReturnType<Read> =>
+    ok({
+      id: ID,
+      _version: 3,
+      _createdAt: TEA._createdAt,
+      _updatedAt: TEA._updatedAt,
+      title: 'Zeleni čaj',
+    });
+
+  test.each([
+    [
+      'with drafts: that it is published',
+      { drafts: true, delivery: false },
+      `Everything typed here is published, all of it. ${HINT}`,
+    ],
+    [
+      'without drafts and delivered: that it is public as soon as it is saved',
+      { drafts: false, delivery: true },
+      `Everything you write here is public as soon as you save, in full. ${HINT}`,
+    ],
+    [
+      'without drafts and not delivered: nothing but the hint on the shape',
+      { drafts: false, delivery: false },
+      HINT,
+    ],
+  ])('%s', async (_name, kind, description) => {
+    open(PATH, { read: stored }, projectOf(kind));
+
+    expect(await screen.findByRole('textbox', { name: 'Payload', description })).toBeDefined();
+  });
+});
+
 describe('the problems of a value of several inputs (ADR 0170, 0172)', () => {
   // A collection with money in three currencies: an amount and a choice of currency.
   const [articles] = PROJECT.collections;

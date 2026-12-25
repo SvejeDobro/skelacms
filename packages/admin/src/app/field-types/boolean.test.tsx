@@ -38,6 +38,7 @@ function show(
         field: described,
         shared: { label: 'Done', value, saved, onChange, placed: [] },
         privateNote: en.privateField,
+        publicNote: undefined,
         locale: 'en',
         timeZone: 'Europe/Zagreb',
         texts: en,

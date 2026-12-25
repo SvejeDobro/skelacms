@@ -134,6 +134,8 @@ export interface Texts<Language extends UiLanguage> {
   readonly decimalHint: string;
   /** Beside a json field that is not private: nothing inside it is left out of what is published (ADR 0151). */
   readonly jsonPublishedWhole: string;
+  /** The same in a delivered collection without drafts, where a save is public at once (ADR 0186). */
+  readonly jsonPublicOnSave: string;
   /** What a json field takes, and that the server writes it back in its own order (ADR 0177). */
   readonly jsonHint: string;
   /** Under a decimal that has no decimals. */

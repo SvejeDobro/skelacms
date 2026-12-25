@@ -105,6 +105,7 @@ export const hr: Texts<'hr'> = {
     'Ovaj preglednik ne poznaje vremensku zonu {zone}. Vremena se prikazuju i upisuju u UTC-u.',
   decimalHint: 'Broj sa zarezom, na primjer {example}. Decimala najviše: {count}.',
   jsonPublishedWhole: 'Sve što ovdje upišeš objavljuje se, u cijelosti.',
+  jsonPublicOnSave: 'Sve što ovdje upišeš javno je čim spremiš, u cijelosti.',
   jsonHint:
     'JSON: objekt u { } ili lista u [ ]. Nakon spremanja ključevi se mogu vratiti drugim redoslijedom.',
   decimalWholeHint: 'Cijeli broj, bez decimala.',

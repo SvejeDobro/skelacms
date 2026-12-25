@@ -64,6 +64,7 @@ function show(
           placed,
         },
         privateNote: en.privateField,
+        publicNote: undefined,
         locale: 'en',
         timeZone: 'Europe/Zagreb',
         texts: TEXTS[language],

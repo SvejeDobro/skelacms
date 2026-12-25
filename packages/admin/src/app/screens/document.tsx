@@ -27,6 +27,7 @@ import { Picker } from '../ui/picker.tsx';
 import { useContentLocale } from './content-locale.ts';
 import styles from './document.module.css';
 import { MergeScreen } from './merge-screen.tsx';
+import { reachNotes } from './reach-notes.ts';
 import {
   changesOf,
   sentOf,
@@ -666,9 +667,7 @@ function DocumentForm({ project, collection, locale, loaded, toLocale }: FormPro
                 part.control({
                   field: one,
                   shared,
-                  privateNote: collection.drafts
-                    ? texts.privateField
-                    : texts.privateFieldWithoutDrafts,
+                  ...reachNotes(collection, texts),
                   locale,
                   timeZone: project.timeZone,
                   texts,
