@@ -17,6 +17,8 @@ It gives four mutations, named from the type of the collection (`Articles`, or i
 | `publishArticles`   | `id`, `version`                   | Publishes the document as it is. |
 | `unpublishArticles` | `id`                              | Takes it back to a draft.        |
 
+**A collection without drafts (`drafts: false`) has no publish:** what is saved is the document. Its documents have `_version` and no `_status` and no `_publishedAt`, and it gives two mutations, the create and the update. A request that names `publish…`, `unpublish…`, `_status` or `_publishedAt` for it is refused as one that names a field that does not exist. Over REST the two paths answer, so that a client can tell them from a mistyped path: `POST /admin/api/<collection>/<id>/publish` and `…/unpublish` are `400`, `VALIDATION_FAILED`, with one problem at `collection` and the rule `noDrafts`, whatever else the request says. In such a collection a field with `required: true` is required on every save, as one with `required: 'always'` is, since there is no publish to check it at. The delivery API does not have the collection.
+
 - **`version` is required.** It is the `_version` the change is based on, where REST has `If-Match`.
 - **In `data`, `null` deletes the value of a field, and a field left out is not changed.** In the arguments of a query, `null` means "not given".
 - **An operation has one mutation.** A second one is refused before either runs (`422`, rule `oneMutation`). Two writes are two requests.
