@@ -4,7 +4,13 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { type ApiMount, buildServer } from './build-server.ts';
-import { apiOf, isAllowedOrigin, isAllowedHostHeader, LIMITS } from './http-baseline.ts';
+import {
+  apiOf,
+  crossOriginHeader,
+  isAllowedOrigin,
+  isAllowedHostHeader,
+  LIMITS,
+} from './http-baseline.ts';
 import { problemOfClientError } from './problem.ts';
 import { captureLog } from './testing/capture.ts';
 
@@ -22,6 +28,8 @@ interface Options {
   readonly allowedHosts?: readonly string[];
   readonly corsOrigins?: readonly string[];
   readonly more?: readonly ApiMount[];
+  /** The proxies whose forwarding headers are read (ADR 0102). */
+  readonly trustedProxies?: readonly string[];
 }
 
 let handled = 0;
@@ -58,7 +66,7 @@ async function server(options: Options = {}): Promise<FastifyInstance> {
       logLevel: 'info',
       allowedHosts: options.allowedHosts ?? [],
       deliveryRateLimit: 600,
-      trustedProxies: [],
+      trustedProxies: options.trustedProxies ?? [],
     },
     out,
     admin: [things],
@@ -233,14 +241,16 @@ describe('cross-origin requests are closed by default (ADR 0101)', () => {
     }
   });
 
-  test('the admin API sends no CORS header, to a listed origin either', async () => {
+  // Since ADR 0198 such a request is refused as well: a request that names
+  // an origin other than the server's is not answered at all.
+  test('the admin API sends no CORS header, to a listed origin either, and does not answer it', async () => {
     const response = await get(
       { development: true, corsOrigins: [SHOP] },
       '/admin/api/things/1',
       SHOP,
     );
 
-    expect(response.statusCode).toBe(200);
+    expect(response.statusCode).toBe(403);
     expect(response.headers['access-control-allow-origin']).toBeUndefined();
     expect(response.headers.vary).toBeUndefined();
   });
@@ -295,7 +305,8 @@ describe('cross-origin requests are closed by default (ADR 0101)', () => {
         SHOP,
       );
 
-      expect(response.statusCode).toBe(404);
+      // Refused for the origin it names (ADR 0198), before it is found to be no route.
+      expect(response.statusCode).toBe(403);
       expect(response.headers['access-control-allow-origin']).toBeUndefined();
       expect(response.headers['access-control-allow-methods']).toBeUndefined();
       expect(handled).toBe(0);
@@ -451,6 +462,368 @@ describe('the Host header of a request to the admin API (ADR 0095)', () => {
     expect(isAllowedHostHeader('localhost:99999', none)).toBe(true);
     expect(isAllowedHostHeader('localhost:3000 ', none)).toBe(false);
     expect(isAllowedHostHeader('localhost:', none)).toBe(false);
+  });
+});
+
+// What 0095 and 0101 require of a write (a JSON body, a version in a
+// header) keeps a page of another origin out only where a route requires
+// it: a POST without a body needs no preflight, and the unpublish is one.
+// So every request to the admin API is asked where a browser says it
+// comes from (plan repository, ADR 0198).
+describe('a request a browser sends from another origin (ADR 0198)', () => {
+  type Headers = Record<string, string>;
+  const send = async (
+    headers: Headers,
+    options: Options = {},
+    request: { method?: 'GET' | 'POST'; url?: string; payload?: string } = {},
+  ) =>
+    (await server({ development: true, ...options })).inject({
+      method: request.method ?? 'POST',
+      url: request.url ?? '/admin/api/things',
+      headers: { host: 'localhost:3000', ...headers },
+      ...(request.payload === undefined ? {} : { payload: request.payload }),
+    });
+  const refusedBy = (response: { json: () => unknown }): unknown =>
+    (response.json() as { details?: { problems?: { path?: string; rule?: string }[] } }).details
+      ?.problems;
+
+  describe('with Sec-Fetch-Site', () => {
+    test.each(['same-origin', 'none'])('%s passes', async (site) => {
+      const response = await send({ 'sec-fetch-site': site });
+
+      expect(response.statusCode).toBe(200);
+      expect(handled).toBe(1);
+    });
+
+    test.each([
+      'cross-site',
+      // Two ports of one host are one site and two origins.
+      'same-site',
+      '',
+      'SAME-ORIGIN',
+      'same-origin, same-origin',
+      'same-origin, cross-site',
+      ' same-origin',
+      'anything',
+    ])('%j is refused, and nothing runs', async (site) => {
+      const response = await send({ 'sec-fetch-site': site });
+
+      expect(response.statusCode).toBe(403);
+      expect(refusedBy(response)).toEqual([
+        {
+          path: 'headers.sec-fetch-site',
+          rule: 'crossOrigin',
+          message: expect.any(String) as unknown,
+        },
+      ]);
+      expect(handled).toBe(0);
+    });
+
+    test('the answer is a problem like every other, and is not stored', async () => {
+      const response = await send({ 'sec-fetch-site': 'cross-site' });
+
+      expect(response.json()).toEqual({
+        type: 'about:blank',
+        title: 'The request was not accepted.',
+        status: 403,
+        code: 'VALIDATION_FAILED',
+        details: {
+          problems: [
+            {
+              path: 'headers.sec-fetch-site',
+              rule: 'crossOrigin',
+              message: expect.any(String) as unknown,
+            },
+          ],
+        },
+        requestId: expect.stringMatching(UUID) as unknown,
+      });
+      expect(response.headers['content-type']).toBe('application/problem+json; charset=utf-8');
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(out.lines().at(-1)).toMatchObject({ status: 403, code: 'VALIDATION_FAILED' });
+    });
+
+    test('Origin is not looked at then: the browser has compared the origins already', async () => {
+      // A development proxy that passes the requests of the admin on: the
+      // browser calls the request same-origin, and Origin names the proxy.
+      const response = await send({
+        'sec-fetch-site': 'same-origin',
+        origin: 'http://localhost:5173',
+      });
+
+      expect(response.statusCode).toBe(200);
+    });
+
+    test('and an Origin of the server does not let a request from another site through', async () => {
+      const response = await send({
+        'sec-fetch-site': 'cross-site',
+        origin: 'http://localhost:3000',
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(handled).toBe(0);
+    });
+  });
+
+  describe('without Sec-Fetch-Site, with Origin', () => {
+    test.each([
+      ['localhost:3000', 'http://localhost:3000'],
+      ['localhost:3000', 'HTTP://LocalHost:3000'],
+      ['LOCALHOST:3000', 'http://localhost:3000'],
+      ['127.0.0.1:3000', 'http://127.0.0.1:3000'],
+      ['[::1]:3000', 'http://[::1]:3000'],
+      // A browser leaves the default port of the scheme out; a proxy may not.
+      ['localhost', 'http://localhost'],
+      ['localhost:80', 'http://localhost'],
+      ['localhost', 'http://localhost:80'],
+    ])('Host %s and Origin %s are one origin: it passes', async (host, origin) => {
+      const response = await send({ host, origin });
+
+      expect(response.statusCode).toBe(200);
+      expect(handled).toBe(1);
+    });
+
+    test.each([
+      // Another port: the page of another program on this machine.
+      'http://localhost:5173',
+      'http://localhost',
+      'http://localhost:30000',
+      'http://localhost:300',
+      // Another scheme.
+      'https://localhost:3000',
+      // Another name for the same address is another origin.
+      'http://127.0.0.1:3000',
+      'http://[::1]:3000',
+      'http://evil.example',
+      'http://localhost:3000.evil.example',
+      'http://evil.example:3000',
+      'http://localhost.evil.example:3000',
+      // A page that hides its origin, or has none.
+      'null',
+      'NULL',
+      // No origin at all.
+      '',
+      'localhost:3000',
+      '//localhost:3000',
+      'http://localhost:3000/',
+      'http://localhost:3000/admin',
+      'http://localhost:3000?x',
+      'http://localhost:3000#x',
+      'http://user@localhost:3000',
+      'http://localhost:3000 ',
+      'ftp://localhost:3000',
+      // Two ports: without the last, the rest would be the host of the request.
+      'http://localhost:3000:80',
+      'http://localhost:80:3000',
+      'http://[::1:3000',
+      // Given twice.
+      'http://localhost:3000, http://localhost:3000',
+      'http://localhost:3000, http://evil.example',
+    ])('Origin %j is refused, and nothing runs', async (origin) => {
+      const response = await send({ origin });
+
+      expect(response.statusCode).toBe(403);
+      expect(refusedBy(response)).toEqual([
+        { path: 'headers.origin', rule: 'crossOrigin', message: expect.any(String) as unknown },
+      ]);
+      expect(handled).toBe(0);
+    });
+
+    test('the port 443 is no default of http, nor 80 of https', async () => {
+      expect((await send({ host: 'localhost:443', origin: 'http://localhost' })).statusCode).toBe(
+        403,
+      );
+      expect((await send({ host: 'localhost', origin: 'http://localhost:443' })).statusCode).toBe(
+        403,
+      );
+    });
+  });
+
+  test('with neither header the request passes: it is no browser that could be told to send one', async () => {
+    const response = await send({});
+
+    expect(response.statusCode).toBe(200);
+    expect(handled).toBe(1);
+  });
+
+  describe('the scheme of the server (ADR 0102)', () => {
+    // The test connection comes from 127.0.0.1.
+    const named = { trustedProxies: ['127.0.0.1/32'], allowedHosts: ['cms.dev.internal'] };
+    const notNamed = { trustedProxies: ['10.0.0.1/32'], allowedHosts: ['cms.dev.internal'] };
+    const overTls = { host: 'cms.dev.internal', origin: 'https://cms.dev.internal' };
+
+    test('is https when a named proxy says so', async () => {
+      const response = await send({ ...overTls, 'x-forwarded-proto': 'https' }, named);
+
+      expect(response.statusCode).toBe(200);
+    });
+
+    test('a proxy may write the port 443 into Host', async () => {
+      const response = await send(
+        { ...overTls, host: 'cms.dev.internal:443', 'x-forwarded-proto': 'https' },
+        named,
+      );
+
+      expect(response.statusCode).toBe(200);
+    });
+
+    test("is http when the connection is from no named proxy: the header is a client's, and is not read", async () => {
+      for (const options of [notNamed, { allowedHosts: ['cms.dev.internal'] }]) {
+        const response = await send({ ...overTls, 'x-forwarded-proto': 'https' }, options);
+
+        expect(response.statusCode).toBe(403);
+        expect(handled).toBe(0);
+      }
+    });
+
+    test.each(['http', 'https, http', 'http, https', 'HTTPS', '', 'wss'])(
+      'is http when the named proxy says %j',
+      async (proto) => {
+        const response = await send({ ...overTls, 'x-forwarded-proto': proto }, named);
+
+        expect(response.statusCode).toBe(403);
+      },
+    );
+
+    test('behind a named proxy that says https, an http origin of the same host is another origin', async () => {
+      const response = await send(
+        {
+          host: 'cms.dev.internal',
+          origin: 'http://cms.dev.internal',
+          'x-forwarded-proto': 'https',
+        },
+        named,
+      );
+
+      expect(response.statusCode).toBe(403);
+    });
+
+    test('the host is the Host header: a forwarded one is not read, from a named proxy either', async () => {
+      const response = await send(
+        {
+          host: 'cms.dev.internal',
+          origin: 'https://other.example',
+          'x-forwarded-proto': 'https',
+          'x-forwarded-host': 'other.example',
+        },
+        named,
+      );
+
+      expect(response.statusCode).toBe(403);
+      expect(handled).toBe(0);
+    });
+
+    test('without the header the scheme is http, behind a named proxy too', async () => {
+      const plain = { host: 'cms.dev.internal', origin: 'http://cms.dev.internal' };
+
+      expect((await send(plain, named)).statusCode).toBe(200);
+      expect((await send(overTls, named)).statusCode).toBe(403);
+    });
+  });
+
+  describe('where the check stands', () => {
+    test('after the check of the host: a request to another host was not addressed to this server', async () => {
+      const response = await send({ host: 'evil.example', 'sec-fetch-site': 'cross-site' });
+
+      expect(response.statusCode).toBe(400);
+      expect(refusedBy(response)).toMatchObject([{ path: 'headers.host' }]);
+    });
+
+    test('before the body: one that would not parse, of a kind that is not taken, is not read', async () => {
+      for (const contentType of ['application/json', 'text/plain']) {
+        const response = await send(
+          { 'sec-fetch-site': 'cross-site', 'content-type': contentType },
+          {},
+          { payload: '{"broken' },
+        );
+
+        expect(response.statusCode).toBe(403);
+        expect(handled).toBe(0);
+      }
+    });
+
+    test('a path under the prefix that is no route is asked too, and is an unknown path only for a request that passes', async () => {
+      const unknown = { method: 'POST', url: '/admin/api/nothing/here' } as const;
+
+      expect((await send({ 'sec-fetch-site': 'cross-site' }, {}, unknown)).statusCode).toBe(403);
+      expect((await send({ origin: 'http://evil.example' }, {}, unknown)).statusCode).toBe(403);
+      expect((await send({ host: 'evil.example' }, {}, unknown)).statusCode).toBe(400);
+      const passed = await send({ 'sec-fetch-site': 'same-origin' }, {}, unknown);
+      expect(passed.statusCode).toBe(404);
+      expect(passed.json()).toMatchObject({ code: 'NOT_FOUND' });
+    });
+
+    test('a read is asked as a write is', async () => {
+      const read = { method: 'GET', url: '/admin/api/things/1' } as const;
+
+      expect((await send({ 'sec-fetch-site': 'cross-site' }, {}, read)).statusCode).toBe(403);
+      expect((await send({ 'sec-fetch-site': 'same-site' }, {}, read)).statusCode).toBe(403);
+      expect((await send({ 'sec-fetch-site': 'none' }, {}, read)).statusCode).toBe(200);
+      expect((await send({}, {}, read)).statusCode).toBe(200);
+    });
+
+    test('a preflight is refused as before, now by this check', async () => {
+      const response = await (
+        await server({ development: true })
+      ).inject({
+        method: 'OPTIONS',
+        url: '/admin/api/things',
+        headers: {
+          host: 'localhost:3000',
+          origin: 'http://evil.example',
+          'sec-fetch-site': 'cross-site',
+          'access-control-request-method': 'DELETE',
+          'access-control-request-headers': 'if-match',
+        },
+      });
+
+      expect(response.statusCode).toBe(403);
+      expect(response.headers['access-control-allow-origin']).toBeUndefined();
+      expect(response.headers['access-control-allow-methods']).toBeUndefined();
+    });
+
+    test('the delivery API is not asked: it is public, and has its own rule for origins (ADR 0101)', async () => {
+      const response = await send(
+        { 'sec-fetch-site': 'cross-site', origin: 'http://evil.example' },
+        {},
+        { method: 'GET', url: '/api/things/1' },
+      );
+
+      expect(response.statusCode).toBe(200);
+    });
+  });
+
+  test('neither the answer nor the log repeats what a header held', async () => {
+    const refusals: Headers[] = [
+      { 'sec-fetch-site': MARKER },
+      { origin: `http://${MARKER}.example` },
+      { origin: MARKER },
+      { origin: 'https://cms.dev.internal', 'x-forwarded-proto': MARKER },
+    ];
+    for (const headers of refusals) {
+      const response = await send(headers);
+
+      expect(response.statusCode).toBe(403);
+      expect(response.body).not.toContain(MARKER);
+      expect(out.text().toLowerCase()).not.toContain(MARKER.toLowerCase());
+    }
+  });
+
+  test('crossOriginHeader takes one header of each name', () => {
+    const host = 'localhost:3000';
+
+    expect(crossOriginHeader({ host }, 'http')).toBeUndefined();
+    expect(crossOriginHeader({ host, 'sec-fetch-site': ['same-origin'] }, 'http')).toBe(
+      'headers.sec-fetch-site',
+    );
+    expect(crossOriginHeader({ host, origin: ['http://localhost:3000'] }, 'http')).toBe(
+      'headers.origin',
+    );
+    // An origin can be compared with nothing.
+    expect(crossOriginHeader({ origin: 'http://localhost:3000' }, 'http')).toBe('headers.origin');
+    expect(crossOriginHeader({ host: [host, host], origin: 'http://localhost:3000' }, 'http')).toBe(
+      'headers.origin',
+    );
   });
 });
 

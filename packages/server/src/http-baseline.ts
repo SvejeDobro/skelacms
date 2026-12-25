@@ -199,6 +199,65 @@ export function isAllowedOrigin(
 const HOST_HEADER = /^(\[[0-9a-f:.]+\]|[^:[\]\s/@]+)(?::\d{1,5})?$/;
 const LOOPBACK_NAMES: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/** The port a browser leaves out of an origin, by the scheme. */
+const DEFAULT_PORT = { http: ':80', https: ':443' } as const;
+/**
+ * An origin as a browser writes one: a scheme, a host and perhaps a port,
+ * and nothing more. The host has the shape of `HOST_HEADER`, in lower case.
+ */
+const ORIGIN = /^(https?):\/\/((?:\[[0-9a-f:.]+\]|[^:[\]\s/@?#]+)(?::\d{1,5})?)$/;
+
+function withoutDefaultPort(scheme: 'http' | 'https', host: string): string {
+  const port = DEFAULT_PORT[scheme];
+  return host.endsWith(port) ? host.slice(0, -port.length) : host;
+}
+
+type Header = string | string[] | undefined;
+
+/**
+ * The header by which a request to the admin API is refused for where a
+ * browser says it comes from (plan repository, ADR 0198), or `undefined`
+ * for a request that passes.
+ *
+ * What the admin API requires of a write (a JSON body, a version in a
+ * header) keeps a page of another origin out only where a route requires
+ * it: a `POST` without a body needs no preflight. So the question is asked
+ * of every request, whatever it carries.
+ *
+ * 1. With `Sec-Fetch-Site`, only `same-origin` (the admin itself) and
+ *    `none` (no page caused the request) pass. `same-site` does not: two
+ *    ports of one host are one site and two origins. `Origin` is not looked
+ *    at then; the browser has compared the origins already.
+ * 2. Without it and with `Origin`, that must be the origin of the server:
+ *    the scheme it is handed, and the `Host` header, which the caller has
+ *    checked (`isAllowedHostHeader`). A browser sends `Sec-Fetch-Site` only
+ *    to `https` and to loopback, so this is what a development server
+ *    reached by a name on the network over plain `http` gets.
+ * 3. With neither, the request passes: it is no browser's.
+ *
+ * Read as text and compared whole, in lower case. A header given twice
+ * reaches this as one text with a comma or as a list, and is refused.
+ *
+ * @param scheme the scheme of the server as a browser sees it: `http`, or `https` when a named proxy says so
+ */
+export function crossOriginHeader(
+  headers: { readonly 'sec-fetch-site'?: Header; readonly origin?: Header; readonly host?: Header },
+  scheme: 'http' | 'https',
+): 'headers.sec-fetch-site' | 'headers.origin' | undefined {
+  const site = headers['sec-fetch-site'];
+  if (site !== undefined) {
+    return site === 'same-origin' || site === 'none' ? undefined : 'headers.sec-fetch-site';
+  }
+  const { origin, host } = headers;
+  if (origin === undefined) return undefined;
+  if (typeof origin !== 'string' || typeof host !== 'string') return 'headers.origin';
+  const [, sentScheme, sentHost] = ORIGIN.exec(origin.toLowerCase()) ?? [];
+  if (sentScheme !== scheme || sentHost === undefined) return 'headers.origin';
+  return withoutDefaultPort(scheme, sentHost) === withoutDefaultPort(scheme, host.toLowerCase())
+    ? undefined
+    : 'headers.origin';
+}
+
 /**
  * Whether the `Host` header of a request to the admin API names this
  * server (ADR 0095, 0111): a loopback name, or one of the hosts a

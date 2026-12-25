@@ -27,6 +27,7 @@ import {
   DELIVERY_PREFIX,
   headersFor,
   isAllowedOrigin,
+  crossOriginHeader,
   isAllowedHostHeader,
   LIMITS,
   PREFLIGHT_HEADERS,
@@ -294,12 +295,15 @@ export async function buildServer(input: ServerInput): Promise<FastifyInstance> 
     const address = entry.slice(0, slash);
     named.addSubnet(address, Number(entry.slice(slash + 1)), isIP(address) === 4 ? 'ipv4' : 'ipv6');
   }
+  const fromNamedProxy = (request: FastifyRequest): boolean => {
+    const from = request.raw.socket.remoteAddress ?? '';
+    const family = isIP(from);
+    return family !== 0 && named.check(from, family === 4 ? 'ipv4' : 'ipv6');
+  };
   let warnedOfProxy = false;
   app.addHook('onRequest', (request, _reply, done) => {
     if (!warnedOfProxy && request.headers['x-forwarded-for'] !== undefined) {
-      const from = request.raw.socket.remoteAddress ?? '';
-      const family = isIP(from);
-      if (family === 0 || !named.check(from, family === 4 ? 'ipv4' : 'ipv6')) {
+      if (!fromNamedProxy(request)) {
         warnedOfProxy = true;
         writeLine(app.log, 'warn', {
           event: 'warning',
@@ -359,6 +363,35 @@ export async function buildServer(input: ServerInput): Promise<FastifyInstance> 
     });
   };
 
+  // A page of another origin must not reach the admin API through the
+  // browser of whoever has it open (ADR 0198): asked of every request under
+  // the prefix, whatever it carries, after the check of the host and before
+  // a body is read. The pages of the admin are not asked: a link to one from
+  // another site must open.
+  //
+  // The server speaks no TLS itself, so its scheme is `http` unless a
+  // named proxy says otherwise; from any other connection the header is a
+  // client's, and is not read (ADR 0102).
+  const sameOriginOnly = (scope: FastifyInstance): void => {
+    scope.addHook('onRequest', (request, _reply, done) => {
+      const scheme =
+        fromNamedProxy(request) && request.headers['x-forwarded-proto'] === 'https'
+          ? 'https'
+          : 'http';
+      const header = crossOriginHeader(request.headers, scheme);
+      done(
+        header === undefined
+          ? undefined
+          : refuse(
+              403,
+              header,
+              'crossOrigin',
+              'A browser sent this request for a page of another origin. The admin API answers a browser only for the pages of the admin itself.',
+            ),
+      );
+    });
+  };
+
   if (input.environment.isDevelopment) {
     const { adminPages } = input;
     if (adminPages !== undefined) {
@@ -392,10 +425,14 @@ export async function buildServer(input: ServerInput): Promise<FastifyInstance> 
     await app.register(
       async (scope) => {
         onlyKnownHosts(scope);
+        sameOriginOnly(scope);
         scope.addHook('onRequest', (request, _reply, done) => {
           request.actor = DEVELOPMENT_USER;
           done();
         });
+        // A path under the prefix that is no route is asked the same two
+        // questions before it is answered as an unknown path.
+        scope.setNotFoundHandler((request, reply) => sendProblem(request, reply, NOT_FOUND));
         for (const mount of input.admin ?? []) await mount(scope);
       },
       { prefix: ADMIN_PREFIX },
