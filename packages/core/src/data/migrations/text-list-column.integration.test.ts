@@ -322,7 +322,7 @@ describe('through the runner', () => {
   const more = withTextLists(BASE, ARTICLES.id, { ...tags, options: ['a', 'b', 'c', 'd'] }, labels);
   const ONE = migrationBetween(1, 'create', EMPTY_STORAGE_MODEL, MODEL);
 
-  test('an option taken away while a row uses it: the rule in words and a query that finds the row; then one more option, and the database is the model', async () => {
+  test('an option taken away while a row uses it: the rule in words and a query that finds the row; one more option, and the database is the model; the field renamed with an option taken away, and the query names the column as it is after the rollback', async () => {
     await migrate(ONE);
     const [using] = await installation.asSuperuser<{ id: string }>(
       `insert into content.articles (${ROW}, tags) values (now(), now(), 1, 'idea', array['a','c']) returning id::text as id`,
@@ -342,7 +342,32 @@ describe('through the runner', () => {
     expect(refused.message).toContain('"tags" must be a list made only of "a", "b"');
     expect(await installation.asSuperuser((refused.details as { query: string }).query)).toEqual([using]);
 
-    await migrate([...ONE, ...migrationBetween(2, 'more', MODEL, more)]);
+    const TWO = [...ONE, ...migrationBetween(2, 'more', MODEL, more)];
+    await migrate(TWO);
+    expect(compareCatalog(more, await readCatalog(client, roles))).toEqual([]);
+
+    // The field is renamed and loses an option in one migration. The error
+    // is read after the rollback, when the column has its old name again:
+    // the query names it so, and runs.
+    const renamed = withTextLists(
+      BASE,
+      ARTICLES.id,
+      { ...tags, name: 'topics', options: ['a', 'b'] },
+      labels,
+    );
+    const again = await migrate([...TWO, ...migrationBetween(3, 'renamed', more, renamed)]).then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
+    expect(again).toBeInstanceOf(CmsError);
+    const details = (again as CmsError).details as { columns: string[]; query: string; rule: string };
+    expect((again as CmsError).code).toBe('DB_MIGRATION_ROWS_BREAK_RULE');
+    expect(details).toMatchObject({ columns: ['tags'], rule: 'listOf' });
+    expect(details.query).toBe(
+      `SELECT "id" FROM "content"."articles" WHERE NOT ("tags" <@ ARRAY['a', 'b']::text[]);`,
+    );
+    expect(JSON.stringify([(again as CmsError).message, details])).not.toContain('topics');
+    expect(await installation.asSuperuser(details.query)).toEqual([using]);
     expect(compareCatalog(more, await readCatalog(client, roles))).toEqual([]);
   });
 });
