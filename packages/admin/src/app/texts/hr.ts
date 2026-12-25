@@ -41,6 +41,8 @@ export const hr: Texts<'hr'> = {
   documentMissing: 'Ovaj dokument ne postoji, ili više ne postoji.',
   valueTaken: 'Nije spremljeno: drugi dokument već ima jednu od ovih vrijednosti.',
   valuesTakenTogether: 'Drugi dokument već ima iste vrijednosti u poljima {fields}.',
+  requiredInLocale:
+    'Ovo polje mora imati vrijednost na jeziku sadržaja „{locale}”, a ondje je nema. Odaberi „{locale}” kao jezik sadržaja i upiši je.',
   problemsElsewhere: 'Izvan polja ovog obrasca:',
   leaveUnsaved: 'Imaš izmjene koje nisu spremljene. Ako odeš, izgubit će se.',
   leaveHeading: 'Napustiti bez spremanja?',

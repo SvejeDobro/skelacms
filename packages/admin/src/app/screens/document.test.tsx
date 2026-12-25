@@ -486,11 +486,49 @@ describe('the problems of a refused save (ADR 0136, 0139)', () => {
     expect(await screen.findByText('Odd rule.')).toBeDefined();
   });
 
+  // An editor of English is refused for Croatian (ADR 0191): the title on
+  // the screen is filled, so the sentence at it says where the value is
+  // missing. The words of the server are not shown.
+  test('a value that is missing in another language is said at its field, with the language named, and focus goes to the field', async () => {
+    const update = refused([
+      { field: 'title', locale: 'hr', rule: 'required', message: 'SERVER SAYS' },
+    ]);
+    open(`${PATH}?locale=en`, { update });
+
+    await userEvent.type(await field(/^Title/), '!');
+    await save();
+
+    const title = await screen.findByRole('textbox', {
+      name: /^Title/,
+      description:
+        /This field must have a value in the content language "hr", and has none there\. Choose "hr" as the content language and fill it in\./,
+    });
+    expect(title.getAttribute('aria-invalid')).toBe('true');
+    expect((title as HTMLInputElement).value).not.toBe('');
+    expect(document.activeElement).toBe(title);
+    expect(screen.queryByText(/SERVER SAYS/)).toBeNull();
+    expect(screen.queryByText(/Outside the fields of this form/)).toBeNull();
+  });
+
+  test('in Croatian the same', async () => {
+    localStorage.setItem(PREFERENCES_KEY, '{"version":1,"language":"hr"}');
+    const update = refused([{ field: 'title', locale: 'hr', rule: 'required', message: 'm' }]);
+    open(`${PATH}?locale=en`, { update });
+
+    await userEvent.type(await field(/^Naslov/), '!');
+    await userEvent.click(screen.getByRole('button', { name: 'Spremi' }));
+
+    await screen.findByRole('textbox', {
+      name: /^Naslov/,
+      description: /mora imati vrijednost na jeziku sadržaja „hr”, a ondje je nema\./,
+    });
+  });
+
   test('a problem of a field the form does not show, of another locale, or of no field is shown at the top, never dropped', async () => {
     open(PATH, {
       update: refused([
         { field: 'ghost', rule: 'unknownField', message: 'm1' },
-        { field: 'title', locale: 'en', rule: 'required', message: 'm2' },
+        { field: 'title', locale: 'en', rule: 'maxLength', message: 'm2' },
         { rule: 'notAnObject', message: 'm3' },
       ]),
     });
@@ -503,7 +541,7 @@ describe('the problems of a refused save (ADR 0136, 0139)', () => {
       /Not saved\. See what is wrong[\s\S]*Outside the fields of this form:/,
     );
     expect(alert.textContent).toMatch(/ghost: The server does not know this field\./);
-    expect(alert.textContent).toMatch(/title: \(en\) This field must have a value\./);
+    expect(alert.textContent).toMatch(/title: \(en\) This is longer than the field allows\./);
     expect(alert.textContent).toMatch(/The server could not read what was sent\./);
     expect(document.activeElement).toBe(alert);
   });
