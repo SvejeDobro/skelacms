@@ -114,6 +114,28 @@
         }
       },
       "retiredFields": {}
+    },
+    "col_tpykf9ig": {
+      "name": "stores",
+      "hash": "v1:sha256:223a9463d5a8f62ec323ff500edcd52afcaf0b2f2259f388cb8dfa8aad9efd2f",
+      "fields": {
+        "fld_3jgm75g3": {
+          "name": "briefing"
+        },
+        "fld_4rwefeir": {
+          "name": "name"
+        },
+        "fld_5tgzptt3": {
+          "name": "contact"
+        },
+        "fld_87c7pg92": {
+          "name": "hours"
+        },
+        "fld_jj6th42q": {
+          "name": "city"
+        }
+      },
+      "retiredFields": {}
     }
   }
 }

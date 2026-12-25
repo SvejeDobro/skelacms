@@ -18,6 +18,7 @@ import { CmsError } from '../errors/cms-error.ts';
 import type { ErrorCode } from '../errors/error-codes.ts';
 import { articles } from '../testing/collections/articles/collection.ts';
 import { samples } from '../testing/collections/samples/collection.ts';
+import { stores } from '../testing/collections/stores/collection.ts';
 import { subscribers } from '../testing/collections/subscribers/collection.ts';
 import {
   type StartedServer,
@@ -46,7 +47,7 @@ const CONFIG = {
   locales: ['hr', 'en'],
   defaultLocale: 'hr',
   timeZone: 'Europe/Zagreb',
-  collections: [articles, samples, subscribers],
+  collections: [articles, samples, stores, subscribers],
 };
 /** Not a secret: the password of every user the test helper makes. It must never be printed all the same. */
 const PASSWORD = 'skelacms-test';
@@ -277,7 +278,7 @@ describe('what needs no database is checked first, and connects to nothing', () 
       const codes = await refusedAt(
         start(
           { ...nowhere, SKELACMS_ENV: environment, SKELACMS_MIGRATE_ON_START: 'false' },
-          { config: { ...CONFIG, collections: [broken, samples, subscribers] } },
+          { config: { ...CONFIG, collections: [broken, samples, stores, subscribers] } },
         ),
         'definitions',
       );
@@ -294,7 +295,9 @@ describe('what needs no database is checked first, and connects to nothing', () 
 
     expect(
       await refusedAt(
-        start(nowhere, { config: { ...CONFIG, collections: [changed, samples, subscribers] } }),
+        start(nowhere, {
+          config: { ...CONFIG, collections: [changed, samples, stores, subscribers] },
+        }),
         'lockfile',
       ),
     ).toEqual(['CONFIG_LOCKFILE_OUT_OF_DATE']);
@@ -324,7 +327,7 @@ describe('what needs no database is checked first, and connects to nothing', () 
     const codes = await refusedAt(
       start(
         { ...nowhere, SKELACMS_ENV: 'development', DATABASE_OWNER_URL: installation.deployUrl },
-        { config: { ...CONFIG, collections: [changed, samples, subscribers] } },
+        { config: { ...CONFIG, collections: [changed, samples, stores, subscribers] } },
       ),
       'migrate',
     );

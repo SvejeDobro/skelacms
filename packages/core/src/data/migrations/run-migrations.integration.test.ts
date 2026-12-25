@@ -9,6 +9,7 @@ import { ERROR_CODES, type ErrorCode } from '../../errors/error-codes.ts';
 import { bootstrapDatabase } from '../bootstrap-database.ts';
 import type { InstallationRoles } from '../role-names.ts';
 import { samples } from '../../testing/collections/samples/collection.ts';
+import { stores } from '../../testing/collections/stores/collection.ts';
 import { subscribers } from '../../testing/collections/subscribers/collection.ts';
 import { createTestInstallation, type TestInstallation } from '../testing/test-installation.ts';
 import { runMigrations } from './run-migrations.ts';
@@ -690,14 +691,18 @@ describe('the migration of the collections of this repository', () => {
     expect(files.slice(0, 2)).toEqual(['0001_create_articles.sql', '0002_create_samples.sql']);
     expect(result.migrations.map((migration) => migration.file)).toEqual(files);
     // The definitions of today, not the ones of the day the files were generated.
-    expect(result.storageHash).toBe(hashStorageModel(modelOf(ARTICLES, samples, subscribers)));
-    // "subscribers" has no drafts: its two tables are in "content", and
-    // nothing of it is in "published" (ADR 0185).
+    expect(result.storageHash).toBe(
+      hashStorageModel(modelOf(ARTICLES, samples, stores, subscribers)),
+    );
+    // "subscribers" and "stores" have no drafts: their tables are in
+    // "content", and no table of them is in "published" (ADR 0185).
     expect(await tables()).toEqual([
       'content.articles',
       'content.articles__locales',
       'content.samples',
       'content.samples__locales',
+      'content.stores',
+      'content.stores__locales',
       'content.subscribers',
       'content.subscribers__locales',
       'published.articles',
@@ -717,7 +722,34 @@ describe('the migration of the collections of this repository', () => {
     );
   });
 
-  test('of a collection without drafts that user reads nothing: nothing is in published, and content is closed', async () => {
+  test('of a collection without drafts that is delivered that user reads the two views, and no table (ADR 0186, 0187)', async () => {
+    await migrate(committed());
+    expect(
+      await installation.asSuperuser(
+        `select schemaname || '.' || viewname as name from pg_views
+         where schemaname in ('content', 'published') order by 1`,
+      ),
+    ).toEqual([{ name: 'published.stores' }, { name: 'published.stores__locales' }]);
+    expect((await delivery.query('select name, city from published.stores')).rowCount).toBe(0);
+    expect((await delivery.query('select hours from published.stores__locales')).rowCount).toBe(0);
+    for (const table of ['stores', 'stores__locales']) {
+      await expect(delivery.query(`select 1 from content.${table}`)).rejects.toMatchObject({
+        code: '42501',
+      });
+    }
+    // The private columns are no columns of a view.
+    for (const [view, column] of [
+      ['stores', 'contact'],
+      ['stores', '_created_by'],
+      ['stores__locales', 'briefing'],
+    ]) {
+      await expect(
+        delivery.query(`select ${column ?? ''} from published.${view ?? ''}`),
+      ).rejects.toMatchObject({ code: '42703' });
+    }
+  });
+
+  test('of a collection without drafts that is not delivered that user reads nothing: nothing is in published, and content is closed', async () => {
     await migrate(committed());
     await expect(delivery.query('select 1 from published.subscribers')).rejects.toMatchObject({
       code: '42P01',
